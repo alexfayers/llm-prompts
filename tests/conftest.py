@@ -38,6 +38,8 @@ from llm_prompts import (
 from llm_prompts.contribute import Pr
 from llm_prompts.size_guard import CheckResult
 
+VERSION_KEYS = {"commit", "base", "local", "dirty", "ahead", "release", "label"}
+
 _REAL_WHICH = shutil.which
 
 SideEffectCall = Callable[

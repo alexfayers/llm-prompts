@@ -264,13 +264,18 @@ def _get_installed_dist(package_name: str) -> tuple[Path, str] | None:
     return None
 
 
-def _get_installed_version(package_name: str) -> tuple[str | None, str | None]:
-    """Get a uv tool env's git-installed commit and its version as a stable vX.Y.Z tag."""
+def _get_installed_version(
+    package_name: str,
+) -> tuple[str | None, str | None, bool]:
+    """Get a uv tool env's git-installed commit, its version as a stable vX.Y.Z tag, and whether it was installed at that tag."""
     installed = _get_installed_dist(package_name)
     if not installed:
-        return None, None
+        return None, None, False
     tag = "v" + installed[0].parent.name.removesuffix(".dist-info").rpartition("-")[2]
-    return installed[1], tag if release_version(tag) else None
+    if not release_version(tag):
+        return installed[1], None, False
+    vcs_info = json.loads(installed[0].read_text(encoding="utf-8")).get("vcs_info", {})
+    return installed[1], tag, vcs_info.get("requested_revision") == tag
 
 
 def _get_installed_revision(package_name: str) -> str | None:

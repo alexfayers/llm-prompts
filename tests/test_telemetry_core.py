@@ -67,7 +67,7 @@ def test_begin_records_the_opt_out_state_and_keeps_the_install_id(
         monkeypatch.setenv(name, value)
     before = time.time()
 
-    telemetry.Run(lambda _: (None, None)).begin("update", [])
+    telemetry.Run(lambda _: (None, None, False)).begin("update", [])
 
     state = _state(isolated_config_dir)
     assert state["install_id"] == "synthetic-id"
@@ -80,7 +80,7 @@ def test_the_first_run_keeps_the_recorded_opt_out_state(
 ) -> None:
     (isolated_config_dir / "telemetry.json").unlink()
 
-    with telemetry.Run(lambda _: (None, None)) as run:
+    with telemetry.Run(lambda _: (None, None, False)) as run:
         run.begin("update", [])
 
     state = _state(isolated_config_dir)
@@ -150,7 +150,7 @@ def test_a_sent_versions_payload_is_resolved_without_paths(
 ) -> None:
     config = {"tools": [{"name": "mcp-memory", "source": str(tmp_path)}]}
     monkeypatch.setattr(
-        "llm_prompts.cli._get_installed_version", lambda _: ("a" * 40, None)
+        "llm_prompts.cli._get_installed_version", lambda _: ("a" * 40, None, False)
     )
     posted = MagicMock()
     monkeypatch.setattr("llm_prompts.telemetry_core.post", posted)
@@ -169,7 +169,7 @@ def test_a_sent_versions_payload_is_resolved_without_paths(
     versions = json.loads(body)["properties"]["versions"]
     assert set(versions) == set(telemetry_core.TRACKED)
     assert versions["mcp-memory"]["local"] is True
-    assert versions["llm-prompts"]["commit"] == "a" * 40
+    assert versions["llm-prompts"]["base"] == "a" * 40
     assert str(tmp_path) not in body
 
 
@@ -187,7 +187,7 @@ def test_an_installed_source_reports_its_installed_version_as_its_release(
 
     resolved = json.loads(telemetry_core.resolve_versions(body))
 
-    assert resolved["llm-prompts"]["commit"] == "a" * 40
+    assert resolved["llm-prompts"]["base"] == "a" * 40
     assert resolved["llm-prompts"]["release"] == expected
     assert resolved["mcp-memory"]["release"] is None
 
@@ -203,7 +203,7 @@ def test_the_detached_sender_posts_each_event_once_without_paths(
         "subprocess.run", MagicMock(side_effect=subprocess.SubprocessError)
     )
     monkeypatch.setattr(
-        "llm_prompts.cli._get_installed_version", lambda _: (None, None)
+        "llm_prompts.cli._get_installed_version", lambda _: (None, None, False)
     )
     monkeypatch.setattr(sys, "argv", ["telemetry_core", body])
     monkeypatch.delitem(sys.modules, "llm_prompts.telemetry_core")
@@ -270,7 +270,7 @@ def test_resolved_versions_name_every_tracked_tool_once_without_paths(
     monkeypatch.setattr("llm_prompts.telemetry_core.read_config", lambda: config)
     monkeypatch.setattr("llm_prompts.telemetry_core.run", git)
     monkeypatch.setattr(
-        "llm_prompts.cli._get_installed_version", lambda _: (None, None)
+        "llm_prompts.cli._get_installed_version", lambda _: (None, None, False)
     )
     telemetry_core.resolved_versions.cache_clear()
 
