@@ -24,6 +24,6 @@ Once the task is done and committed inside the worktree:
    MUST verify the worktree branch is fully reachable from the branch you just fast-forwarded (`git merge-base --is-ancestor <worktree-branch> <target-branch>`); once it is,
    `discard_changes: true` loses nothing because every commit survives on `<target-branch>`.
 
-- Do this locally only.
+- Do this locally only. A push follows `git-usage`.
 - Skip step 1 and leave the worktree with `action: "keep"` only when the user has said not to merge, or when diverged history prevents a clean fast-forward -
   surface that instead of forcing a merge commit.
