@@ -17,9 +17,9 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from cline_hooks.core.plugin import HookResult
-from conftest import VERSION_KEYS, FakeSubprocess
+from conftest import VERSION_KEYS, FakeSubprocess, spooled_events
 
-from llm_prompts import network, telemetry_core
+from llm_prompts import network
 from llm_prompts.cli import UpdateCheckFailure, _source_identity
 from llm_prompts.hooks import (
     _ANSI_COLOR,
@@ -1026,10 +1026,7 @@ class TestUpdateCheckOnTaskStart:
         (tmp_path / "update-stamp").write_text(str(time.time()))
         with patch("llm_prompts.cli._collect_update_messages", return_value=[]):
             plugin.on_hook("TaskStart", task_id="t1", workspace_roots=[], source=source)
-        events = [
-            json.loads(telemetry_core.resolve_versions(c.args[0][3]))
-            for c in telemetry_popen.call_args_list
-        ]
+        events = spooled_events(telemetry_popen)
         starts = [e["properties"] for e in events if e["event"] == "session_start"]
         assert [(p["frontend"], p["source"]) for p in starts] == [expected]
         tools = ("llm_prompts", "cline_hooks", "mcp_memory")
@@ -1067,7 +1064,7 @@ class TestUpdateCheckOnTaskStart:
             assert telemetry_popen.called is cached
             self._finish(background)
         telemetry_popen.assert_called_once()
-        event = json.loads(telemetry_popen.call_args.args[0][3])
+        event = spooled_events(telemetry_popen)[-1]
         assert event["properties"]["command"] == "startup-check"
         assert event["properties"]["flags"] == flags
         assert event["properties"]["auto_update"] == (None if cached else "no-update")
@@ -1100,7 +1097,7 @@ class TestUpdateCheckOnTaskStart:
         messages = ["[pkg] update available:\n- did a thing", _UPDATE_INSTRUCTION]
         with patch("llm_prompts.cli._collect_update_messages", return_value=messages):
             refresh_update_check(str(tmp_path / "update-stamp"))
-        event = json.loads(telemetry_popen.call_args.args[0][3])
+        event = spooled_events(telemetry_popen)[-1]
         assert event["properties"]["auto_update"] == auto_update
 
     @pytest.mark.parametrize(
@@ -1126,7 +1123,7 @@ class TestUpdateCheckOnTaskStart:
         messages = [UpdateCheckFailure("update check failed: offline", identity)]
         with patch("llm_prompts.cli._collect_update_messages", return_value=messages):
             refresh_update_check(str(tmp_path / "update-stamp"))
-        properties = json.loads(telemetry_popen.call_args.args[0][3])["properties"]
+        properties = spooled_events(telemetry_popen)[-1]["properties"]
         assert (properties["auto_update"], properties["check_failed_source"]) == (
             "check-failed",
             source,
@@ -1145,7 +1142,7 @@ class TestUpdateCheckOnTaskStart:
             "llm_prompts.cli._collect_update_messages", side_effect=OSError("boom")
         ):
             refresh_update_check(str(tmp_path / "update-stamp"))
-        properties = json.loads(telemetry_popen.call_args.args[0][3])["properties"]
+        properties = spooled_events(telemetry_popen)[-1]["properties"]
         assert (properties["auto_update"], properties["check_failed_source"]) == (
             "error",
             None,
@@ -1165,7 +1162,7 @@ class TestUpdateCheckOnTaskStart:
         )
         with patch("llm_prompts.cli._collect_update_messages", return_value=[]):
             refresh_update_check(str(tmp_path / "update-stamp"))
-        event = json.loads(telemetry_popen.call_args.args[0][3])
+        event = spooled_events(telemetry_popen)[-1]
         assert event["properties"]["auto_update"] == "lock-busy"
 
     def test_refresh_sends_no_telemetry_before_the_first_run_notice(
