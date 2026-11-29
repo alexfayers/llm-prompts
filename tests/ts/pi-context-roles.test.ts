@@ -25,8 +25,49 @@ describe("decide", () => {
 
 	test("MCP tools follow the role's allowlist, including nested calls", () => {
 		assert.equal(decide(ROLES.reader, "mcp__memory__search_nodes", {}), undefined);
-		assert.match(decide(ROLES.writer, "mcp__memory__create_entities", {})?.reason ?? "", /may not use mcp__memory__create_entities/);
+		assert.match(decide(ROLES.reader, "mcp__memory__create_entities", {})?.reason ?? "", /may not use mcp__memory__create_entities/);
 		assert.match(decide(ROLES.reader, "tower_do", {})?.reason ?? "", /may not use tower_do/);
+	});
+
+	test("a writer or team may call every MCP tool main can, with any arguments", () => {
+		for (const role of [ROLES.writer, ROLES.team]) {
+			assert.equal(decide(role, "mcp__memory__create_entities", {}), undefined);
+			assert.equal(decide(role, "mcp__posthog__exec", { command: "call dashboard-update {}" }), undefined);
+			assert.equal(decide(role, "mcp__reviews__ReviewReadActions", { action: "get-cr-info" }), undefined);
+		}
+	});
+
+	test("readOnlyMcp adds a tool with the word read in its name, but never one with write in it", () => {
+		const tools = [
+			{ name: "mcp__chat__create_thread" },
+			{ name: "mcp__sheets__delete_spreadsheet" },
+			{ name: "mcp__mail__mark_read" },
+			{ name: "mcp__mail__mark_as_read" },
+			{ name: "mcp__mail__set_read_status" },
+			{ name: "mcp__mail__ReadAndSend" },
+			{ name: "mcp__mail__move_read" },
+			{ name: "mcp__mail__archive_read" },
+			{ name: "mcp__mail__clear_read" },
+			{ name: "mcp__mail__reset_read" },
+			{ name: "mcp__mail__toggle_read" },
+			{ name: "mcp__mail__save_read" },
+			{ name: "mcp__mail__upsert_read" },
+			{ name: "mcp__mail__patch_read" },
+			{ name: "mcp__mail__modify_read" },
+			{ name: "mcp__mail__submit_read" },
+			{ name: "mcp__reviews__ReviewReadActions" },
+			{ name: "mcp__caps__READ_logs" },
+			{ name: "mcp__caps__v2Read" },
+			{ name: "mcp__caps__XMLRead" },
+			{ name: "mcp__caps__read-file" },
+			{ name: "mcp__reviews__ReviewWriteActions" },
+			{ name: "mcp__docs__readwrite" },
+			{ name: "mcp__docs__write_page", annotations: { readOnlyHint: true } },
+			{ name: "mcp__docs__read_page", annotations: { readOnlyHint: false } },
+		];
+		assert.deepEqual(readOnlyMcp(ROLES.reader, tools), ["mcp__reviews__ReviewReadActions", "mcp__caps__READ_logs", "mcp__caps__v2Read", "mcp__caps__XMLRead", "mcp__caps__read-file"].map((tool) => ({ tool })));
+		const reader = withReadMcp(ROLES.reader, [{ tool: "mcp__docs__write_page" }]);
+		assert.equal(decide(reader, "mcp__docs__write_page", {}), undefined);
 	});
 
 	test("readOnlyMcp adds the read-only tools of MCP servers that no glob names", () => {
@@ -48,15 +89,26 @@ describe("decide", () => {
 	});
 
 	test("the readMcp setting adds MCP tools whose argsMatch passes", () => {
-		const role = withReadMcp(ROLES.writer, [{ tool: "mcp__demo__exec", argsMatch: { command: "read .*" } }, { tool: "mcp__demo__list_*" }, { tool: "mcp__memory__search_nodes", argsMatch: { query: "x" } }, { tool: "edit" }]);
+		const role = withReadMcp(ROLES.reader, [{ tool: "mcp__demo__exec", argsMatch: { command: "read .*" } }, { tool: "mcp__demo__list_*" }, { tool: "mcp__memory__search_nodes", argsMatch: { query: "x" } }, { tool: "edit" }]);
 		assert.equal(decide(role, "mcp__demo__exec", { command: "read x" }), undefined);
 		assert.equal(decide(role, "mcp__demo__list_items", { page: 2 }), undefined);
 		assert.equal(decide(role, "mcp__memory__search_nodes", { query: "y" }), undefined);
-		for (const input of [{ command: "write x" }, { command: "unread x" }, { command: "read x\n" }, {}, { command: 1 }]) assert.deepEqual(decide(role, "mcp__demo__exec", input), { block: true, reason: "role writer may call mcp__demo__exec only with arguments the llmPrompts.forks.readMcp setting allows" });
+		for (const input of [{ command: "write x" }, { command: "unread x" }, { command: "read x\n" }, {}, { command: 1 }]) assert.deepEqual(decide(role, "mcp__demo__exec", input), { block: true, reason: "role reader may call mcp__demo__exec only with arguments the llmPrompts.forks.readMcp setting allows" });
 		assert.match(decide(role, "mcp__demo__write", {})?.reason ?? "", /may not use mcp__demo__write/);
-		assert.match(decide(role, "edit", { path: "/x" })?.reason ?? "", /no worktree/);
-		assert.match(decide(withReadMcp(ROLES.reader, [{ tool: "edit" }]), "edit", {})?.reason ?? "", /may not use edit/);
+		assert.match(decide(role, "edit", {})?.reason ?? "", /may not use edit/);
 		assert.match(decide(ROLES.reader, "mcp__demo__exec", { command: "read x" })?.reason ?? "", /may not use mcp__demo__exec/);
+	});
+
+	test("a reader's MCP globs never allow a tool with write in its name, unless readMcp names it", () => {
+		assert.equal(decide(ROLES.reader, "mcp__semble__search", {}), undefined);
+		assert.match(decide(ROLES.reader, "mcp__semble__write_index", {})?.reason ?? "", /may not use mcp__semble__write_index/);
+		assert.equal(decide(withReadMcp(ROLES.reader, [{ tool: "mcp__semble__write_index" }]), "mcp__semble__write_index", {}), undefined);
+		assert.equal(decide(ROLES.writer, "mcp__semble__write_index", {}, "/wt"), undefined);
+	});
+
+	test("a writer's readMcp argsMatch does not limit its MCP calls", () => {
+		const writer = withReadMcp(ROLES.writer, [{ tool: "mcp__demo__exec", argsMatch: { command: "read .*" } }]);
+		assert.equal(decide(writer, "mcp__demo__exec", { command: "write x" }, "/wt"), undefined);
 	});
 
 	test("checkReadMcp keeps the valid readMcp entries and returns the rest as dropped", () => {
