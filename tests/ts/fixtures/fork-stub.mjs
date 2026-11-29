@@ -1,4 +1,4 @@
-// Stands in for `pi --mode rpc` as a fork child: the task text picks the reply, STUB_STEER waits for a steer command and exits slowly once its input closes, a resumed fork replies slowly, STUB_INSPECT reports how the child was started, STUB_CACHE_READ:<n> sets the cache read of the last reply, STUB_LOG names a file that logs each prompt and its slow first reply, STUB_LIFE:<file> logs the prompt and the child's exit to that file, and STUB_COMPLY or a cold stub's prompt calls reply with the arguments its prompt asks for (without calling it when STUB_BAD_STUB is set), STUB_REPLY:<json> calls reply with those arguments, and a cold worker, or a fork told STUB_TURN, writes one assistant entry per prompt into its session.
+// Stands in for `pi --mode rpc` as a fork child: the task text picks the reply, STUB_STEER waits for a steer command and exits slowly once its input closes, a resumed fork replies slowly, STUB_INSPECT reports how the child was started, STUB_CACHE_READ:<n> sets the cache read of the last reply, STUB_LOG names a file that logs each prompt and its slow first reply, STUB_MODES names a file that logs each child's run id and fork mode at start, STUB_LIFE:<file> logs the prompt and the child's exit to that file, and STUB_COMPLY or a cold stub's prompt calls reply with the arguments its prompt asks for (without calling it when STUB_BAD_STUB is set), STUB_REPLY:<json> calls reply with those arguments, and a cold worker, or a fork told STUB_TURN, writes one assistant entry per prompt into its session.
 import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import net from "node:net";
@@ -16,6 +16,7 @@ if (process.argv.includes("--session-dir")) {
 	mkdirSync(flag("--session-dir"), { recursive: true });
 	writeFileSync(coldSession, `${JSON.stringify({ type: "session", version: 3, id: process.env.PI_CONTEXT_RUN_ID })}\n`);
 }
+if (process.env.STUB_MODES) appendFileSync(process.env.STUB_MODES, `${process.env.PI_CONTEXT_RUN_ID} ${process.env.PI_CONTEXT_FORK_MODE}\n`);
 let life;
 let reply = "";
 let exitDelayMs = 0;
@@ -74,7 +75,7 @@ async function replyTo(text) {
 		card: card && readFileSync(card, "utf8"),
 		leadPrefix: existsSync(`${dirname(handshake)}/lead-prefix.json`) ? JSON.parse(readFileSync(`${dirname(handshake)}/lead-prefix.json`, "utf8")) : undefined,
 		prompt: text,
-		env: { role: process.env.PI_CONTEXT_ROLE, runId: process.env.PI_CONTEXT_RUN_ID, worktree: process.env.PI_CONTEXT_WORKTREE, permissionParent: process.env.PI_SUBAGENT_PARENT_SESSION },
+		env: { role: process.env.PI_CONTEXT_ROLE, runId: process.env.PI_CONTEXT_RUN_ID, mode: process.env.PI_CONTEXT_FORK_MODE, worktree: process.env.PI_CONTEXT_WORKTREE, permissionParent: process.env.PI_SUBAGENT_PARENT_SESSION },
 	});
 }
 

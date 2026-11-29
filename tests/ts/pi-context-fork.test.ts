@@ -314,6 +314,7 @@ describe("fork tool", () => {
 		assert.equal(seen.args[seen.args.indexOf("--model") + 1], "prov/mod:high");
 		assert.equal(seen.seed, undefined);
 		assert.match(seen.prompt, /SUMMARY OF MAIN[\s\S]*STUB_INSPECT$/);
+		assert.equal(seen.env.mode, "cold");
 		assert.match(tool.details.model, /prov\/mod:high/);
 	});
 
@@ -413,6 +414,7 @@ describe("fork tool", () => {
 	test("tells the child its role, run id and permission parent session, and records the run with its outcome in the registry", async () => {
 		const seen = JSON.parse((await fork({ task: "STUB_INSPECT", name: "inspect" })).tool.content[0].text.split("\n")[0].replace(/^echo: /, ""));
 		assert.equal(seen.env.role, "reader");
+		assert.equal(seen.env.mode, "warm");
 		assert.equal(seen.env.worktree, undefined);
 		assert.match(seen.env.runId, /^[0-9a-f]{8}$/);
 		assert.equal(seen.env.permissionParent, "main-id");
@@ -440,6 +442,7 @@ describe("fork tool", () => {
 		const seen = JSON.parse((await fork({ task: "STUB_INSPECT", name: "recorded", model: "prov/cheap" })).tool.content[0].text.split("\n")[0].replace(/^echo: /, ""));
 		const run = registryOf().all().find((run) => run.name === "recorded")!;
 		assert.deepEqual([run.files, run.model], [path.dirname(path.dirname(seen.args[seen.args.indexOf("--session") + 1])), "prov/cheap"]);
+		assert.equal(seen.env.mode, "cold");
 	});
 
 	test("a setup failure leaves no files and no bridge socket behind", async () => {
@@ -463,16 +466,24 @@ describe("fork tool", () => {
 			assert.deepEqual(child.seed.slice(1), sourceSeed.slice(1));
 			assert.equal(child.handshake.inherited, "r1");
 			assert.equal(child.prompt, "Task: STUB_INSPECT");
+			assert.equal(child.env.mode, "from");
 			const [src, kid] = ["src", "kid"].map((name) => registryOf().all().find((run) => run.name === name)!);
 			assert.notEqual(kid.files, src.files);
 		});
 
 		test("shared with tasks runs one cold stub on the shared text, then one child per task on a copy of its session", async () => {
-			const { tool } = await fork({ shared: "STUB_REPORT notes", tasks: [{ name: "t1", task: "STUB_INSPECT" }, { name: "t2", task: "STUB_INSPECT" }], model: "prov/cheap:low", name: "stub" });
+			const modes = path.join(agentDir, "stub-modes.log");
+			process.env.STUB_MODES = modes;
+			const { tool, appended } = await fork({ shared: "STUB_REPORT notes", tasks: [{ name: "t1", task: "STUB_INSPECT" }, { name: "t2", task: "STUB_INSPECT" }], model: "prov/cheap:low", name: "stub" }).finally(() => delete process.env.STUB_MODES);
 			const run = (name: string) => registryOf().all().find((candidate) => candidate.name === name)!;
+			assert.ok(fs.readFileSync(modes, "utf8").split("\n").includes(`${run("stub").id} cold`));
 			assert.equal(run("stub").task, `STUB_REPORT notes\n\n${STUB_SUFFIX}`);
 			assert.equal(tool.content[0].text, "OUTCOME done ref:rc-fork-x\nbody line");
 			for (const name of ["t1", "t2"]) assert.equal(JSON.parse(fs.readFileSync(path.join(run(name).files!, "session", "session.jsonl"), "utf8").split("\n")[0]).piContextFork.parentSessionId, run("stub").id);
+			for (const name of ["t1", "t2"]) {
+				const result = appended.find(([type, entry]) => type === "result-cap" && (entry as any).ref === run(name).ref)?.[1] as any;
+				assert.equal(JSON.parse(String(result.text).split("\n")[0].replace(/^echo: /, "")).env.mode, "from");
+			}
 			assert.equal(fs.existsSync(path.join(run("stub").files!, "finished")), true);
 			assert.match(String((await fork({ shared: "s", tasks: [{ name: "t3", task: "x" }] })).tool), /shared needs tasks and model, without task or from/);
 		});
@@ -975,25 +986,33 @@ describe("fork tool", () => {
 		});
 
 		test("a reload that reload_now requested resumes the forks it ended, and a user reload leaves them lost", async () => {
-			const { sent, background, ctx, handlers } = await start({ task: "STUB_HANG", name: "cut" });
-			await new Promise((resolve) => setTimeout(resolve, 50));
-			background.shutdown();
-			const run = () => registryOf().all().find((candidate) => candidate.name === "cut")!;
-			await eventually(() => run().state === "lost");
-			await new Promise((resolve) => setTimeout(resolve, 100));
-			registryOf().update(run().id, { endedBy: "reload" });
-			await handlers.session_start({ reason: "reload" }, ctx);
-			assert.equal(run().state, "lost");
-			const requested = Symbol.for("llm-prompts.reload-now.requested");
-			(globalThis as any)[requested] = true;
+			const modes = path.join(agentDir, "reload-modes.log");
 			try {
+				process.env.STUB_MODES = modes;
+				const { sent, background, ctx, handlers } = await start({ task: "STUB_HANG", name: "cut" });
+				await new Promise((resolve) => setTimeout(resolve, 50));
+				background.shutdown();
+				const run = () => registryOf().all().find((candidate) => candidate.name === "cut")!;
+				await eventually(() => run().state === "lost");
+				await new Promise((resolve) => setTimeout(resolve, 100));
+				registryOf().update(run().id, { endedBy: "reload" });
 				await handlers.session_start({ reason: "reload" }, ctx);
+				assert.equal(run().state, "lost");
+				const requested = Symbol.for("llm-prompts.reload-now.requested");
+				(globalThis as any)[requested] = true;
+				try {
+					await handlers.session_start({ reason: "reload" }, ctx);
+					await eventually(() => fs.existsSync(modes) && fs.readFileSync(modes, "utf8").split("\n").includes(`${run().id} resume`));
+				} finally {
+					delete (globalThis as any)[requested];
+				}
+				assert.deepEqual(fs.readFileSync(modes, "utf8").trim().split("\n"), [`${run().id} warm`, `${run().id} resume`]);
+				assert.equal(run().state, "running");
+				assert.deepEqual(sent.map(([message, options]) => [message.content, options]), [["resumed forks: cut", { deliverAs: "nextTurn" }]]);
+				background.shutdown();
 			} finally {
-				delete (globalThis as any)[requested];
+				delete process.env.STUB_MODES;
 			}
-			assert.equal(run().state, "running");
-			assert.deepEqual(sent.map(([message, options]) => [message.content, options]), [["resumed forks: cut", { deliverAs: "nextTurn" }]]);
-			background.shutdown();
 		});
 
 		describe("a fork that reload_now's reload resumed", () => {
@@ -1050,14 +1069,15 @@ describe("fork tool", () => {
 			background.shutdown();
 			const run = () => registryOf().all().find((candidate) => candidate.name === "waiting");
 			await eventually(() => run()?.state === "lost");
-			assert.deepEqual(run()?.queued, { message: "Task: STUB_INSPECT", resume: false });
+			assert.deepEqual(run()?.queued, { message: "Task: STUB_INSPECT", resume: false, mode: "warm" });
 			const before = JSON.parse(fs.readFileSync(path.join(run()!.files!, "queued-entries.json"), "utf8"));
 			assert.deepEqual(before.map((entry: any) => entry.id), ["u1", "a1", "r1", "a2"]);
 			branch.push(user("later"), assistantCalling("a3", "c3"));
 			assert.equal((await tools.fork_resume.execute("r", { name: "waiting" }, undefined, undefined, ctx)).content[0].text, "resumed fork waiting (background)");
 			await eventually(() => sent.length > 0);
 			assert.match(sent[0][0].content, /^\[fork waiting /);
-			const seed = JSON.parse(String((appended.find(([type, entry]) => type === "result-cap" && (entry as any).ref === run()!.ref)?.[1] as any).text).split("\n")[0].replace(/^echo: /, "")).seed;
+			const { seed, env } = JSON.parse(String((appended.find(([type, entry]) => type === "result-cap" && (entry as any).ref === run()!.ref)?.[1] as any).text).split("\n")[0].replace(/^echo: /, ""));
+			assert.equal(env.mode, "warm");
 			assert.deepEqual(seed.slice(1).map((entry: any) => entry.id), before.map((entry: any) => entry.id));
 			assert.equal(run()?.queued, undefined);
 			branch.length = 4;
@@ -1101,6 +1121,7 @@ describe("fork tool", () => {
 			assert.deepEqual(seen.args.slice(0, 4), ["--mode", "rpc", "--session", path.join(registryOf().all().find((run) => run.name === "again")!.files!, "session", "session.jsonl")]);
 			assert.deepEqual(seen.args.slice(4, 6), ["--model", "prov/cheap"]);
 			assert.equal(seen.prompt, "Task: STUB_INSPECT");
+			assert.equal(seen.env.mode, "resume");
 		});
 
 		const holding = (name: string, context: number) => {
