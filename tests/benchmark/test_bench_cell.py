@@ -187,9 +187,16 @@ def test_fork_audit_skips_the_session_transcripts_but_not_the_workspace(
     cell = make_cell("pi")
     with prepare(cell) as base:
         _write(base.home / ".pi/agent/sessions/s.jsonl", f"docs {live}/.pi/doc.md")
-        for transcript in ("seed.jsonl", "session/s.jsonl"):
+        for transcript in (
+            "f/seed.jsonl",
+            "f/session/s.jsonl",
+            "f/stub-prefix.json",
+            "kept/k.jsonl",
+            "stubs/h/session/s.jsonl",
+            "stubs/h/stub-prefix.json",
+        ):
             _write(
-                base.home / ".pi/agent/pi-context/f" / transcript,
+                base.home / ".pi/agent/pi-context" / transcript,
                 f"docs {live}/.pi/doc.md",
             )
         with prepare_fork(cell, snapshot(base), base):
