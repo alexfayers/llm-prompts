@@ -1,4 +1,4 @@
-// Stands in for `pi --mode rpc` as a fork child: the task text picks the reply, STUB_STEER waits for a steer command and exits slowly once its input closes, a resumed fork replies slowly, STUB_INSPECT reports how the child was started, STUB_CACHE_READ:<n> sets the cache read of the last reply, STUB_LOG names a file that logs each prompt and its slow first reply, STUB_MODES names a file that logs each child's run id and fork mode at start, STUB_LIFE:<file> logs the prompt and the child's exit to that file, and STUB_COMPLY or a cold stub's prompt calls reply with the arguments its prompt asks for (without calling it when STUB_BAD_STUB is set), STUB_REPLY:<json> calls reply with those arguments, and a cold worker, or a fork told STUB_TURN, writes one assistant entry per prompt into its session.
+// Stands in for `pi --mode rpc` as a fork child: the task text picks the reply, STUB_STEER waits for a steer command and exits slowly once its input closes, a resumed fork replies slowly, STUB_INSPECT reports how the child was started, STUB_CACHE_READ:<n> sets the cache read of the last reply, STUB_LOG names a file that logs each prompt and its slow first reply, STUB_MODES names a file that logs each child's run id and fork mode at start, STUB_LIFE:<file> logs the prompt and the child's exit to that file, and STUB_COMPLY or a cold stub's prompt calls reply with the arguments its prompt asks for (without calling it when STUB_BAD_STUB is set), STUB_REPLY:<json> calls reply with those arguments, a cold child continuing a session exits 1 when the cwd in its session header is gone, a new cold session records its cwd in the header, and a cold worker, or a fork told STUB_TURN, writes one assistant entry per prompt into its session.
 import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import net from "node:net";
@@ -14,7 +14,13 @@ const handshake = process.env.PI_CONTEXT_CHILD;
 const coldSession = process.argv.includes("--session-dir") ? `${flag("--session-dir")}/session.jsonl` : card && seed;
 if (process.argv.includes("--session-dir")) {
 	mkdirSync(flag("--session-dir"), { recursive: true });
-	writeFileSync(coldSession, `${JSON.stringify({ type: "session", version: 3, id: process.env.PI_CONTEXT_RUN_ID })}\n`);
+	writeFileSync(coldSession, `${JSON.stringify({ type: "session", version: 3, id: process.env.PI_CONTEXT_RUN_ID, cwd: process.cwd() })}\n`);
+} else if (card && seed && existsSync(seed)) {
+	const { cwd } = JSON.parse(readFileSync(seed, "utf8").split("\n")[0]);
+	if (cwd && !existsSync(cwd)) {
+		console.error(`Stored session working directory does not exist: ${cwd}`);
+		process.exit(1);
+	}
 }
 if (process.env.STUB_MODES) appendFileSync(process.env.STUB_MODES, `${process.env.PI_CONTEXT_RUN_ID} ${process.env.PI_CONTEXT_FORK_MODE}\n`);
 let life;
