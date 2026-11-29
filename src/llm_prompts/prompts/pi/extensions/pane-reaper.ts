@@ -1,4 +1,4 @@
-// Removes finished worktrees and kills orphaned processes left by dead agent panes in Herdr, all within the current workspace.
+// Removes finished worktrees and kills orphaned processes left by dead agent panes in Herdr, all within the current workspace. Never uses --force or -D.
 // Commands: /pane-reaper on|off
 // Config: pane-reaper.json keys enabled, intervalSeconds
 // Env: HERDR_ENV (1 when running inside Herdr)

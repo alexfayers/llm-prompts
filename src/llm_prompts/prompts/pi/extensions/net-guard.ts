@@ -1,4 +1,4 @@
-// Blocks or logs non-local network calls from extensions not in the allowlist.
+// Blocks or logs non-local network calls from extensions not in the allowlist. Best effort, not a security boundary.
 // Config: net-guard.json keys mode, allow
 import fs from "node:fs";
 import http from "node:http";
