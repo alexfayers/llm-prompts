@@ -18,7 +18,6 @@ from cline_hooks.core.vocabulary import CanonicalHook, CanonicalTool, PluginScop
 from cline_hooks.handlers.commands import (
     ParsedCommand,
     extract_commands,
-    is_git_push,
     is_read_only_git,
 )
 from cline_hooks.handlers.search_scope import effective_cwd
@@ -55,6 +54,17 @@ _UNSTAGED_FIXES = "\0unstaged fixes"
 _START_UNSEEN = "\0start unseen"
 _MARKS_KEPT = 64
 _IN_PROGRESS = ("rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD")
+_PUSH_IN_PROGRESS = (*_IN_PROGRESS, "REVERT_HEAD", "BISECT_LOG")
+_GIT_VALUE_OPTIONS = (
+    "-C",
+    "-c",
+    "--git-dir",
+    "--work-tree",
+    "--namespace",
+    "--config-env",
+)
+_PUSH_VALUE_OPTIONS = ("--repo", "-o", "--push-option", "--receive-pack", "--exec")
+_PUSH_REF_OPTIONS = ("--all", "--branches", "--mirror", "--tags")
 
 
 class _Match(TypedDict):
@@ -327,13 +337,131 @@ def _dirty(toplevel: Path) -> bool:
     return bool(status.stdout.strip())
 
 
+def _git_out(toplevel: Path, *args: str) -> str | None:
+    """Return a git command's stripped output, or None where it fails."""
+    result = subprocess.run(
+        ["git", "-C", str(toplevel), *args], capture_output=True, text=True, check=False
+    )
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
+def _subcommand_at(words: list[str]) -> int:
+    """Return the index of the git subcommand in the words after `git`, past the global options and their values."""
+    index = 0
+    while index < len(words) and words[index].startswith("-"):
+        index += 2 if words[index] in _GIT_VALUE_OPTIONS else 1
+    return index
+
+
+def _push_remote(toplevel: Path) -> str:
+    """Return the remote a git push that names none sends to, as git picks it for the current branch."""
+    branch = _git_out(toplevel, "symbolic-ref", "-q", "--short", "HEAD")
+    keys = [
+        f"branch.{branch}.pushRemote",
+        "remote.pushDefault",
+        f"branch.{branch}.remote",
+    ]
+    return next(
+        (remote for key in keys if (remote := _git_out(toplevel, "config", key))),
+        "origin",
+    )
+
+
+def _push_refspecs(toplevel: Path, words: list[str]) -> tuple[str, list[str]]:
+    """Return the remote and the refspecs a git push sends, with `HEAD` for a push that names none, and none for a delete or a push of refs by option."""
+    positional: list[str] = []
+    by_option = False
+    args = iter(words[_subcommand_at(words) + 1 :])
+    for word in args:
+        if word in ("-d", "--delete"):
+            return "", []
+        by_option = by_option or word in _PUSH_REF_OPTIONS
+        if word in _PUSH_VALUE_OPTIONS:
+            next(args, "")
+        elif not word.startswith("-"):
+            positional.append(word)
+    refspecs = positional[1:] or ([] if by_option else ["HEAD"])
+    return (positional[0] if positional else _push_remote(toplevel)), refspecs
+
+
+def _emptied_branch(toplevel: Path, remote: str, refspec: str) -> str | None:
+    """Return a message where the refspec sends a commit with nothing beyond the remote default branch to another remote branch that holds commits beyond it, else None.
+
+    shortcut: reads the remote from its remote-tracking refs, so a URL remote, a remote without `<remote>/HEAD` or `origin/HEAD`, a branch not fetched yet and an `--all` or `--mirror` push go unchecked, upgrade when such a push empties a PR branch.
+    """
+    source, colon, destination = refspec.removeprefix("+").partition(":")
+    if not colon:
+        destination = source
+        if source in ("HEAD", "@"):
+            destination = (
+                _git_out(toplevel, "symbolic-ref", "-q", "--short", "HEAD") or ""
+            )
+    branch = destination.removeprefix("refs/heads/")
+    tag = f"refs/tags/{source.removeprefix('refs/tags/')}"
+    default = _git_out(
+        toplevel, "rev-parse", "--abbrev-ref", f"{remote}/HEAD"
+    ) or _git_out(toplevel, "rev-parse", "--abbrev-ref", "origin/HEAD")
+    if (
+        not source
+        or not branch
+        or branch.startswith("refs/")
+        or not default
+        or branch == default.partition("/")[2]
+        or _git_out(toplevel, "rev-parse", "--verify", "-q", tag)
+    ):
+        return None
+    lost = _git_out(
+        toplevel,
+        "rev-list",
+        "--count",
+        f"refs/remotes/{remote}/{branch}",
+        "--not",
+        default,
+    )
+    ahead = _git_out(toplevel, "rev-list", "--count", source, "--not", default)
+    if lost in (None, "0") or ahead != "0":
+        return None
+    return f"MUST NOT git push {refspec}: {source} holds no commits beyond {default}, so the push would drop {remote}/{branch}'s commits and close its PR. If this reset is intentional, run the exact same command again to proceed."
+
+
+def _blocked_once(store: str, toplevel: Path, command: str) -> bool:
+    """Report whether to block the command in the repo: True the first time, False when it runs again right after its block."""
+    retries = ReceiptStore(home.state_dir(store))
+    if retries.fresh(toplevel, command):
+        retries.record(toplevel, "")
+        return False
+    retries.record(toplevel, command)
+    return True
+
+
+def _push_block(repo: tuple[Path, Path], words: list[str], command: str) -> str | None:
+    """Return a block message where a git push sends HEAD mid-operation, or empties a remote branch unless the command runs again right after its block, else None."""
+    remote, refspecs = _push_refspecs(repo[0], words)
+    if any((repo[1] / marker).exists() for marker in _PUSH_IN_PROGRESS) and any(
+        spec.removeprefix("+").startswith(("HEAD", "@")) for spec in refspecs
+    ):
+        return "MUST finish or abort the rebase, merge, cherry-pick, revert or bisect in progress before git push of HEAD: HEAD is not the branch's real tip yet."
+    emptied = next(
+        (
+            block
+            for spec in refspecs
+            if (block := _emptied_branch(repo[0], remote, spec))
+        ),
+        None,
+    )
+    return (
+        emptied
+        if emptied and _blocked_once("empty-push-blocks.json", repo[0], command)
+        else None
+    )
+
+
 def _git_verb(cmd: ParsedCommand) -> str | None:
     """Return `commit` or `push` where the command is a git commit or push, else None."""
     if cmd.name != "git" or is_read_only_git(cmd):
         return None
-    if is_git_push([cmd]):
-        return "push"
-    return "commit" if "commit" in cmd.args else None
+    subcommand = cmd.words[_subcommand_at(cmd.words) :][:1]
+    return subcommand[0] if subcommand in (["commit"], ["push"]) else None
 
 
 def _git_directory(commands: list[ParsedCommand], index: int, roots: list[str]) -> str:
@@ -344,7 +472,7 @@ def _git_directory(commands: list[ParsedCommand], index: int, roots: list[str]) 
         if not word.startswith("-"):
             break
         option, _, attached = word.partition("=")
-        if option in ("-C", "-c", "--git-dir", "--work-tree") and not attached:
+        if option in _GIT_VALUE_OPTIONS and not attached:
             attached = next(words, "")
         if word.startswith("-C") and option != "-C":
             option, attached = "-C", word[2:]
@@ -492,12 +620,14 @@ class CommitGuard(HooksPlugin):
             if verb is None or commands is None:
                 continue
             repo = _repo(_git_directory(commands, index, workspace_roots))
-            gate = repo and _test_gate(repo[0])
-            if (
-                not repo
-                or not gate
-                or any((repo[1] / marker).exists() for marker in _IN_PROGRESS)
-            ):
+            if not repo:
+                continue
+            in_progress = any((repo[1] / marker).exists() for marker in _IN_PROGRESS)
+            pushed = verb == "push" and _push_block(repo, cmd.words, command)
+            if pushed:
+                return HookResult(block=pushed)
+            gate = _test_gate(repo[0])
+            if not gate or in_progress:
                 continue
             if verb == "push" and _dirty(repo[0]):
                 return HookResult(
@@ -639,10 +769,7 @@ class PrimaryCheckoutGuard(HooksPlugin):
             toplevel = _is_primary(_git_directory(commands, index, roots))
             if toplevel is None:
                 continue
-            retries = ReceiptStore(home.state_dir("primary-blocks.json"))
-            if retries.fresh(toplevel, command):
-                retries.record(toplevel, "")
+            if not _blocked_once("primary-blocks.json", toplevel, command):
                 return None
-            retries.record(toplevel, command)
             return HookResult(block=_PRIMARY_MESSAGE)
         return None

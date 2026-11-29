@@ -71,6 +71,28 @@ def ran(
     )
 
 
+def _with_remote(repo: Path) -> list[str]:
+    """Commit the repo on `main`, point `origin/HEAD` and `origin/main` at it, create `pr` there, give `origin/pr` one commit beyond it, and return the git command for the repo."""
+    git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run([*git, "add", "-A"], check=True)
+    subprocess.run([*git, "commit", "-qm", "init"], check=True)
+    subprocess.run([*git, "branch", "-M", "main"], check=True)
+    subprocess.run([*git, "branch", "pr"], check=True)
+    subprocess.run([*git, "update-ref", "refs/remotes/origin/main", "HEAD"], check=True)
+    work = subprocess.run(
+        [*git, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "work"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    subprocess.run([*git, "update-ref", "refs/remotes/origin/pr", work], check=True)
+    subprocess.run(
+        [*git, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"],
+        check=True,
+    )
+    return git
+
+
 @pytest.mark.real_io
 @pytest.mark.usefixtures("guards_on")
 class TestCommitGuard:
@@ -463,6 +485,129 @@ class TestCommitGuard:
         ran(hook, "just")
         blocked = hook("PreShell", command="git push")
         assert blocked is not None and "commit" in (blocked.block or "")
+
+    @pytest.mark.parametrize(
+        "marker",
+        [
+            "rebase-merge",
+            "rebase-apply",
+            "MERGE_HEAD",
+            "CHERRY_PICK_HEAD",
+            "REVERT_HEAD",
+            "BISECT_LOG",
+        ],
+    )
+    def test_push_of_head_is_blocked_while_an_operation_is_in_progress(
+        self, hook: RunHook, repo: Path, marker: str
+    ) -> None:
+        (repo / "justfile").unlink()
+        (repo / ".git" / marker).mkdir()
+        for command in ("git push --force-with-lease origin HEAD:pr", "git push"):
+            blocked = hook("PreShell", command=command)
+            assert blocked is not None and "in progress" in (blocked.block or "")
+        for command in (
+            "git push origin --delete old",
+            "git push origin :old",
+            "git push origin v1.0",
+            "git push --tags",
+            "git commit -m x",
+            "git commit -m push",
+        ):
+            assert hook("PreShell", command=command) is None
+
+    def test_an_operation_in_another_worktree_leaves_the_push_unblocked(
+        self, repo: Path
+    ) -> None:
+        (repo / "justfile").unlink()
+        git = _with_remote(repo)
+        other = repo.parent / "other"
+        subprocess.run(
+            [*git, "worktree", "add", "-q", str(other), "-b", "w"], check=True
+        )
+        (repo / ".git" / "rebase-merge").mkdir()
+
+        def push() -> HookResult | None:
+            return CommitGuard().on_hook(
+                "PreShell",
+                logger=LOGGER,
+                workspace_roots=[str(other)],
+                command="git push origin HEAD:new",
+            )
+
+        assert push() is None
+        (repo / ".git" / "worktrees" / "other" / "rebase-merge").mkdir()
+        assert push() is not None
+
+    @pytest.mark.parametrize(
+        ("checkout", "command"),
+        [
+            ("pr", "git push --force-with-lease origin HEAD:pr"),
+            ("pr", "git push"),
+            ("pr", "git -C {repo} push -u origin pr"),
+            ("main", "git push origin HEAD:pr"),
+            ("main", "git push origin +main:refs/heads/pr"),
+            ("--detach", "git push origin HEAD:refs/heads/pr"),
+        ],
+    )
+    def test_push_that_would_empty_a_remote_branch_is_blocked(
+        self, hook: RunHook, repo: Path, checkout: str, command: str
+    ) -> None:
+        (repo / "justfile").unlink()
+        git = _with_remote(repo)
+        subprocess.run([*git, "checkout", "-q", checkout], check=True)
+        blocked = hook("PreShell", command=command.format(repo=repo))
+        assert blocked is not None and "no commits beyond" in (blocked.block or "")
+        assert hook("PreShell", command=command.format(repo=repo)) is None
+        assert hook("PreShell", command=command.format(repo=repo)) is not None
+
+    def test_push_with_no_remote_checks_the_branch_remote(
+        self, hook: RunHook, repo: Path
+    ) -> None:
+        (repo / "justfile").unlink()
+        git = _with_remote(repo)
+        subprocess.run([*git, "checkout", "-q", "pr"], check=True)
+        subprocess.run(
+            [*git, "update-ref", "refs/remotes/fork/pr", "refs/remotes/origin/pr"],
+            check=True,
+        )
+        subprocess.run(
+            [*git, "update-ref", "refs/remotes/origin/pr", "HEAD"], check=True
+        )
+        subprocess.run([*git, "config", "branch.pr.remote", "fork"], check=True)
+        blocked = hook("PreShell", command="git push")
+        assert blocked is not None and "fork/pr" in (blocked.block or "")
+
+    def test_push_that_leaves_a_remote_branch_its_commits_is_allowed(
+        self, hook: RunHook, repo: Path
+    ) -> None:
+        (repo / "justfile").unlink()
+        git = _with_remote(repo)
+        subprocess.run([*git, "tag", "v1.0"], check=True)
+        subprocess.run([*git, "checkout", "-q", "--detach"], check=True)
+        subprocess.run(
+            [*git, "update-ref", "refs/remotes/origin/staging", "HEAD"], check=True
+        )
+        for command in (
+            "git push origin HEAD:staging",
+            "git push origin v1.0",
+            "git push --tags",
+            "git push origin HEAD:refs/heads/new",
+            "git push origin main",
+            "git push origin --delete pr",
+            "git push origin :pr",
+        ):
+            assert hook("PreShell", command=command) is None
+
+        subprocess.run([*git, "checkout", "-q", "pr"], check=True)
+        (repo / "a.txt").write_text("two", encoding="utf-8")
+        subprocess.run([*git, "commit", "-qam", "work"], check=True)
+        assert hook("PreShell", command="git push") is None
+        assert hook("PreShell", command="git push origin origin/main:pr") is not None
+
+        subprocess.run(
+            [*git, "symbolic-ref", "-d", "refs/remotes/origin/HEAD"], check=True
+        )
+        assert hook("PreShell", command="git push origin origin/main:pr") is None
 
     def test_the_push_check_leaves_the_index_unwritten(
         self, hook: RunHook, repo: Path
