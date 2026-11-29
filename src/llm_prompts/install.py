@@ -4449,6 +4449,24 @@ def _claude_mcp_permissions() -> dict[str, str] | None:
     return {**defaults, **server_rules, **tool_rules}
 
 
+def _pi_permission_config() -> Path:
+    """Return the pi-permission-system config path."""
+    return _pi_agent_dir() / "extensions" / "pi-permission-system" / "config.json"
+
+
+def _drop_pi_yolo_mode() -> None:
+    """Remove the ``yoloMode`` key, which pi-permission-system 45 and later ignore."""
+    config_path = _pi_permission_config()
+    try:
+        config = json.loads(_read_text(config_path))
+    except (FileNotFoundError, json.JSONDecodeError):
+        return
+    if not isinstance(config, dict) or "yoloMode" not in config:
+        return
+    del config["yoloMode"]
+    write_text_atomic(config_path, json.dumps(config, indent=2) + "\n")
+
+
 def _sync_pi_mcp_permissions(wanted: dict[str, str], previous: list[str]) -> None:
     """Make pi's ``mcp`` permission rules include exactly the managed ``wanted`` rules.
 
@@ -4458,9 +4476,7 @@ def _sync_pi_mcp_permissions(wanted: dict[str, str], previous: list[str]) -> Non
         wanted: Rules llm-prompts now declares, in match order.
         previous: Rule keys llm-prompts managed at the last install.
     """
-    config_path = (
-        _pi_agent_dir() / "extensions" / "pi-permission-system" / "config.json"
-    )
+    config_path = _pi_permission_config()
     config: dict[str, Any] = (
         json.loads(_read_text(config_path)) if config_path.exists() else {}
     )
@@ -4474,8 +4490,7 @@ def _sync_pi_mcp_permissions(wanted: dict[str, str], previous: list[str]) -> Non
         permission["mcp"] = rules
     else:
         permission.pop("mcp", None)
-    config_path.parent.mkdir(parents=True, exist_ok=True)
-    _write_text(config_path, json.dumps(config, indent=2) + "\n")
+    write_text_atomic(config_path, json.dumps(config, indent=2) + "\n")
     log("success", f"[pi] Updated MCP permissions in {config_path}.")
 
 
@@ -5644,6 +5659,7 @@ def main(
             pi_seeded_keys = _seed_pi_files(
                 [root_dir, *overlay_dirs], pi_seeded_keys or {}
             )
+            _drop_pi_yolo_mode()
             pi_extensions, pi_offered_extensions = _sync_pi_extensions(
                 _pi_extension_settings(pi_fragments),
                 pi_extensions or [],
