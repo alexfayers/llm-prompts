@@ -10,7 +10,7 @@ import { Type, type Static } from "typebox";
 import { parseOutcome, projectResult } from "./outcome.ts";
 import { replyText } from "./reply.ts";
 import { Background, RESULTS_TYPE, Slots } from "./background.ts";
-import { describeMain, LEAD_PREFIX_FILE, narrowBridge, readBridgeConfig, serveBridge, writeLeadPrefix, type BridgeConfig, type BridgeOptions } from "./bridge.ts";
+import { describeMain, LEAD_PREFIX_FILE, narrowBridge, readBridgeConfig, serveBridge, STUB_PREFIX_FILE, writeLeadPrefix, type BridgeConfig, type BridgeOptions, type MainDescription } from "./bridge.ts";
 import { createWorktree, dropIfClean, gitOut, land, restoreWorktree, resumeWorktree, type Event, type Landing, type Worktree } from "./merge.ts";
 import { checkReadMcp, coldCard, expandHome, forwardCall, isTeam, readHandshake, readOnlyMcp, ROLES, withReadMcp, type ReadMcp, type Role } from "./roles.ts";
 import { findModel, tokens } from "./live-view.ts";
@@ -208,8 +208,8 @@ const skillPrompt = (role: Role, dir: string): string => {
 };
 
 /** The hash that names the stub for a cold worker: it changes with the model and effort, role card, skills, directory and the prompt files, so a changed prompt builds a new stub. */
-const coldStubHash = (role: Role, model: string, dir: string): string =>
-	createHash("sha256").update(JSON.stringify([model, role.name, coldCard(role), role.skills, dir, promptInputs(dir), skillPrompt(role, dir)])).digest("hex").slice(0, 16);
+const coldStubHash = (role: Role, model: string, dir: string, mcp: MainDescription): string =>
+	createHash("sha256").update(JSON.stringify([model, role.name, coldCard(role), role.skills, dir, promptInputs(dir), skillPrompt(role, dir), mcp.tools.map(({ name }) => name), mcp.section])).digest("hex").slice(0, 16);
 
 /** Takes the lock file, or says another build holds it. Shortcut: two processes that both find a stale lock may both build, and the atomic publish keeps one stub, upgrade when builds run long enough to matter. */
 function lockStub(lock: string): boolean {
@@ -238,12 +238,15 @@ async function awaitStub(dir: string, lock: string): Promise<boolean> {
 	return true;
 }
 
+/** The files that hold the system prompt and tools a copied session must keep sending. */
+const PREFIX_FILES = [LEAD_PREFIX_FILE, STUB_PREFIX_FILE];
+
 /** Copies what a child needs of the stub run's files to `dir` in one rename, so no reader sees half a stub. */
 function publishStub(files: string, dir: string): void {
 	const temp = `${dir}.${randomUUID()}.tmp`;
 	fs.mkdirSync(temp, { recursive: true });
 	fs.cpSync(path.join(files, "session"), path.join(temp, "session"), { recursive: true });
-	for (const name of ["handshake.json", LEAD_PREFIX_FILE]) if (fs.existsSync(path.join(files, name))) fs.copyFileSync(path.join(files, name), path.join(temp, name));
+	for (const name of ["handshake.json", ...PREFIX_FILES]) if (fs.existsSync(path.join(files, name))) fs.copyFileSync(path.join(files, name), path.join(temp, name));
 	try {
 		fs.renameSync(temp, dir);
 	} catch (error) {
@@ -462,7 +465,7 @@ export function copySession(source: string, files: string, cold: boolean): void 
 	const sourceHandshake = handshake ? JSON.parse(handshake) : undefined;
 	const boundary = cold ? { billedFrom: inherited, cacheKey: sourceHandshake?.cacheKey ?? parent.id } : { inherited };
 	if (sourceHandshake) fs.writeFileSync(path.join(files, "handshake.json"), JSON.stringify({ ...sourceHandshake, ...boundary }), { mode: 0o600 });
-	if (fs.existsSync(path.join(source, LEAD_PREFIX_FILE))) fs.copyFileSync(path.join(source, LEAD_PREFIX_FILE), path.join(files, LEAD_PREFIX_FILE));
+	for (const name of PREFIX_FILES) if (fs.existsSync(path.join(source, name))) fs.copyFileSync(path.join(source, name), path.join(files, name));
 }
 
 /** Points the session's header at `cwd`, where the child continues it: pi refuses a session whose stored directory is gone, such as a stub's removed worktree. */
@@ -797,7 +800,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 			if (process.env.PI_CONTEXT_CHILD || params.model === undefined || params.task === undefined || params.from !== undefined || params.shared !== undefined || params.sharedFiles !== undefined || params.tasks !== undefined || params.branch !== undefined || params.base !== undefined) return forkTool.execute(toolCallId, params, signal, onUpdate, ctx);
 			const model = resolveModel(params.model);
 			const role = ROLES[params.role ?? "reader"];
-			const hash = coldStubHash(role, model, path.resolve(ctx.cwd, expandHome(params.target ?? ".")));
+			const hash = coldStubHash(role, model, path.resolve(ctx.cwd, expandHome(params.target ?? ".")), describeMain(pi, ctx, role));
 			const stub = `stub-${hash}`;
 			const dir = path.join(stubsDir(), hash);
 			const lock = `${dir}.lock`;

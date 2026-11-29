@@ -208,6 +208,50 @@ describe("a warm fork's first request", () => {
 	});
 });
 
+describe("a cold worker's requests", () => {
+	const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "pi-context-stub-prefix-"));
+	after(() => fs.rmSync(scratch, { recursive: true }));
+	const handshake = path.join(scratch, "handshake.json");
+	useEnv(() => ({ PI_CONTEXT_CHILD: handshake }));
+	const stub = { system: [{ type: "text", text: "prompt the stub signed its thinking with" }], tools: [{ name: "read", description: "Read a file" }], messages: [1] };
+	const child = { system: [{ type: "text", text: "prompt with another MCP servers section" }], tools: [{ name: "read", description: "Read" }], messages: [1, 2] };
+
+	async function coldRequest(payload: Record<string, unknown>, stubPrefix?: Record<string, unknown>) {
+		fs.rmSync(path.join(scratch, "stub-prefix.json"), { force: true });
+		if (stubPrefix) fs.writeFileSync(path.join(scratch, "stub-prefix.json"), JSON.stringify(stubPrefix));
+		fs.writeFileSync(handshake, JSON.stringify({ role: "reader" }));
+		return (await loadExtension("pi-context/index")).fire("before_provider_request", { payload });
+	}
+
+	test("records its first prefix with tools, so its copies send the same system prompt", async () => {
+		assert.equal(await coldRequest(stub), undefined);
+		assert.deepEqual(JSON.parse(fs.readFileSync(path.join(scratch, "stub-prefix.json"), "utf8")), { system: stub.system, tools: stub.tools });
+	});
+
+	test("sends the stub's system prompt and tools when it declares the same tools", async () => {
+		const sent = await coldRequest(child, { system: stub.system, tools: stub.tools });
+		assert.deepEqual([sent.system, sent.tools, sent.messages], [stub.system, stub.tools, [1, 2]]);
+	});
+
+	test("sends the stub's system prompt with its own tools when the tools differ", async () => {
+		const own = { ...child, tools: [{ name: "bash" }] };
+		const sent = await coldRequest(own, { system: stub.system, tools: stub.tools });
+		assert.deepEqual([sent.system, sent.tools], [stub.system, own.tools]);
+	});
+
+	test("sends the stub's Bedrock tool config when it declares the same tools", async () => {
+		const toolConfig = { tools: [{ toolSpec: { name: "read", inputSchema: { json: {} } } }] };
+		const sent = await coldRequest({ system: child.system, toolConfig, messages: [1, 2] }, { system: stub.system, toolConfig: { ...toolConfig, toolChoice: { auto: {} } } });
+		assert.deepEqual([sent.system, sent.toolConfig, sent.messages], [stub.system, { ...toolConfig, toolChoice: { auto: {} } }, [1, 2]]);
+	});
+
+	test("keeps its own request when the saved prefix is corrupt", async () => {
+		fs.writeFileSync(path.join(scratch, "stub-prefix.json"), "{");
+		fs.writeFileSync(handshake, JSON.stringify({ role: "reader" }));
+		assert.equal(await (await loadExtension("pi-context/index")).fire("before_provider_request", { payload: child }), undefined);
+	});
+});
+
 describe("describeMain", () => {
 	test("lists main's active tools, its MCP tools and the rendered MCP servers section", () => {
 		const mcp = { name: "mcp__semble__search", description: "d", parameters: { type: "object" }, exposure: "codemode", namespace: { name: "mcp__semble" }, annotations: { readOnlyHint: true }, sourceInfo: {}, reachesTools: undefined };

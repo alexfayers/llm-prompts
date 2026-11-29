@@ -4,7 +4,7 @@
 // Env: PI_CONTEXT_CHILD (path of the handshake JSON `{role, worktree?, bridge?}`; set only in a delegated session), PI_CONTEXT_ROLE (`team` in a coordinator, the only delegate that forks)
 import { getAgentDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Background, registerBackgroundHooks, useBoardCapacity } from "./background.ts";
-import { readBridgeConfig, registerChildBridge, trackPrefix, useCacheKey, useLeadPrefix } from "./bridge.ts";
+import { readBridgeConfig, registerChildBridge, trackPrefix, useCacheKey, useLeadPrefix, useStubPrefix } from "./bridge.ts";
 import { maxLive, registerFork, sweepFinished } from "./fork.ts";
 import { registerGhostCommand } from "./ghost/command.ts";
 import { Recorder, registerRecorder } from "./ghost/recorder.ts";
@@ -23,8 +23,10 @@ export default function (pi: ExtensionAPI) {
 		pi.on("tool_call", childGuard(handshake));
 		const { role, inherited, cacheKey } = readHandshake(handshake) ?? {};
 		registerReply(pi, Boolean(role));
-		if (!inherited) registerDelegateRules(pi, role?.name ?? "writer");
-		else useLeadPrefix(pi, handshake);
+		if (!inherited) {
+			registerDelegateRules(pi, role?.name ?? "writer");
+			useStubPrefix(pi, handshake);
+		} else useLeadPrefix(pi, handshake);
 		if (cacheKey) useCacheKey(pi, cacheKey);
 		if (isTeam()) registerBackgroundHooks(pi, background);
 		const bridge = readBridgeConfig(handshake);
