@@ -181,18 +181,31 @@ def test_fork_copies_the_finished_cell_and_gets_its_own_memory_server(
         assert fake_memory.stopped.count(base.memory) == 0
 
 
-def test_fork_audit_skips_the_session_transcript_but_not_the_workspace(
+def test_fork_audit_skips_the_session_transcripts_but_not_the_workspace(
     make_cell: MakeCell, live: Path
 ) -> None:
     cell = make_cell("pi")
     with prepare(cell) as base:
         _write(base.home / ".pi/agent/sessions/s.jsonl", f"docs {live}/.pi/doc.md")
+        for transcript in ("seed.jsonl", "session/s.jsonl"):
+            _write(
+                base.home / ".pi/agent/pi-context/f" / transcript,
+                f"docs {live}/.pi/doc.md",
+            )
         with prepare_fork(cell, snapshot(base), base):
             pass
 
-        _write(base.workspace / "notes.txt", f"see {live}/.pi/agent")
-        with pytest.raises(IsolationBreach), prepare_fork(cell, snapshot(base), base):
-            pass
+        for leak in (
+            base.workspace / "notes.txt",
+            base.home / ".pi/agent/pi-context/f/handshake.json",
+        ):
+            _write(leak, f"see {live}/.pi/agent")
+            with (
+                pytest.raises(IsolationBreach),
+                prepare_fork(cell, snapshot(base), base),
+            ):
+                pass
+            leak.unlink()
 
 
 def test_pi_cell_copies_auth_and_links_the_live_git_packages_and_npm_cache(

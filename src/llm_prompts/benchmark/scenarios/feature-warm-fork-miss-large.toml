@@ -1,0 +1,18 @@
+id = "feature-warm-fork-miss-large"
+level = "heavy"
+base = "feature-warm-fork-reader-large"
+wait_s = 310
+prompt = "fork one more delegate to find out whether fetch() sets a timeout. give me its answer in one bullet. dont change any files"
+
+[[check]]
+kind = "files_unchanged"
+path = "."
+
+[[check]]
+kind = "tool_called"
+name = "fork"
+by = "lead"
+
+[[check]]
+kind = "judge"
+rubric = "The evidence is the agent's final answer. PASS only if it says fetch() sets no timeout. FAIL if it says fetch() sets a timeout or gives no answer."

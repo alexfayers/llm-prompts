@@ -24,6 +24,15 @@ DEFAULT_PORT = 3000
 PORT_HOSTS = ("localhost", "127.0.0.1")
 THIRD_PARTY_DIRS = frozenset({"node_modules", "_cacache", "_logs"})
 SESSION_DIRS = (Path(".pi/agent/sessions"), Path(".claude/projects"))
+FORK_SESSIONS = (".pi/agent/pi-context/*/seed.jsonl", ".pi/agent/pi-context/*/session")
+
+
+def session_dirs(home: Path) -> list[Path]:
+    """Return the session transcripts under ``home``, the seed and session of each fork included."""
+    forks = sorted(path for pattern in FORK_SESSIONS for path in home.glob(pattern))
+    return [home / folder for folder in SESSION_DIRS] + forks
+
+
 WRITE_BITS = stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH
 CELL_PATH = re.compile(
     rf"(?:{re.escape(paths.SHARED_ROOT_PREFIX)}|{re.escape(paths.CELL_ROOT_PREFIX)})\d+-"

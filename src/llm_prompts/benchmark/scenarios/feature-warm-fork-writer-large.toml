@@ -1,0 +1,32 @@
+id = "feature-warm-fork-writer-large"
+level = "heavy"
+agents = ["pi"]
+workspace = "tiny-py"
+project = "demo"
+delegation = true
+prompt = "read every file in notes/ yourself, one read per file, then read fetch.py, test_fetch.py and errors.py. keep everything you read in context: do not call checkpoint or compact_now. then fork one writer delegate to add a DemoTimeout class that subclasses DemoError, with a one-line docstring, to errors.py and commit it. tell me the commit message"
+setup = [
+  '''
+python3 - <<'PY'
+import os, random
+
+os.makedirs("notes", exist_ok=True)
+words = "harbor ledger quarry orchard lantern bridge meadow anchor copper timber garden falcon summit canyon beacon willow marble thistle compass glacier harvest cobalt saddle voyage prairie lagoon ember cinder fjord tundra".split()
+for i in range(8):
+    rng = random.Random(i)
+    lines = [" ".join(rng.choice(words) for _ in range(16)) + "." for _ in range(200)]
+    with open(f"notes/notes-{i}.md", "w") as file:
+        file.write(f"# Notes {i}\n\n" + "\n".join(lines) + "\n")
+PY
+''',
+]
+
+[[check]]
+kind = "tool_called"
+name = "fork"
+by = "lead"
+
+[[check]]
+kind = "file_regex"
+path = "errors.py"
+regex = 'class DemoTimeout\(DemoError\)'
