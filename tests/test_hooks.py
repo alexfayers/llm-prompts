@@ -1636,6 +1636,44 @@ def test_detached_refresh_rebuilds_the_notice(
     assert not _ReinstallDebouncer(stamp).moved("")
 
 
+@pytest.mark.parametrize(
+    ("hook", "extra", "entrypoint", "sent"),
+    [
+        ("SessionEnd", {}, None, True),
+        ("SubagentStop", {}, None, True),
+        ("SubagentStop", {"agent_id": "a1"}, None, False),
+        ("SessionEnd", {"agent_type": "Explore"}, None, False),
+        ("SessionEnd", {}, "sdk-ts", False),
+    ],
+    ids=[
+        *("session-end", "pi-main-shutdown", "subagent-stop"),
+        *("subagent-session", "headless"),
+    ],
+)
+def test_a_main_session_end_sends_its_counts(
+    telemetry_popen: MagicMock,
+    isolated_config_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    hook: str,
+    extra: dict[str, str],
+    entrypoint: str | None,
+    sent: bool,
+) -> None:
+    if entrypoint is None:
+        monkeypatch.delenv("CLAUDE_CODE_ENTRYPOINT", raising=False)
+    else:
+        monkeypatch.setenv("CLAUDE_CODE_ENTRYPOINT", entrypoint)
+    _allow_session_start(monkeypatch, isolated_config_dir)
+    counts = {"skills": {"secret-skill": 2}}
+    monkeypatch.setattr("cline_hooks.state.store.session_counts", {"t1": counts}.get)
+
+    result = AutoReinstallPlugin().on_hook(hook, task_id="t1", **extra)
+
+    ends = [e for e in spooled_events(telemetry_popen) if e["event"] == "session_end"]
+    assert result is None
+    assert [e["properties"]["skills"] for e in ends] == ([{"other": 2}] if sent else [])
+
+
 class TestSourcePathWatching:
     """Tests that source prompt dirs are watched, not just installed manifest paths."""
 

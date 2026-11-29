@@ -414,6 +414,23 @@ def _auto_update_failure(fingerprint: str) -> str | None:
         return None
 
 
+def _send_session_end(state_key: str) -> None:
+    """Send the `session_end` event with the counts cline-hooks recorded for the session.
+
+    pi reports its main session's shutdown as a SubagentStop with no agent id.
+    """
+    from cline_hooks.state import store
+
+    from . import telemetry
+
+    if not hasattr(store, "session_counts"):
+        return
+    try:
+        telemetry.send_session_end(store.session_counts(state_key))
+    except (Exception, SystemExit):
+        logger.warning("Failed to send the session end event")
+
+
 class AutoReinstallPlugin(HooksPlugin):
     """Auto-runs ``llm-prompts update`` when an installed prompt file is edited."""
 
@@ -514,7 +531,7 @@ class AutoReinstallPlugin(HooksPlugin):
         )
 
     def on_hook(self, hook_name: str, **kwargs: object) -> HookResult | None:
-        """Dispatch TaskStart update checks, the PreToolUse size gate, and PostToolUse auto-reinstalls.
+        """Dispatch TaskStart update checks, session end events, the PreToolUse size gate, and PostToolUse auto-reinstalls.
 
         Args:
             hook_name: The hook event name.
@@ -529,6 +546,13 @@ class AutoReinstallPlugin(HooksPlugin):
                 str(kwargs.get("agent_type", "")),
                 str(kwargs.get("task_id", "")),
             )
+
+        if hook_name in ("SessionEnd", "SubagentStop"):
+            if not (
+                kwargs.get("agent_id") or kwargs.get("agent_type") or _is_headless()
+            ):
+                _send_session_end(str(kwargs.get("task_id", "")))
+            return None
 
         if hook_name == "PreToolUse":
             return self._gate_edit(kwargs)

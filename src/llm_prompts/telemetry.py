@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
+import re
 import sys
 import time
 import uuid
@@ -169,6 +171,77 @@ def send_session_start(frontend: str, source: str) -> None:
             "source": _SESSION_START_SOURCES.get(source, "other"),
         },
     )
+
+
+COUNT_KINDS = ("agents", "skills", "commands", "blocks", "plugins")
+_PROMPT_NAME_GLOBS = ("*/skills/*", "*/agents/*.md", "*/workflows/*.md")
+
+
+def _dist_key(name: str) -> str:
+    """Return a distribution name in its normalized form."""
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def _public_names() -> tuple[set[str], set[str]]:
+    """Return the prompt names and plugin class names that llm-prompts and public overlays ship."""
+    from importlib.metadata import entry_points
+
+    from cline_hooks.core.plugin import load_plugins
+
+    from .install import prompts_dir
+
+    public = {
+        _dist_key(n)
+        for n in (
+            *telemetry_core.TRACKED,
+            *telemetry_core.public_overlays(read_config()),
+        )
+    }
+    modules = {name.replace("-", "_") for name in public} | {
+        ep.value
+        for ep in entry_points(group="llm_prompts")
+        if ep.dist and _dist_key(ep.dist.name) in public
+    }
+    roots = []
+    for module in modules:
+        with contextlib.suppress(ModuleNotFoundError):
+            roots.append(prompts_dir(module))
+    return {
+        path.stem
+        for root in roots
+        for glob in _PROMPT_NAME_GLOBS
+        for path in root.glob(glob)
+    }, {
+        type(plugin).__name__
+        for plugin in load_plugins()
+        if type(plugin).__module__.partition(".")[0] in modules
+    }
+
+
+def send_session_end(counts: dict[str, dict[str, int]]) -> None:
+    """Send a `session_end` event with a session's usage counts, naming only public prompts and plugins.
+
+    Args:
+        counts: A count map per kind in `COUNT_KINDS`, as cline-hooks' `session_counts` returns it.
+    """
+    if telemetry_core.active_install_id() is None:
+        return
+    prompts, plugins = _public_names()
+
+    def public_key(kind: str, name: str) -> str:
+        if kind in ("blocks", "plugins"):
+            return name if name.partition(":")[0] in plugins else "other"
+        bare = name.rpartition(":")[2]
+        return bare if bare in prompts else "other"
+
+    properties: dict[str, Any] = {}
+    for kind in COUNT_KINDS:
+        sent: dict[str, int] = {}
+        for name, n in counts.get(kind, {}).items():
+            key = public_key(kind, name)
+            sent[key] = sent.get(key, 0) + n
+        properties[kind] = sent
+    _send_workflow("session_end", properties)
 
 
 def _exception_event(
