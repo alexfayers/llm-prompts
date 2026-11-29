@@ -85,7 +85,7 @@ State derivable mechanics only if risky or ambiguous.{% if AGENT != "pi" %} {% i
 - SHOULD give a finished warm-cache, low-context fork its next task with `fork_resume`.
   The `fork` result lists each fork's context and cache time left.
 - MUST start cold only when no warm fork holds the context, or its context costs more.
-- SHOULD use `from` and `shared` mainly for many forks on one base.
+- SHOULD use `from` mainly for many forks on one base.
 
 {% endif %}
 ## Effort, not model tier

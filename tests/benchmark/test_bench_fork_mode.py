@@ -67,7 +67,7 @@ def test_a_warm_run_takes_the_model_off_a_plain_fork(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     ("tool", "tool_input"),
-    [("bash", {}), ("fork", {"from": "a"}), ("fork", {"shared": "s", "model": "x"})],
+    [("bash", {}), ("fork", {"from": "a", "model": "x"})],
 )
 def test_other_calls_are_left_alone(
     tmp_path: Path, tool: str, tool_input: dict[str, str]

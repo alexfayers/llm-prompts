@@ -12,7 +12,7 @@ import { ROLES } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/ro
 import { trackPrefix } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/bridge.ts";
 import { isLive, MAIN_TOOLS_WAIT, registryOf, type Run } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/registry.ts";
 import { Background } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/background.ts";
-import { briefReason, coldArgs, coldLabel, FANOUT_EXTRA, KEEP_FINISHED_MS, SHARED_FILE_MAX_CHARS, registerFork, WARM_FORK_MAX_TOKENS, resolveModel, seedEntries, summarizeSession, sweepFinished, NAMED_REF_MAX_CHARS, withNamedRefs } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/fork.ts";
+import { briefReason, coldArgs, coldLabel, KEEP_FINISHED_MS, registerFork, WARM_FORK_MAX_TOKENS, resolveModel, seedEntries, summarizeSession, sweepFinished, NAMED_REF_MAX_CHARS, withNamedRefs } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/fork.ts";
 import { LONG_CACHE_MS } from "../../src/llm_prompts/prompts/pi/extensions/context-fold.ts";
 
 const user = (id: string) => ({ type: "message", id, message: { role: "user", content: id } });
@@ -166,7 +166,6 @@ function readLikePi(text: string, offset = 1, limit?: number): string {
 	return `${shown.join("\n")}\n\n[Showing lines ${offset}-${next - 1} of ${lines.length}. Use offset=${next} to continue.]`;
 }
 let deniedReads: string[] = [];
-const STUB_SUFFIX = 'That is all the shared context. Once you have read it, call reply with {"outcome":"done","ref":""} and stop. Your specific task arrives next.';
 
 const eventually = async (done: () => boolean) => {
 	for (let attempt = 0; attempt < 500 && !done(); attempt++) await new Promise((resolve) => setTimeout(resolve, 10));
@@ -471,120 +470,14 @@ describe("fork tool", () => {
 			assert.notEqual(kid.files, src.files);
 		});
 
-		test("shared with tasks runs one cold stub on the shared text, then one child per task on a copy of its session", async () => {
-			const modes = path.join(agentDir, "stub-modes.log");
-			process.env.STUB_MODES = modes;
-			const { tool, appended } = await fork({ shared: "STUB_REPORT notes", tasks: [{ name: "t1", task: "STUB_INSPECT" }, { name: "t2", task: "STUB_INSPECT" }], model: "prov/cheap:low", name: "stub" }).finally(() => delete process.env.STUB_MODES);
-			const run = (name: string) => registryOf().all().find((candidate) => candidate.name === name)!;
-			assert.ok(fs.readFileSync(modes, "utf8").split("\n").includes(`${run("stub").id} cold`));
-			assert.equal(run("stub").task, `STUB_REPORT notes\n\n${STUB_SUFFIX}`);
-			assert.equal(tool.content[0].text, "OUTCOME done ref:rc-fork-x\nbody line");
-			for (const name of ["t1", "t2"]) assert.equal(JSON.parse(fs.readFileSync(path.join(run(name).files!, "session", "session.jsonl"), "utf8").split("\n")[0]).piContextFork.parentSessionId, run("stub").id);
-			for (const name of ["t1", "t2"]) {
-				const result = appended.find(([type, entry]) => type === "result-cap" && (entry as any).ref === run(name).ref)?.[1] as any;
-				assert.equal(JSON.parse(String(result.text).split("\n")[0].replace(/^echo: /, "")).env.mode, "from");
-			}
-			assert.equal(fs.existsSync(path.join(run("stub").files!, "finished")), true);
-			assert.match(String((await fork({ shared: "s", tasks: [{ name: "t3", task: "x" }] })).tool), /shared needs tasks and model, without task or from/);
-		});
-
-		test("sharedFiles puts each file's contents into the stub's prompt, relative to the working directory", async () => {
-			const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-context-shared-files-"));
-			fs.mkdirSync(path.join(dir, "sub"));
-			fs.writeFileSync(path.join(dir, "a.txt"), "ALPHA\n");
-			fs.writeFileSync(path.join(dir, "sub", "b.txt"), "BETA\n");
-			await fork({ shared: "STUB_REPORT notes", sharedFiles: ["a.txt", "sub/b.txt"], tasks: [{ name: "sf1", task: "STUB_REPORT" }], model: "prov/cheap", name: "sfstub" }, dir);
-			assert.equal(registryOf().all().find((run) => run.name === "sfstub")!.task, `STUB_REPORT notes\n\nFile a.txt:\nALPHA\n\nFile sub/b.txt:\nBETA\n\n${STUB_SUFFIX}`);
-		});
-
-		test("sharedFiles names a file that cannot be read before anything starts", async () => {
-			const { tool } = await fork({ shared: "s", sharedFiles: ["missing.txt"], tasks: [{ name: "sf2", task: "x" }], model: "prov/cheap", name: "sfmiss" });
-			assert.match(String(tool), /cannot read shared file missing\.txt/);
-			assert.equal(registryOf().all().some((run) => run.name === "sfmiss"), false);
-		});
-
-		test("sharedFiles are read through the read tool, so its permission rules apply", async () => {
-			const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-context-shared-perm-"));
-			fs.writeFileSync(path.join(dir, "secret.txt"), "TOPSECRET");
-			reads.length = 0;
-			deniedReads = ["secret.txt"];
-			try {
-				const { tool } = await fork({ shared: "s", sharedFiles: ["secret.txt"], tasks: [{ name: "sp1", task: "x" }], model: "prov/cheap", name: "spstub" }, dir);
-				assert.deepEqual(reads, [path.join(dir, "secret.txt")]);
-				assert.match(String(tool), /cannot read shared file secret\.txt: blocked by permission rules/);
-				assert.equal(registryOf().all().some((run) => run.name === "spstub"), false);
-			} finally {
-				deniedReads = [];
-			}
-		});
-
-		test("sharedFiles reads a file longer than one read page in full", async () => {
-			const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-context-shared-pages-"));
-			const body = Array.from({ length: 4500 }, (_, at) => `line ${at + 1}`).join("\n");
-			fs.writeFileSync(path.join(dir, "long.txt"), body);
-			await fork({ shared: "STUB_REPORT", sharedFiles: ["long.txt"], tasks: [{ name: "sg1", task: "STUB_REPORT" }], model: "prov/cheap", name: "sgstub" }, dir);
-			const task = registryOf().all().find((run) => run.name === "sgstub")!.task;
-			assert.ok(task.includes(`File long.txt:\n${body}\n\n`), "the whole file is in the prompt");
-			assert.doesNotMatch(task, /Use offset=/);
-		});
-
-		test("sharedFiles fails on a capped result or an image", async () => {
-			const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-context-shared-odd-"));
-			fs.writeFileSync(path.join(dir, "capped.txt"), "CAPPED");
-			fs.writeFileSync(path.join(dir, "pic.png"), "IMAGE");
-			for (const [file, message] of [["capped.txt", /shared file capped\.txt was capped/], ["pic.png", /shared file pic\.png is not text/]] as const) {
-				const { tool } = await fork({ shared: "s", sharedFiles: [file], tasks: [{ name: "sh1", task: "x" }], model: "prov/cheap", name: "shstub" }, dir);
-				assert.match(String(tool), message);
-			}
-			assert.equal(registryOf().all().some((run) => run.name === "shstub"), false);
-		});
-
-		test("sharedFiles fails clearly on a file over the size cap", async () => {
-			const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-context-shared-big-"));
-			fs.writeFileSync(path.join(dir, "big.txt"), "x".repeat(SHARED_FILE_MAX_CHARS + 1));
-			const { tool } = await fork({ shared: "s", sharedFiles: ["big.txt"], tasks: [{ name: "sb1", task: "x" }], model: "prov/cheap", name: "sbstub" }, dir);
-			assert.match(String(tool), new RegExp(`shared file big\\.txt is over ${SHARED_FILE_MAX_CHARS} characters`));
-			assert.equal(registryOf().all().some((run) => run.name === "sbstub"), false);
-		});
-
-		test("PI_CONTEXT_SHARED=off leaves shared and tasks out of the fork tool and refuses them", async () => {
-			const offered = async () => (await start({})).tools.fork;
-			assert.deepEqual([Object.keys((await offered()).parameters.properties).filter((key) => ["shared", "tasks"].includes(key)), /shared with tasks/.test((await offered()).description)], [["shared", "tasks"], true]);
-			process.env.PI_CONTEXT_SHARED = "off";
-			try {
-				const tool = await offered();
-				assert.deepEqual([Object.keys(tool.parameters.properties).filter((key) => ["shared", "tasks"].includes(key)), /shared with tasks/.test(tool.description)], [[], false]);
-				assert.match(String((await fork({ shared: "s", tasks: [{ name: "t1", task: "x" }], model: "prov/cheap" })).tool), /fork needs task/);
-			} finally {
-				delete process.env.PI_CONTEXT_SHARED;
-			}
-		});
-
-		test("a stub that replies exactly as its prompt asks lets the tasks start", async () => {
-			const { tool } = await fork({ shared: "STUB_COMPLY notes", tasks: [{ name: "k1", task: "STUB_REPORT" }], model: "prov/cheap", name: "kstub" });
-			assert.equal(tool.content[0].text, "OUTCOME done ref:");
-			assert.equal(registryOf().all().find((run) => run.name === "k1")?.state, "done");
-		});
-
-		test("a fan-out bills the stub's turns once, to the stub, for warm and cold sources", async () => {
-			await fork({ shared: "STUB_REPORT notes", tasks: [{ name: "f1", task: "STUB_REPORT" }, { name: "f2", task: "STUB_REPORT" }], model: "prov/cheap", name: "fstub" });
+		test("a child of a warm source bills none of the source's turns", async () => {
 			const { tools, ctx } = await fork({ task: "STUB_REPORT STUB_TURN", name: "wsrc" });
 			await tools.fork.execute("call-2", { task: "STUB_REPORT", name: "w1", from: "wsrc" }, undefined, undefined, ctx);
 			const billed = (name: string) => {
 				const run = registryOf().all().find((candidate) => candidate.name === name)!;
 				return fs.readFileSync(path.join(agentDir, "sessions", "pi-context", `${name}-${run.id}.jsonl`), "utf8").trim().split("\n").slice(1).map((line) => JSON.parse(line).id);
 			};
-			const stub = registryOf().all().find((candidate) => candidate.name === "fstub")!;
-			assert.deepEqual(billed("fstub"), [`a-${stub.id}`]);
-			for (const name of ["f1", "f2"]) assert.deepEqual(billed(name), [`a-${registryOf().all().find((candidate) => candidate.name === name)!.id}`]);
 			assert.deepEqual([billed("wsrc"), billed("w1")], [[`a-${registryOf().all().find((candidate) => candidate.name === "wsrc")!.id}`], []]);
-		});
-
-		test("shared rejects a task name used twice or taken by the stub, before starting anything", async () => {
-			for (const [name, tasks] of [["dstub", [{ name: "d1", task: "x" }, { name: "d1", task: "y" }]], ["dstub", [{ name: "dstub", task: "x" }]]] as const) {
-				assert.match(String((await fork({ shared: "s", tasks, model: "prov/cheap", name })).tool), /task names must be unique and differ from the stub's: (d1|dstub)/);
-			}
-			assert.equal(registryOf().all().some((run) => run.name === "dstub"), false);
 		});
 
 		test("from fails with a model, and with a name that has no finished fork", async () => {
@@ -594,7 +487,7 @@ describe("fork tool", () => {
 		});
 
 		test("a cold source's session is copied into each child's own files, which continue it on the source's model and effort", async () => {
-			const { tools, ctx } = await fork({ shared: "STUB_REPORT notes", tasks: [{ name: "c0", task: "STUB_REPORT" }], name: "csrc", model: "prov/cheap:low" });
+			const { tools, ctx } = await fork({ task: "STUB_REPORT", name: "csrc", model: "prov/cheap:low" });
 			const source = registryOf().all().find((run) => run.name === "csrc")!;
 			const children = await Promise.all(["c1", "c2"].map(async (name) => inspect(await tools.fork.execute("call-2", { task: "STUB_INSPECT", name, from: "csrc" }, undefined, undefined, ctx))));
 			const files = ["c1", "c2"].map((name) => registryOf().all().find((run) => run.name === name)!.files!);
@@ -608,11 +501,12 @@ describe("fork tool", () => {
 				assert.equal(copied.piContextFork.parentSessionId, header.id);
 				assert.deepEqual(lines(dir).slice(1, rest.length + 1), rest);
 			}
-			assert.deepEqual(children.map(({ handshake }) => [handshake.inherited, handshake.cacheKey]), [[undefined, header.id], [undefined, header.id]]);
+			const key = source.cacheKey ?? header.id;
+			assert.deepEqual(children.map(({ handshake }) => [handshake.inherited, handshake.cacheKey]), [[undefined, key], [undefined, key]]);
 			const grandchild = inspect(await tools.fork.execute("call-3", { task: "STUB_INSPECT", name: "c3", from: "c1" }, undefined, undefined, ctx));
-			assert.equal(grandchild.handshake.cacheKey, header.id);
-			const runs = ["csrc", "c1", "c2", "c3"].map((name) => registryOf().all().find((run) => run.name === name)!);
-			assert.deepEqual(runs.map((entry) => [entry.from, entry.cacheKey]), [[undefined, undefined], ...Array(3).fill(["csrc", header.id])]);
+			assert.equal(grandchild.handshake.cacheKey, key);
+			const runs = ["c1", "c2", "c3"].map((name) => registryOf().all().find((run) => run.name === name)!);
+			assert.deepEqual(runs.map((entry) => [entry.from, entry.cacheKey]), Array(3).fill([source.from, key]));
 		});
 
 		test("cold forks on one model and effort start from one stub, built once even when they start together", async () => {
@@ -822,21 +716,6 @@ describe("fork tool", () => {
 			assert.match(lines[2], new RegExp(`^(${ids.lead}|${ids.follow}) prompt$`));
 		});
 
-		test("shared with tasks returns at once and starts each task's child once the stub has finished", async () => {
-			const { tool, sent } = await start({ shared: "STUB_REPORT notes", tasks: [{ name: "b1", task: "STUB_REPORT" }, { name: "b2", task: "STUB_REPORT" }], model: "prov/cheap", name: "bstub" });
-			assert.equal(tool.content[0].text, "started cold worker bstub on prov/cheap (no shared context) (background)\ntasks b1, b2 start when bstub finishes");
-			assert.equal(registryOf().all().some((run) => run.name === "b1"), false);
-			await eventually(() => sent.length === 3);
-			assert.deepEqual(sent.map(([message]) => message.content.split("]")[0]).sort(), ["[fork b1 done", "[fork b2 done", "[fork bstub done"]);
-		});
-
-		test("shared with tasks names each task that did not start when the stub fails", async () => {
-			const { sent } = await start({ shared: "STUB_CRASH", tasks: [{ name: "n1", task: "STUB_REPORT" }, { name: "n2", task: "STUB_REPORT" }], model: "prov/cheap", name: "cstub" });
-			await eventually(() => sent.length === 3);
-			assert.deepEqual(sent.map(([message]) => message.content.split("]")[0]).sort(), ["[fork cstub failed", "[fork n1 failed", "[fork n2 failed"]);
-			assert.equal(registryOf().all().some((run) => run.name === "n1" && run.state === "failed"), true);
-		});
-
 		test("a fork over the installed maxLive returns a queued receipt and starts when a running one finishes", async () => {
 			limit(1);
 			const gate = path.join(agentDir, "gate-queue");
@@ -848,36 +727,6 @@ describe("fork tool", () => {
 			fs.writeFileSync(gate, "");
 			await eventually(() => sent.length === 2);
 			assert.deepEqual(sent.map(([message]) => message.content.split("]")[0]), ["[fork first done", "[fork second done"]);
-		});
-
-		test("shared with tasks over the limit starts the queued children as the stub and each other finish", async () => {
-			limit(1);
-			const { tool, sent } = await start({ shared: "STUB_REPORT notes", tasks: [{ name: "q1", task: "STUB_REPORT" }, { name: "q2", task: "STUB_REPORT" }], model: "prov/cheap", name: "qstub" });
-			assert.match(tool.content[0].text, /^started cold worker qstub/);
-			await eventually(() => sent.length === 3);
-			assert.deepEqual(sent.map(([message]) => message.content.split("]")[0]).sort(), ["[fork q1 done", "[fork q2 done", "[fork qstub done"]);
-		});
-
-		test("shared with tasks starts every child at once when the stub finishes, however low the limit", async () => {
-			limit(1);
-			const gates = ["u1", "u2"].map((name) => path.join(agentDir, `gate-${name}`));
-			const { sent } = await start({ shared: "STUB_REPORT notes", tasks: gates.map((gate, at) => ({ name: `u${at + 1}`, task: `STUB_GATE:${gate}` })), model: "prov/cheap", name: "ustub" });
-			const run = (name: string) => registryOf().all().find((candidate) => candidate.name === name);
-			await eventually(() => Boolean(run("u1") && run("u2")));
-			assert.deepEqual([run("u1")?.queued, run("u2")?.queued], [undefined, undefined]);
-			gates.forEach((gate) => fs.writeFileSync(gate, ""));
-			await eventually(() => sent.length === 3);
-		});
-
-		test("shared with tasks starts at most FANOUT_EXTRA children over the limit and queues the rest", async () => {
-			limit(1);
-			const gates = Array.from({ length: FANOUT_EXTRA + 3 }, (_, at) => path.join(agentDir, `gate-o${at}`));
-			const { sent } = await start({ shared: "STUB_REPORT notes", tasks: gates.map((gate, at) => ({ name: `o${at}`, task: `STUB_GATE:${gate}` })), model: "prov/cheap", name: "ostub" });
-			const children = () => registryOf().all().filter((run) => /^o\d+$/.test(run.name));
-			await eventually(() => children().length === gates.length);
-			assert.equal(children().filter((run) => !run.queued).length, 1 + FANOUT_EXTRA);
-			gates.forEach((gate) => fs.writeFileSync(gate, ""));
-			await eventually(() => sent.length === gates.length + 1);
 		});
 
 		test("a missing or invalid forks.json leaves the limit at 10", async () => {

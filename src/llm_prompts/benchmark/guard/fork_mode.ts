@@ -6,7 +6,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 export default function (pi: ExtensionAPI) {
 	pi.on("tool_call", (event, ctx) => {
-		if (event.toolName !== "fork" || ["from", "shared", "tasks"].some((key) => event.input[key] !== undefined)) return undefined;
+		if (event.toolName !== "fork" || event.input.from !== undefined) return undefined;
 		let warm: unknown;
 		try {
 			warm = JSON.parse(fs.readFileSync(path.join(process.env.PI_CODING_AGENT_DIR ?? "", "bench-fork-mode.json"), "utf8")).warm;

@@ -1,7 +1,7 @@
 // Adds the fork tool, which runs a delegate on a copy of this session that shares its prompt cache, or a cold worker on a cheaper model. A writer works in a git worktree and lands its commits through the merge queue.
 // Config: llmPrompts.forks in pi settings: mcpProxy (unset: a fork uses main's MCP servers, except a warm fork a reload resumed, which starts its own; true: always main's; false: a warm fork starts its own), privateNames (regex of names a writer's commits may not land with), memoryMax and cpuQuota (systemd limits of one fork and its processes, defaulting to a quarter of the host's memory and half its cores), readMcp (array of {tool, argsMatch?}: extra MCP tools, as globs, a delegate may call when each argsMatch regex matches the whole of that string argument), checkInMinutes (see background.ts)
 // Config: pi-context/forks.json in the pi agent directory, written by llm-prompts install from `max_live` under `[forks]` in config.toml (most forks that run at once, default 10: more wait in a queue)
-// Env: PI_CONTEXT_CHILD (set in a delegate, which cannot fork unless its role is team), PI_CONTEXT_ROLE, PI_CONTEXT_RUN_ID and PI_CONTEXT_FORK_MODE (set for a delegate: warm, cold, from or resume), PI_CONTEXT_WORKTREE (set for a writer: its worktree, for hooks that resolve the session repo), PI_CONTEXT_SHARED (off: the fork tool has no shared, sharedFiles and tasks)
+// Env: PI_CONTEXT_CHILD (set in a delegate, which cannot fork unless its role is team), PI_CONTEXT_ROLE, PI_CONTEXT_RUN_ID and PI_CONTEXT_FORK_MODE (set for a delegate: warm, cold, from or resume), PI_CONTEXT_WORKTREE (set for a writer: its worktree, for hooks that resolve the session repo)
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -100,29 +100,6 @@ export function coldArgs(role: Role, { model, sessionDir, cardFile, skillsDir, s
 }
 
 const FINISHED_MARK = "finished";
-/** The most children of a shared fan-out that start over the live limit. */
-export const FANOUT_EXTRA = 2;
-/** The longest file `sharedFiles` inlines into the stub's prompt: what one read of pi's read tool returns at most. */
-export const SHARED_FILE_MAX_CHARS = 50 * 1024;
-const READ_CONTINUES = /\n\n\[[^\]]*Use offset=(\d+) to continue\.\]$/;
-
-/** The text of `file` read in pages through the read tool, so its permission rules apply. Fails on an unreadable, non-text, capped, truncated or over-long file. */
-async function readShared(ctx: ExtensionToolContext, name: string, file: string, signal?: AbortSignal): Promise<string> {
-	let text = "";
-	for (let offset: number | undefined = 1; offset !== undefined; ) {
-		const { result, isError } = await ctx.executeTool("read", { path: file, offset }, { signal }).catch((error: unknown) => ({ result: { content: [{ type: "text" as const, text: error instanceof Error ? error.message : String(error) }] }, isError: true }));
-		if (result.content.some((block) => block.type !== "text")) throw new Error(`shared file ${name} is not text`);
-		const page = result.content.map((block) => (block.type === "text" ? block.text : "")).join("\n");
-		if (isError) throw new Error(`cannot read shared file ${name}: ${page}`);
-		if (page.startsWith("[capped:")) throw new Error(`shared file ${name} was capped by the result cap`);
-		if (/^\[Line \d+ is .*exceeds/.test(page)) throw new Error(`shared file ${name} has a line too long to read`);
-		const next = READ_CONTINUES.exec(page);
-		text += `${offset === 1 ? "" : "\n"}${next ? page.slice(0, next.index) : page}`;
-		if (text.length > SHARED_FILE_MAX_CHARS) throw new Error(`shared file ${name} is over ${SHARED_FILE_MAX_CHARS} characters`);
-		offset = next ? Number(next[1]) : undefined;
-	}
-	return text.trimEnd();
-}
 const STUB_SUFFIX = 'That is all the shared context. Once you have read it, call reply with {"outcome":"done","ref":""} and stop. Your specific task arrives next.';
 /** The conversation a queued fork was called with, kept in its files so a resume starts it from that point. */
 const QUEUED_ENTRIES = "queued-entries.json";
@@ -605,12 +582,9 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 		return running;
 	}
 	const slots = new Slots(maxLive);
-	/** Run ids of the stubs whose children are starting: up to `FANOUT_EXTRA` of them start over the live limit so they read the stub's prompt cache before it expires. */
-	const fanOut = new Set<string>();
-	const skipsQueue = (stubId?: string) => stubId !== undefined && fanOut.has(stubId) && slots.live < maxLive() + FANOUT_EXTRA;
 
 	/** Starts the delegate of a registered run in the background, which reports its end to `background`. */
-	function startRun(ctx: ExtensionToolContext, run: { id: string; name: string; ref: string; role: Role; tree?: Worktree; target?: string; model?: string; files: string; reloaded?: boolean; mode: ForkMode }, delegate: Pick<DelegateOptions, "entries" | "message" | "resume">, immediate = false) {
+	function startRun(ctx: ExtensionToolContext, run: { id: string; name: string; ref: string; role: Role; tree?: Worktree; target?: string; model?: string; files: string; reloaded?: boolean; mode: ForkMode }, delegate: Pick<DelegateOptions, "entries" | "message" | "resume">) {
 		const { id: runId, name, ref, tree } = run;
 		const merged: { landing?: Landing } = {};
 		const runSignal = background.track(runId);
@@ -627,12 +601,12 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 			return { content: result.content, details: result.details, structuredContent: result.structuredContent, isError };
 		} : undefined;
 		const keep = () => registry.get(runId)?.state === "lost";
-		if (slots.full && !immediate) {
+		if (slots.full) {
 			fs.mkdirSync(run.files, { recursive: true, mode: 0o700 });
 			fs.writeFileSync(path.join(run.files, QUEUED_ENTRIES), JSON.stringify(delegate.entries ?? []), { mode: 0o600 });
 			registry.update(runId, { files: run.files, queued: { message: delegate.message, resume: Boolean(delegate.resume), mode: run.mode } });
 		}
-		const running = slots.run(() => (registry.get(runId)?.queued && (registry.update(runId, { queued: undefined }), fs.rmSync(path.join(run.files, QUEUED_ENTRIES), { force: true })), runDelegate(pi, ctx, { role: run.role, mode: run.mode, name, ...delegate, signal: runSignal, command, runId, model: run.model, mcp, forward, worktree: tree?.path ?? (run.role.writes ? (run.target ?? homeOf(ctx)) : undefined), repo: tree?.repo, cwd: run.target, files: run.files, keep, continuable: true, onChild: (child) => background.attach(runId, child), onWarmup: (waiting) => background.view?.note(runId, waiting ? "waiting for cache" : undefined), onTurn })), runSignal, immediate);
+		const running = slots.run(() => (registry.get(runId)?.queued && (registry.update(runId, { queued: undefined }), fs.rmSync(path.join(run.files, QUEUED_ENTRIES), { force: true })), runDelegate(pi, ctx, { role: run.role, mode: run.mode, name, ...delegate, signal: runSignal, command, runId, model: run.model, mcp, forward, worktree: tree?.path ?? (run.role.writes ? (run.target ?? homeOf(ctx)) : undefined), repo: tree?.repo, cwd: run.target, files: run.files, keep, continuable: true, onChild: (child) => background.attach(runId, child), onWarmup: (waiting) => background.view?.note(runId, waiting ? "waiting for cache" : undefined), onTurn })), runSignal);
 		background.follow(runId, running);
 		const onEnd = async (turn: Awaited<typeof running>) => {
 			const current = registry.get(runId);
@@ -666,44 +640,14 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 		background.finish(ctx, id, { state: "failed" }, error instanceof Error ? error.message : String(error));
 	};
 
-	/** Starts each task once the stub run `stubId` named `stub` has ended done, or fails each when it did not. */
-	function afterStub(stub: string, stubId: string, tasks: ForkTask[], start: (task: ForkTask) => Promise<unknown>, fail: (task: ForkTask, error: unknown) => void) {
-		const startTasks = async () => {
-			const source = finishedRun(registry.all(), stub);
-			if (source.state !== "done") throw new Error(`stub ${stub} ended ${source.state}: its task did not start`);
-			const mark = path.join(source.files, FINISHED_MARK);
-			const held = fs.existsSync(mark) && (fs.rmSync(mark), true);
-			fanOut.add(source.id);
-			try {
-				const children = await Promise.allSettled(tasks.map(start));
-				children.forEach((child, at) => child.status === "rejected" && fail(tasks[at], child.reason));
-			} finally {
-				fanOut.delete(source.id);
-				if (held) fs.writeFileSync(mark, "");
-			}
-		};
-		const stopWatching = registry.onChange((run) => {
-			if (run.id !== stubId || isLive(run)) return;
-			stopWatching();
-			void startTasks().catch((error) => tasks.forEach((task) => fail(task, error)));
-		});
-	}
-
 	const textOf = (result: AgentToolResult<unknown>) => result.content.map((block) => (block.type === "text" ? block.text : "")).join("\n");
-	const sharedTasks = process.env.PI_CONTEXT_SHARED !== "off";
-	const sharedParameters = {
-		shared: Type.Optional(Type.String({ description: "Text a cold stub on model reads once before the tasks start from copies of its session" })),
-		sharedFiles: Type.Optional(Type.Array(Type.String(), { description: "With shared: paths of files, relative to this session's directory or target, whose contents go into the stub's prompt after the shared text" })),
-		tasks: Type.Optional(Type.Array(Type.Object({ name: Type.String({ pattern: "^[a-z0-9-]{1,24}$" }), task: Type.String() }), { description: "With shared: one child per task, each on a copy of the stub's session" })),
-	};
 	const forkParams = Type.Object({
-		task: Type.Optional(Type.String({ description: "What the delegate should find out or check" })),
+		task: Type.String({ description: "What the delegate should find out or check" }),
 		role: Type.Optional(Type.Union([Type.Literal("reader"), Type.Literal("writer"), Type.Literal("team")], { description: "reader (default) reads only, writer commits in its own worktree, team forks readers and writers as its members and reports their results once" })),
 		name: Type.Optional(Type.String({ pattern: "^[a-z0-9-]{1,24}$", description: "Short name for the delegate" })),
 		target: Type.Optional(Type.String({ description: "Path of another directory, git checkout or worktree to read or land in, instead of this session's" })),
 		base: Type.Optional(Type.String({ description: "Writer only, with branch: the ref its new branch starts from, such as origin/main. Default: the current branch" })),
 		branch: Type.Optional(Type.String({ description: "Writer only: a new branch for its worktree to start on, which it pushes instead of landing on the current branch" })),
-		...(sharedTasks ? sharedParameters : ({} as typeof sharedParameters)),
 		from: Type.Optional(Type.String({ pattern: "^[a-z0-9-]{1,24}$", description: "Name of a finished fork: run on a new copy of its session, at its model and effort, instead of on this session" })),
 		model: Type.Optional(Type.String({ pattern: "^[A-Za-z0-9][\\w./:@-]*$", description: "Run as a cold worker on this model: provider/id (optionally :thinking) or a tier name such as sol or opus. Any model starts an empty session with no context and no prompt cache from you, so the task must be self-contained" })),
 	});
@@ -711,7 +655,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 		name: "fork",
 		label: "Fork",
 		description:
-			"Run a delegate on a copy of this session, so it knows everything you know and reuses the prompt cache. Give it one self-contained task. A reader (the default) only reads. A writer works in its own git worktree and its commits are rebased, tested and fast-forwarded onto the current branch. A writer can only work in its own worktree, so give each branch its own writer. With branch, and optionally base (a ref, default the current branch), the writer starts on that new branch from the base. A pushed branch lands by that push, unpushed commits escalate, and nothing lands on the current branch. Use it for one PR per writer. target points either role at another directory. A writer whose directory is not a git checkout writes in place, and nothing lands. It returns at once and the result arrives as a message when the delegate calls reply and the work has landed. from runs on a copy of a finished fork's session instead. A session over 150000 tokens of context starts the fork cold on the same model with a summary instead of a copy. A cold worker (model, no from) starts on a copy of a stub kept for its model, effort and role, which the first one builds." + (sharedTasks ? " shared with tasks and model runs one cold stub that reads shared and the contents of the files in sharedFiles (read with the read tool, at most 51200 characters each) in a single request, then starts one child per task from that stub when it finishes, so they share its prompt cache. Up to 2 children start over the live limit and the rest queue." : ""),
+			"Run a delegate on a copy of this session, so it knows everything you know and reuses the prompt cache. Give it one self-contained task. A reader (the default) only reads. A writer works in its own git worktree and its commits are rebased, tested and fast-forwarded onto the current branch. A writer can only work in its own worktree, so give each branch its own writer. With branch, and optionally base (a ref, default the current branch), the writer starts on that new branch from the base. A pushed branch lands by that push, unpushed commits escalate, and nothing lands on the current branch. Use it for one PR per writer. target points either role at another directory. A writer whose directory is not a git checkout writes in place, and nothing lands. It returns at once and the result arrives as a message when the delegate calls reply and the work has landed. from runs on a copy of a finished fork's session instead. A session over 150000 tokens of context starts the fork cold on the same model with a summary instead of a copy. A cold worker (model, no from) starts on a copy of a stub kept for its model, effort and role, which the first one builds.",
 		promptSnippet: "Run a read-only or worktree-writing delegate on a copy of this session in the background",
 		parameters: forkParams,
 		async execute(toolCallId, params, signal, onUpdate, ctx): Promise<AgentToolResult<unknown>> {
@@ -719,23 +663,6 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 			assertMayFork();
 			if (!ctx.model) throw new Error("Cannot fork without a model.");
 			if (isTeam() && (params.branch !== undefined || params.base !== undefined)) throw new Error("branch and base are not allowed in a team: its writers land in the team's worktree.");
-			if (sharedTasks && (params.shared !== undefined || params.sharedFiles !== undefined || params.tasks !== undefined)) {
-				if (params.shared === undefined || !params.tasks?.length || params.model === undefined || params.task !== undefined || params.from !== undefined) throw new Error("shared needs tasks and model, without task or from");
-				const stub = params.name ?? `stub-${randomUUID().slice(0, 6)}`;
-				const names = [stub, ...params.tasks.map(({ name }) => name)];
-				const repeated = names.find((name, at) => names.indexOf(name) !== at);
-				if (repeated) throw new Error(`task names must be unique and differ from the stub's: ${repeated}`);
-				const common = { role: params.role, target: params.target };
-				const sharedDir = path.resolve(ctx.cwd, expandHome(params.target ?? "."));
-				const files = await Promise.all((params.sharedFiles ?? []).map(async (file) => `File ${file}:\n${await readShared(ctx, file, path.resolve(sharedDir, expandHome(file)), signal)}`));
-				const task = [params.shared, ...files, STUB_SUFFIX].join("\n\n");
-				const started = await forkTool.execute(toolCallId, { ...common, name: stub, model: params.model, task }, signal, onUpdate, ctx);
-				const stubId = (started.details as { runId: string }).runId;
-				const startChild = (child: ForkTask) => forkTool.execute(toolCallId, { ...common, ...child, from: stub }, signal, onUpdate, ctx);
-				afterStub(stub, stubId, params.tasks, startChild, (task, error) => failTask(ctx, params.role, task, error));
-				return { content: [{ type: "text", text: `${textOf(started)}\ntasks ${params.tasks.map(({ name }) => name).join(", ")} start when ${stub} finishes` }], details: { name: stub, runId: stubId, tasks: params.tasks.map(({ name }) => name) } };
-			}
-			if (params.task === undefined) throw new Error("fork needs task, or shared with tasks");
 			sweepFinished();
 			if (params.from !== undefined && params.model !== undefined) throw new Error("from runs at the source's model and effort: drop model");
 			const source = (params as { [STUB_SOURCE]?: Run & { files: string } })[STUB_SOURCE] ?? (params.from === undefined ? undefined : finishedRun(registry.all(), params.from));
@@ -774,11 +701,10 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 				}
 				const placed = { worktree: tree?.path, branch: tree?.branch, tree };
 				if (tooLarge) registry.update(runId, placed);
-				else registry.start({ id: runId, name, role: role.name, ...(source && { from: source.from ?? source.name, cacheKey: cacheKeyOf(files) }), ...((params as { [STUB_BUILD]?: true })[STUB_BUILD] && { stub: true }), model, state: "running", task: params.task!, ...placed, target, cwd: ctx.cwd, startedAt: Date.now() });
-				const message = `${worktreeLine(tree, role.writes ? home : undefined)}${summary ? `Summary of the session you fork from:\n${summary}\n\n` : ""}Task: ${withNamedRefs(ctx.sessionManager.getBranch(), params.task!, source || tooLarge || params.model ? [] : entries)}`;
-				const immediate = skipsQueue(source?.id);
-				const queued = slots.full && !immediate;
-				startRun(ctx, { id: runId, name, ref, role, tree, target, model, files, mode: tooLarge || params.model !== undefined || STUB_SOURCE in params ? "cold" : source ? "from" : "warm" }, { entries, message, resume: Boolean(source) }, immediate);
+				else registry.start({ id: runId, name, role: role.name, ...(source && { from: source.from ?? source.name, cacheKey: cacheKeyOf(files) }), ...((params as { [STUB_BUILD]?: true })[STUB_BUILD] && { stub: true }), model, state: "running", task: params.task, ...placed, target, cwd: ctx.cwd, startedAt: Date.now() });
+				const message = `${worktreeLine(tree, role.writes ? home : undefined)}${summary ? `Summary of the session you fork from:\n${summary}\n\n` : ""}Task: ${withNamedRefs(ctx.sessionManager.getBranch(), params.task, source || tooLarge || params.model ? [] : entries)}`;
+				const queued = slots.full;
+				startRun(ctx, { id: runId, name, ref, role, tree, target, model, files, mode: tooLarge || params.model !== undefined || STUB_SOURCE in params ? "cold" : source ? "from" : "warm" }, { entries, message, resume: Boolean(source) });
 				return queued;
 			};
 			if (tooLarge) {
@@ -797,7 +723,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 	const coldTool = {
 		...forkTool,
 		async execute(toolCallId: string, params: Static<typeof forkParams>, signal: AbortSignal | undefined, onUpdate: Parameters<typeof forkTool.execute>[3], ctx: Parameters<typeof forkTool.execute>[4]): Promise<AgentToolResult<unknown>> {
-			if (process.env.PI_CONTEXT_CHILD || params.model === undefined || params.task === undefined || params.from !== undefined || params.shared !== undefined || params.sharedFiles !== undefined || params.tasks !== undefined || params.branch !== undefined || params.base !== undefined) return forkTool.execute(toolCallId, params, signal, onUpdate, ctx);
+			if (process.env.PI_CONTEXT_CHILD || params.model === undefined || params.from !== undefined || params.branch !== undefined || params.base !== undefined) return forkTool.execute(toolCallId, params, signal, onUpdate, ctx);
 			const model = resolveModel(params.model);
 			const role = ROLES[params.role ?? "reader"];
 			const hash = coldStubHash(role, model, path.resolve(ctx.cwd, expandHome(params.target ?? ".")), describeMain(pi, ctx, role));

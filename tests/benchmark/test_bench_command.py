@@ -638,7 +638,7 @@ def test_a_feature_runs_without_it_in_a_and_with_it_in_b_and_names_it_in_the_rep
 
 @pytest.mark.parametrize(
     ("feature", "variable"),
-    [("shared-tasks", "PI_CONTEXT_SHARED"), ("context-fold", "CONTEXT_FOLD")],
+    [("context-fold", "CONTEXT_FOLD")],
 )
 def test_a_feature_is_switched_off_in_a_by_the_environment_of_its_agents(
     builds: Builds, add: Any, fake_agent: FakeAgent, feature: str, variable: str
