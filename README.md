@@ -94,7 +94,7 @@
 | src/llm\_prompts/size\_report.py                                              |      207 |        2 |     99% |  207, 209 |
 | src/llm\_prompts/skill\_injection.py                                          |       37 |        2 |     95% |    33, 36 |
 | src/llm\_prompts/squash\_subject.py                                           |        6 |        0 |    100% |           |
-| src/llm\_prompts/telemetry.py                                                 |      123 |        2 |     98% |   288-289 |
+| src/llm\_prompts/telemetry.py                                                 |      124 |        2 |     98% |   292-293 |
 | src/llm\_prompts/telemetry\_core.py                                           |      308 |       11 |     96% |79-80, 180, 261-262, 444-445, 483-485, 568 |
 | src/llm\_prompts/tool\_paths.py                                               |       14 |        0 |    100% |           |
 | src/llm\_prompts/watch/\_\_init\_\_.py                                        |        0 |        0 |    100% |           |
@@ -200,7 +200,7 @@
 | tests/test\_size\_report.py                                                   |      254 |        0 |    100% |           |
 | tests/test\_skill\_injection.py                                               |       36 |        0 |    100% |           |
 | tests/test\_squash\_subject.py                                                |        7 |        0 |    100% |           |
-| tests/test\_telemetry.py                                                      |      532 |        0 |    100% |           |
+| tests/test\_telemetry.py                                                      |      536 |        0 |    100% |           |
 | tests/test\_telemetry\_core.py                                                |      273 |        1 |     99% |       128 |
 | tests/test\_todos\_script.py                                                  |       88 |        0 |    100% |           |
 | tests/test\_tool\_paths.py                                                    |       27 |        0 |    100% |           |
@@ -212,7 +212,7 @@
 | tests/watch/test\_runner.py                                                   |       84 |        0 |    100% |           |
 | tests/watch/test\_watch\_cli.py                                               |       51 |        0 |    100% |           |
 | tests/worker\_share.py                                                        |       54 |        1 |     98% |        21 |
-| **TOTAL**                                                                     | **38844** |  **829** | **98%** |           |
+| **TOTAL**                                                                     | **38849** |  **829** | **98%** |           |
 
 
 ## Setup coverage badge
