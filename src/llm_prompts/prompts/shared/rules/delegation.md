@@ -38,7 +38,7 @@ targets: claude-code, pi
 - A `team` forks its own readers and writers. Its writers' commits land in its worktree, and it reports once.
 - A `reader` (default) only reads. A `writer` works only in its own worktree and its commits land on the current branch - one writer per branch.
 - SHOULD size a writer's task to one context (one package or fixed-interface part), not relay it across context stops.
-- A warm fork inherits the session and its rules. A cold worker (`model` set) starts with an empty session: its `task` MUST carry every binding constraint.
+- A cold worker (`model` set) starts with an empty session: its `task` MUST carry every binding constraint.
 {% else %}
 - MUST use only named tiers, passing the installed `<tier>-<model>-<effort>` name, never the bare tier - `reasoner` (Opus, holds `{{TOOL_AGENT}}`), `worker` (mechanical),
   `surveyor` (read-only), `coordinator` (breakdown, `Explore`-only `{{TOOL_AGENT}}`); never `general-purpose`.
@@ -52,7 +52,12 @@ State the change concisely.
 State derivable mechanics only if risky or ambiguous.{% if AGENT != "pi" %} {% if AGENT == "pi" %}`{{TOOL_STEER}}` and `tower_do_talk` follow{% else %}`SendMessage` follows{% endif %} this plus
 `anti-yap.md`: ask/answer only.{% endif +%}
 
-Every spawn prompt MUST specify:
+- MUST NOT ask a read-only role to write files - artifacts go to a `{% if AGENT == "pi" %}writer{% else %}worker{% endif %}`. Scratch notes stay in the report unless asked for a file.
+- MUST state a code comment's policy/convention, not draft prose.
+- A design/planning prompt MUST route full output to implementers, plus a few lines to main: the change, its gain, the risk. MUST NOT make it main's deliverable.
+
+{% if AGENT == "pi" %}A warm fork inherits the session: its task SHOULD be one line, ideally in the user's words, and MUST add the list items its role changes, e.g. scope boundary, own paths.
+{% endif %}Every {% if AGENT == "pi" %}cold worker's {% endif %}spawn prompt MUST specify:
 
 {% if AGENT == "pi" %}
 - the memory/MCP facts it needs;
@@ -67,10 +72,7 @@ Every spawn prompt MUST specify:
 - for a UI/visual change: coding.md's rendered check, reported as seen - MUST NOT accept "done" from a test pass or "folded into another slice".
 - for a shell-restricted delegate: name {% if AGENT == "pi" %}`read`/`grep`/`find`{% else %}Read/Grep/Glob{% endif %} for investigation, and exactly which command it MAY run -
   never implicit {% if AGENT == "pi" %}`bash`{% else %}Bash{% endif %}.
-- MUST NOT ask a read-only role to write files - artifacts go to a `{% if AGENT == "pi" %}writer{% else %}worker{% endif %}`. Scratch notes stay in the report unless asked for a file.
 - a delegate asked a question MUST report the answer, not raw output/file text (except failure, error or named value). A drafted edit returns new wording only.
-- For a code comment, state policy/convention, not draft prose.
-- A design/planning prompt MUST route full output to implementers, plus a few lines to main: the change, its gain, the risk. MUST NOT make it main's deliverable.
 
 ## Parallelise by default
 
