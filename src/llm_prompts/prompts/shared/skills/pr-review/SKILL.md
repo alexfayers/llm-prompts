@@ -17,6 +17,7 @@ description: "Review pending changes against the repo's review instructions, and
 - MUST read each review rule file in the repo that matches a changed path. Example: `.github/instructions/*.instructions.md` whose `applyTo` comma-separated globs match. MUST ignore `excludeAgent`.
 - MUST check every changed matching path against the rules in its file.
 - MUST also follow the rules for each changed language, such as the Python rules, and the repo's own conventions.
+- MUST check a prompt change against the change checklist in the repo's AGENTS.md or CONTRIBUTING.md, where one exists.
 - MUST always also review as a senior developer: correctness, design, naming, edge cases, tests.
 - MUST flag a PR that fixes a user-facing problem and adds no CI test that fails without the fix.
 - MUST push back hard on unnecessary changes and unnecessary tests, per the coding rules' smallest change: an unused extension point, local state a live check can replace,

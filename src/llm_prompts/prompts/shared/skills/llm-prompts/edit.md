@@ -28,8 +28,9 @@ Decision order for touching this repo's own rule/skill/workflow/agent sources.
   not every agent subdirectory under prompts/.
 - MUST grep the rule AND skill sources for existing coverage - sharpen the most specific match in place, not a second overlapping instruction.
 - MUST check you did not already make this edit earlier in the session.
-- MUST find any rule or skill that conflicts with the edit, and suggest a fix for each conflict.
+- MUST find any rule, skill or `.github/instructions` file that conflicts with the edit, and suggest a fix for each conflict.
 - Smallest edit that fixes the case - one sentence, not a new file.
+- MUST check the edit against the prompt change checklist in CONTRIBUTING.md.
 
 ## 5. Write
 
