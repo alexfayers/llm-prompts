@@ -65,6 +65,7 @@ test("a stub and a child that continues its session send the same system prompt 
 	fs.writeFileSync(path.join(agentDir, "sessions", "pi-context", "stub.jsonl"), "");
 	const childFiles = path.join(work, "child");
 	copySession(stubFiles, childFiles, true);
+	assert.ok(fs.existsSync(path.join(childFiles, "stub-prefix.json")));
 	await run(childFiles, sessionFileOf(childFiles, true), "Task: go");
 
 	assert.equal(requests.length, 2);

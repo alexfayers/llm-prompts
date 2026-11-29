@@ -1,5 +1,5 @@
 // Lets a delegate call main's MCP tools over a unix socket, so a fork starts no MCP servers of its own.
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import net from "node:net";
@@ -198,6 +198,31 @@ export function useLeadPrefix(pi: ExtensionAPI, handshakeFile: string): void {
 		const { system: _system, tools: _tools, toolConfig: _toolConfig, ...rest } = own as Record<string, unknown>;
 		const { prompt_cache_key, ...prefix } = lead;
 		return { ...rest, ...prefix, ...(own.prompt_cache_key !== undefined && prompt_cache_key !== undefined && { prompt_cache_key }) };
+	});
+}
+
+export const STUB_PREFIX_FILE = "stub-prefix.json";
+
+/** In a cold worker: records the system prompt and tools of its first request that declares tools, and once a copy of its session holds that record, sends that system prompt in place of its own, with those tools too when it declares the same ones. A thinking block is signed against the system prompt it was made with, so a copy that sent another one would be rejected. */
+export function useStubPrefix(pi: ExtensionAPI, handshakeFile: string): void {
+	const file = path.join(path.dirname(handshakeFile), STUB_PREFIX_FILE);
+	pi.on("before_provider_request", ({ payload }) => {
+		const own = payload as Prefix;
+		if (!toolsOf(own).length) return undefined;
+		if (!fs.existsSync(file)) {
+			const temp = `${file}.${randomUUID()}.tmp`;
+			fs.writeFileSync(temp, JSON.stringify(prefixOf({ system: own.system, tools: own.tools, toolConfig: own.toolConfig })), { mode: 0o600 });
+			return void fs.renameSync(temp, file);
+		}
+		let stub: Prefix;
+		try {
+			stub = JSON.parse(fs.readFileSync(file, "utf8")) as Prefix;
+		} catch {
+			return undefined;
+		}
+		if (toolSignatures(own) !== toolSignatures(stub)) return { ...(own as object), system: stub.system };
+		const { system: _system, tools: _tools, toolConfig: _toolConfig, ...rest } = own as Record<string, unknown>;
+		return { ...rest, ...stub };
 	});
 }
 
