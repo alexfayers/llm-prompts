@@ -17,7 +17,7 @@ const ext = await load();
 const home = mkdtempSync(path.join(os.tmpdir(), "spool-"));
 const spoolDir = path.join(home, "llm-prompts", "state", "telemetry-spool");
 after(() => rmSync(home, { recursive: true }));
-useEnv({ PI_CONTEXT_ROLE: "writer", LLM_PROMPTS_HOME: home });
+useEnv({ PI_CONTEXT_ROLE: "writer", PI_CONTEXT_FORK_MODE: "cold", LLM_PROMPTS_HOME: home });
 /** Returns and removes the spooled session stats, oldest first. */
 const spooled = () => {
 	const files = readdirSync(spoolDir).sort();
@@ -48,7 +48,7 @@ test("a session sends its totals once at its end, across a reload, and a session
 	const [{ kind, at, uuid, stats: spooledStats }] = spooled();
 	assert.deepEqual([kind, typeof at, typeof uuid], ["pi-stats", "number", "string"]);
 	const { wallMs, inferenceMs, commandMs, userMs, ...stats } = spooledStats;
-	assert.deepEqual(stats, { role: "writer", model: "acme/claude-opus-4-1", calls: 2, cost: 0.5, context: 6000, peak: 4000, cacheRead: 4000, compactions: 1 });
+	assert.deepEqual(stats, { role: "writer", forkMode: "cold", model: "acme/claude-opus-4-1", calls: 2, cost: 0.5, context: 6000, peak: 4000, cacheRead: 4000, compactions: 1 });
 	assert.ok(wallMs >= inferenceMs + commandMs + userMs);
 });
 

@@ -21,6 +21,7 @@ A failure sends a second event with the exception type, up to three chained exce
 Each pi session, lead or fork, sends one `pi_session` event when it ends, if it made a model call. The session writes its numbers to the spool when it ends, so the next llm-prompts command posts them if the session's sender is killed. It follows the same opt-out and install id, and sends nothing unless an llm-prompts command recorded the opt-out choice in the last 24 hours. It has:
 
 - `role`: `main`, `reader`, `writer` or `other`, and `model_tier`: `opus`, `sonnet`, `haiku` or `other`, from the last model used
+- `fork_mode`: how the session started. `main` for the lead, `warm` (a copy of the lead's session), `cold` (a worker with its own model, or a fork over the size limit), `from` (a copy of a finished fork), `resume` (a fork continued on its own session), or `other`
 - `calls`, `cost`, `cost_per_call`, `context_avg` and `context_peak` (tokens per model call), `cache_read_share` (cache-read tokens over all input tokens), `compactions` and `wall_s`
 - `inference_s` (time from each model request to its reply), `command_wait_s` (time while any tool call runs, outside `ask_user` and UI prompts) and `user_wait_s` (time in `ask_user`, UI prompts such as permission prompts, and idle time that ends with typed or RPC input), each with a `_share` of `wall_s`. The rest of `wall_s` is other time, such as waiting for a fork or a background process
 - `llm_prompts`, `cline_hooks` and `mcp_memory`: the version entry of each tool, as in a command's `to`

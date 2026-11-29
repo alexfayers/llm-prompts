@@ -4,6 +4,9 @@ import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import path from "node:path";
 import { cacheLifetimeMs } from "../context-fold.ts";
 
+/** How a delegate starts: on a copy of main's session, as a cold worker, on a copy of a finished fork's session, or on its own session again. */
+export type ForkMode = "warm" | "cold" | "from" | "resume";
+
 export type RunState = "running" | "landing" | "done" | "found-it" | "blocked" | "failed" | "lost" | "cancelled";
 
 export type Run = {
@@ -42,7 +45,7 @@ export type Run = {
 	/** The context size of the delegate's last request, in tokens. */
 	context?: number;
 	/** What a fork waiting for a free slot starts with, so `fork_resume` can start it after a reload. */
-	queued?: { message: string; resume: boolean };
+	queued?: { message: string; resume: boolean; mode?: ForkMode };
 	/** The task `fork_resume` queued while the fork was running, which it starts after it replies. */
 	next?: string;
 	/** The digest lines of its results that main has not read yet, one per line. */
