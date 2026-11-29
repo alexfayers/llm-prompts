@@ -13,7 +13,7 @@ import shlex
 import shutil
 import subprocess
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from importlib.metadata import version
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, Self
@@ -980,11 +980,14 @@ def _pull_and_copy(
     return changed, entries
 
 
-def _pull_local_sources(failed: dict[str, Reason] | None = None) -> set[str]:
+def _pull_local_sources(
+    failed: dict[str, Reason] | None = None, hold: Collection[str] = ()
+) -> set[str]:
     """Pull upstream changes for all local-path tool sources, then copy ready worktrees into each main.
 
     Args:
         failed: Collects why each tool source that could not be pulled or copied failed, by name.
+        hold: Names of tool sources to leave unpulled.
 
     Returns:
         The names of the tool sources that actually moved.
@@ -1003,7 +1006,7 @@ def _pull_local_sources(failed: dict[str, Reason] | None = None) -> set[str]:
         with worktrees.locked(path):
             entries = worktrees.load_entries(path)
             changed, updated = _pull_and_copy(
-                _load_config(),
+                [t for t in _load_config() if t.get("name") not in hold],
                 entries,
                 failed if failed is not None else {},
             )
@@ -1480,6 +1483,9 @@ def _run_command(
         "-v", "--verbose", action="store_true", help="Show every file changed."
     )
     update_parser.add_argument("--auto", action="store_true", help=argparse.SUPPRESS)
+    update_parser.add_argument(
+        "--hold", action="append", default=[], metavar="NAME", help=argparse.SUPPRESS
+    )
     update_parser.add_argument(
         "--only",
         type=Path,
@@ -1997,7 +2003,8 @@ def _run_command(
             _print_update_status()
             size_baseline = snapshot_sources(_size_guard_roots())
             failed_sources: dict[str, Reason] = {}
-            changed_sources = _pull_local_sources(failed_sources)
+            hold = {name for name in args.hold if not name.startswith("plugin:")}
+            changed_sources = _pull_local_sources(failed_sources, hold)
             if failed_sources:
                 print(
                     f"Update stopped: {', '.join(sorted(failed_sources))} "
@@ -2012,7 +2019,13 @@ def _run_command(
 
             from .plugins import pull_plugin_sources
 
-            pull_plugin_sources()
+            pull_plugin_sources(
+                {
+                    n.removeprefix("plugin:")
+                    for n in args.hold
+                    if n.startswith("plugin:")
+                }
+            )
 
             dists_before_setup = {
                 name: _get_installed_dist(name) for name in _RUN_SETUP_TRACKED_TOOLS
@@ -2021,7 +2034,7 @@ def _run_command(
             stale = detect_stale_local_tools()
             changed_sources |= detect_changed_configured_tools()
             upgraded = config_path().exists() and run_setup(
-                force_reinstall=stale or None
+                force_reinstall=stale or None, hold=hold
             )
             for name in _RUN_SETUP_TRACKED_TOOLS:
                 if _get_installed_dist(name) != dists_before_setup[name]:

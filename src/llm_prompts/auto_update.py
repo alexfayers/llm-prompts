@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -184,10 +184,14 @@ def _fingerprint() -> str:
     return _installed_fingerprint()
 
 
-def run(fingerprint: str) -> None:
+def run(fingerprint: str, hold: Sequence[str] = ()) -> None:
     """Run ``llm-prompts update --auto`` once, logging its output and recording a failure.
 
     Reports what stopped it when it does not run.
+
+    Args:
+        fingerprint: The installed versions the update was started at.
+        hold: Names of sources whose update check failed, kept at their installed versions.
     """
     from .cli import _get_installed_version
 
@@ -204,7 +208,7 @@ def run(fingerprint: str) -> None:
         started = f"Started at {datetime.now(tz=UTC).isoformat()}\n"
         log.write_text(started, encoding="utf-8")
         result = subprocess.run(
-            [_script(), "update", "--auto"],
+            [_script(), "update", "--auto", *(f"--hold={name}" for name in hold)],
             pass_fds=(int(os.environ[LOCK_FD_ENV]),),
             stdin=subprocess.DEVNULL,
             capture_output=True,
@@ -230,7 +234,7 @@ def _script() -> str:
     )
 
 
-def start(fingerprint: str) -> str:
+def start(fingerprint: str, hold: Sequence[str] = ()) -> str:
     """Start ``run`` in a detached process unless something blocks it, and return ``started`` or the blocker's kind."""
     if (blocked := blocker(fingerprint)) is not None:
         return blocked
@@ -238,8 +242,9 @@ def start(fingerprint: str) -> str:
         [
             sys.executable,
             "-c",
-            "import sys; from llm_prompts.auto_update import run; run(sys.argv[1])",
+            "import sys; from llm_prompts.auto_update import run; run(sys.argv[1], sys.argv[2:])",
             fingerprint,
+            *hold,
         ],
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,

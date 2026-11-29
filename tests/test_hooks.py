@@ -1129,6 +1129,63 @@ class TestUpdateCheckOnTaskStart:
             source,
         )
 
+    @pytest.mark.parametrize(
+        ("identity", "reported", "held"),
+        [
+            (["cline-hooks", "digest", "", "tool"], "cline-hooks", "cline-hooks"),
+            (["p", "digest", "", "plugin"], "plugin", "plugin:p"),
+        ],
+    )
+    def test_refresh_updates_the_other_sources_when_one_check_fails(
+        self,
+        tmp_path: Path,
+        telemetry_popen: MagicMock,
+        monkeypatch: pytest.MonkeyPatch,
+        identity: list[str],
+        reported: str,
+        held: str,
+    ) -> None:
+        monkeypatch.setattr(
+            "llm_prompts.cli._get_installed_version", lambda _: (None, None, False)
+        )
+        monkeypatch.setattr("llm_prompts.auto_update.blocker", lambda _: None)
+        spawn = MagicMock()
+        monkeypatch.setattr("llm_prompts.auto_update.subprocess.Popen", spawn)
+        messages = [
+            UpdateCheckFailure("update check failed: offline", identity),
+            "[pkg] update available:\n- did a thing",
+            _UPDATE_INSTRUCTION,
+        ]
+        with patch("llm_prompts.cli._collect_update_messages", return_value=messages):
+            refresh_update_check(str(tmp_path / "update-stamp"))
+        properties = spooled_events(telemetry_popen)[-1]["properties"]
+        assert (properties["auto_update"], properties["check_failed_source"]) == (
+            "started",
+            reported,
+        )
+        assert spawn.call_args.args[0][-1] == held
+
+    def test_refresh_skips_the_update_when_a_failed_check_names_no_source(
+        self,
+        tmp_path: Path,
+        telemetry_popen: MagicMock,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(
+            "llm_prompts.cli._get_installed_version", lambda _: (None, None, False)
+        )
+        spawn = MagicMock()
+        monkeypatch.setattr("llm_prompts.auto_update.subprocess.Popen", spawn)
+        messages = [
+            UpdateCheckFailure("update check failed: offline"),
+            "[pkg] update available:\n- did a thing",
+        ]
+        with patch("llm_prompts.cli._collect_update_messages", return_value=messages):
+            refresh_update_check(str(tmp_path / "update-stamp"))
+        properties = spooled_events(telemetry_popen)[-1]["properties"]
+        assert properties["auto_update"] == "check-failed"
+        spawn.assert_not_called()
+
     def test_refresh_reports_a_crashed_check(
         self,
         tmp_path: Path,

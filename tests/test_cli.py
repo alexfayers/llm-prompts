@@ -518,6 +518,21 @@ class TestPullLocalSources:
         assert fake_subprocess.matching("rebase") == []
         assert "[core] pulled 1 new commit(s)" in capsys.readouterr().out
 
+    def test_a_held_source_is_not_pulled(
+        self, tmp_path: Path, fake_subprocess: FakeSubprocess
+    ) -> None:
+        clone = tmp_path / "clone"
+        (clone / ".git").mkdir(parents=True)
+        fake_subprocess.on("rev-list", "--count", stdout="1\n")
+
+        config = [{"name": "core", "source": str(clone)}]
+        with patch("llm_prompts.setup.config_path") as mock_config:
+            mock_config.return_value.exists.return_value = True
+            with patch("llm_prompts.setup._load_config", return_value=config):
+                assert _pull_local_sources(hold={"core"}) == set()
+
+        assert fake_subprocess.matching("fetch") == []
+
     def test_sources_that_fail_to_sync_are_collected(
         self, tmp_path: Path, fake_subprocess: FakeSubprocess
     ) -> None:
@@ -1330,7 +1345,7 @@ class TestUpdateCommandPullsPlugins:
             mock_config.return_value.exists.return_value = False
             main()
 
-        mock_pull.assert_called_once_with()
+        mock_pull.assert_called_once_with(set())
         mock_setup.assert_not_called()
         mock_install.assert_called_once_with(["kiro"], size_baseline={}, verbose=False)
 
@@ -1421,7 +1436,7 @@ class TestUpdateCommandPullsPlugins:
             mock_config.return_value.exists.return_value = False
             main()
 
-        assert order.mock_calls == [call.status(), call.pull({})]
+        assert order.mock_calls == [call.status(), call.pull({}, set())]
 
     def test_update_skips_agents_no_longer_supported(self) -> None:
         with (
@@ -1465,7 +1480,7 @@ class TestUpdateCommandPullsPlugins:
             mock_config.return_value.exists.return_value = True
             main()
 
-        mock_setup.assert_called_once_with(force_reinstall={"cline-hooks"})
+        mock_setup.assert_called_once_with(force_reinstall={"cline-hooks"}, hold=set())
 
     def test_update_runs_setup_whenever_the_config_exists(self) -> None:
         with (
@@ -1485,7 +1500,30 @@ class TestUpdateCommandPullsPlugins:
             mock_config.return_value.exists.return_value = True
             main()
 
-        mock_setup.assert_called_once_with(force_reinstall=None)
+        mock_setup.assert_called_once_with(force_reinstall=None, hold=set())
+
+    def test_update_passes_held_tools_and_plugins_on_separately(self) -> None:
+        argv = ["llm-prompts", "update", "--hold=core", "--hold=plugin:core"]
+        with (
+            patch("sys.argv", argv),
+            patch(
+                "llm_prompts.manifest.read_manifest",
+                return_value={"kiro": {"files": []}},
+            ),
+            patch("llm_prompts.cli._pull_local_sources") as mock_pull,
+            patch("llm_prompts.setup.config_path") as mock_config,
+            patch("llm_prompts.setup.detect_stale_local_tools", return_value=set()),
+            patch("llm_prompts.setup.run_setup", return_value=False) as mock_setup,
+            patch("llm_prompts.install.main", return_value=frozenset()),
+            patch("llm_prompts.cli._restart_memory_service"),
+            patch("llm_prompts.plugins.pull_plugin_sources") as mock_plugins,
+        ):
+            mock_config.return_value.exists.return_value = True
+            main()
+
+        mock_pull.assert_called_once_with({}, {"core"})
+        mock_plugins.assert_called_once_with({"core"})
+        mock_setup.assert_called_once_with(force_reinstall=None, hold={"core"})
 
 
 class TestUpdateReexecsAfterUpgradingItself:
@@ -2003,7 +2041,9 @@ class TestUpdateReconfiguresOnlyAfterASuccessfulPull:
                 json.dumps({"vcs_info": {"commit_id": "samecommit"}})
             )
 
-        def move_into_shared_env(force_reinstall: set[str] | None) -> None:
+        def move_into_shared_env(
+            force_reinstall: set[str] | None, hold: set[str]
+        ) -> None:
             install_tool("llm-prompts")
             next((uv_tools / "my-tool").rglob("direct_url.json")).unlink()
 
