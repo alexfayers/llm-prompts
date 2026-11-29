@@ -37,6 +37,7 @@ _NOTICE = (
 _SESSION_ROLES = ("main", "reader", "writer")
 _MODEL_TIERS = ("opus", "sonnet", "haiku")
 _FORK_MODES = ("main", "warm", "cold", "from", "resume")
+_CONTRIBUTE_SUBCOMMANDS = ("list", "sync", "ready", "update", "check-body")
 _FRONTENDS = ("claude-code", "codex", "kiro", "pi", "antigravity")
 _SESSION_START_SOURCES = {
     **dict.fromkeys(("", "startup", "new", "clear"), "fresh"),
@@ -285,6 +286,7 @@ class Run(AbstractContextManager["Run"]):
         self.exit_reason: str | None = None
         self.auto_update: str | None = None
         self.check_failed_source: str | None = None
+        self.subcommand: str | None = None
         self._installed_version = installed_version
         self._begun: dict[str, Any] | None = None
 
@@ -396,6 +398,12 @@ class Run(AbstractContextManager["Run"]):
             "exit_reason": self.exit_reason,
             "auto_update": self.auto_update,
             "check_failed_source": self.check_failed_source,
+            "subcommand": self.subcommand
+            and (
+                self.subcommand
+                if self.subcommand in _CONTRIBUTE_SUBCOMMANDS
+                else "other"
+            ),
             "duration_s": round(time.time() - begun["started_at"], 1),
             **telemetry_core.context(2),
         }

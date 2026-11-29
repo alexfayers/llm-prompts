@@ -120,7 +120,7 @@ def test_event_carries_only_allowlisted_properties(
     properties = json.loads(posted.call_args.args[0])["properties"]
     assert set(properties) == {
         *("command", "from", "to", "agents", "overlay_count", "overlays", "outcome"),
-        *("exit_reason", "auto_update", "check_failed_source"),
+        *("exit_reason", "auto_update", "check_failed_source", "subcommand"),
         "run_id",
         *("flags", "duration_s", "os", "python", "schema", "$process_person_profile"),
     }
@@ -694,7 +694,7 @@ def test_an_installing_command_captures_from_before_it_runs(
 @pytest.mark.usefixtures("stubbed_cli")
 @pytest.mark.parametrize(
     ("argv", "outcome"),
-    [(["check"], "check_failed"), (["contribute", "list"], "usage_error")],
+    [(["check"], "check_failed"), (["contribute", "sync"], "usage_error")],
 )
 def test_a_failed_gate_or_usage_error_is_not_reported_as_an_error(
     telemetry_popen: MagicMock,
@@ -718,7 +718,7 @@ def test_a_failed_gate_or_usage_error_is_not_reported_as_an_error(
 @pytest.mark.parametrize(
     ("argv", "tools", "reason"),
     [
-        (["contribute", "list"], [], "no_contribute_targets"),
+        (["contribute", "sync"], [], "no_contribute_targets"),
         (["contribute", "list", "--tool", "x"], [], "tool_not_configured"),
         (
             ["contribute", "list", "--tool", "x"],
@@ -1313,3 +1313,43 @@ def test_a_source_sync_stop_sends_the_fixed_code_of_its_cause(
     assert _props(telemetry_popen)["exit_reason"] == reason
     assert reason in REASONS
     assert "acme" not in json.dumps(_events(telemetry_popen))
+
+
+@pytest.mark.usefixtures("stubbed_cli")
+def test_contribute_list_with_no_local_checkouts_exits_cleanly(
+    telemetry_popen: MagicMock,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr("llm_prompts.setup._load_config", list)
+
+    assert _main("contribute", "list") in (0, None)
+
+    assert (
+        "No local tool checkouts, so nothing to contribute." in capsys.readouterr().out
+    )
+    properties = _props(telemetry_popen)
+    assert (properties["outcome"], properties["exit_reason"]) == ("ok", None)
+    assert properties["subcommand"] == "list"
+
+
+@pytest.mark.usefixtures("stubbed_cli")
+@pytest.mark.parametrize(
+    ("argv", "subcommand"),
+    [
+        (["contribute", "sync"], "sync"),
+        (["contribute", "check-body", "x"], "check-body"),
+        (["update"], None),
+    ],
+)
+def test_command_run_reports_a_fixed_subcommand(
+    telemetry_popen: MagicMock,
+    monkeypatch: pytest.MonkeyPatch,
+    argv: list[str],
+    subcommand: str | None,
+) -> None:
+    monkeypatch.setattr("llm_prompts.setup._load_config", list)
+
+    _main(*argv)
+
+    assert _props(telemetry_popen)["subcommand"] == subcommand

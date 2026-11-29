@@ -606,8 +606,11 @@ class _ContributeTarget(NamedTuple):
     prefix: str
 
 
-def _contribute_targets() -> list[_ContributeTarget]:
+def _contribute_targets(*, allow_empty: bool = False) -> list[_ContributeTarget]:
     """Discover every locally-cloned GitHub tool source with a prompts directory.
+
+    Args:
+        allow_empty: Return an empty list instead of exiting when none is found.
 
     Returns:
         The matching targets, in config order.
@@ -626,7 +629,7 @@ def _contribute_targets() -> list[_ContributeTarget]:
         if not _has_github_remote(repo):
             continue
         targets.append(_ContributeTarget(str(tool.get("name", "")), repo, prefix))
-    if not targets:
+    if not targets and not allow_empty:
         print(
             "No locally-cloned GitHub tool sources with a prompts directory "
             "found in config.",
@@ -2128,6 +2131,7 @@ def _run_command(
             update_targets,
         )
 
+        run.subcommand = args.contribute_command
         if args.contribute_command == "check-body":
             return check_body(args.body_file, Path.cwd())
         with run.exit_outcome("usage_error"):
@@ -2135,8 +2139,13 @@ def _run_command(
                 repo, prefix = _contribute_target(args.tool)
                 targets = [_ContributeTarget(args.tool, repo, prefix)]
             else:
-                targets = _contribute_targets()
+                targets = _contribute_targets(
+                    allow_empty=args.contribute_command == "list"
+                )
         if args.contribute_command == "list":
+            if not targets:
+                print("No local tool checkouts, so nothing to contribute.")
+                return 0
             return list_targets(targets)
         if args.contribute_command == "ready":
             return run_ready(targets[0].repo, args.number)
