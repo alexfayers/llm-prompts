@@ -3671,6 +3671,7 @@ _PI_DEFAULT_KEYS = (
     "enableInstallTelemetry",
     "notices",
     "markdown",
+    "extensions",
 )
 
 

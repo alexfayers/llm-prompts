@@ -339,6 +339,11 @@ class TestPiPackages:
     def test_core_fragment_defaults_tools_to_codemode(self, pi_home: Path) -> None:
         assert _settings(pi_home)["defaultTools"] == ["+codemode"]
 
+    def test_core_fragment_leaves_the_herdr_integration_to_its_fork_aware_loader(
+        self, pi_home: Path
+    ) -> None:
+        assert _settings(pi_home)["extensions"] == ["-extensions/herdr-agent-state.ts"]
+
     def test_core_fragment_seeds_modes_and_telemetry_but_keeps_user_values(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
