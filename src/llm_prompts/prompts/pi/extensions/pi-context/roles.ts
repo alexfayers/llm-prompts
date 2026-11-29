@@ -33,6 +33,7 @@ const READ_MCP = [
 	"mcp__memory__get_*",
 	"mcp__memory__list_*",
 ];
+const ALL_MCP = ["mcp__*"];
 
 /** Whether this session is a team coordinator, which forks members and waits for them. */
 export const isTeam = (): boolean => process.env.PI_CONTEXT_ROLE === "team";
@@ -50,7 +51,7 @@ export const ROLES: Record<Exclude<Role["name"], "orchestrator">, Role> = {
 		name: "writer",
 		card: `${WARM_OPENING} You work in your own git worktree. Commit your work there. Do not touch other paths or memory. ${OUTCOME}`,
 		tools: [...READ_TOOLS, "edit", "write", "process"],
-		mcp: READ_MCP,
+		mcp: ALL_MCP,
 		skills: [],
 		writes: true,
 	},
@@ -58,7 +59,7 @@ export const ROLES: Record<Exclude<Role["name"], "orchestrator">, Role> = {
 		name: "team",
 		card: `You are the team coordinator that was asked for, so do not fork a team. Fork each member with the fork tool as a reader or writer, and give each branch its own writer. A member cannot fork. You work in your own git worktree, and your writers' commits land there. After you fork them, end your turn without polling or sleeping: each result arrives as a message when its member finishes. Then put any ask of theirs in the asks of your own reply, and report once. ${OUTCOME}`,
 		tools: [...READ_TOOLS, "edit", "write", "process", ...FORK_TOOLS],
-		mcp: READ_MCP,
+		mcp: ALL_MCP,
 		skills: [],
 		writes: true,
 	},
@@ -150,18 +151,32 @@ function namesMainCheckout(command: string, worktree: string, repo: string): boo
 
 /** Returns a block when the role may not make this call. A role with `writes` may write only inside its worktree, and may not name its main checkout `repo` in a shell command. */
 /** Whether `role` may use the tool at all, before any check of its input. */
-export const mayUse = (role: Role, toolName: string): boolean => toolName.startsWith("mcp__") ? matches([...role.mcp, ...(role.readMcp ?? []).map(({ tool }) => tool)], toolName) : matches(role.tools, toolName);
+export const mayUse = (role: Role, toolName: string): boolean => toolName.startsWith("mcp__") ? mayUseMcpByGlob(role, toolName) || matches((role.readMcp ?? []).map(({ tool }) => tool), toolName) : matches(role.tools, toolName);
+
+const toolOf = (name: string) => name.split("__").slice(2).join("__");
+/** Whether a glob of `role.mcp` allows the tool. A role without `writes` never gets a tool with "write" in its name this way. */
+const mayUseMcpByGlob = (role: Role, toolName: string) => matches(role.mcp, toolName) && (role.writes || !/write/i.test(toolOf(toolName)));
+const STATE_WORDS = ["mark", "set", "write", "create", "delete", "update", "add", "remove", "send", "post", "put", "move", "archive", "clear", "reset", "toggle", "save", "upsert", "patch", "modify", "submit"];
+const wordsOf = (tool: string) => tool.split(/[_.-]|(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/).map((word) => word.toLowerCase());
+/** Whether the tool's name reads as read-only: it has the word "read" and no word that changes state, or follows the read-only naming of `READ_MCP`. */
+const readNamed = (tool: string) => {
+	const words = wordsOf(tool);
+	return (words.includes("read") && !words.some((word) => STATE_WORDS.includes(word))) || matches(READ_NAMES, tool);
+};
 
 export const withReadMcp = (role: Role, readMcp: ReadMcp[] = []): Role => ({ ...role, readMcp });
 
 const serverOf = (name: string) => name.split("__")[1] ?? "";
 const READ_NAMES = READ_MCP.map((glob) => glob.split("__")[2]).filter((name) => name !== "*");
 
-/** The `readMcp` entries for read-only tools of MCP servers that no MCP glob of `role` names: those whose `readOnlyHint` is true or, without one, whose name follows the read-only naming of `READ_MCP`. */
+/** The `readMcp` entries for read-only tools of MCP servers that no MCP glob of `role` names: those without "write" in their name whose `readOnlyHint` is true or, without one, whose name reads as read-only. */
 export function readOnlyMcp(role: Role, tools: { name: string; annotations?: { readOnlyHint?: boolean } }[]): ReadMcp[] {
 	const servers = [...role.mcp, ...(role.readMcp ?? []).map(({ tool }) => tool)].map(serverOf);
 	return tools
-		.filter(({ name, annotations }) => name.startsWith("mcp__") && !servers.some((server) => globRegExp(server).test(serverOf(name))) && (annotations?.readOnlyHint ?? matches(READ_NAMES, name.split("__").slice(2).join("__"))))
+		.filter(({ name, annotations }) => {
+			const tool = toolOf(name);
+			return name.startsWith("mcp__") && !servers.some((server) => globRegExp(server).test(serverOf(name))) && !/write/i.test(tool) && (annotations?.readOnlyHint ?? readNamed(tool));
+		})
 		.map(({ name }) => ({ tool: name }));
 }
 
@@ -188,7 +203,7 @@ export function checkReadMcp(value: unknown): { valid: ReadMcp[]; dropped: unkno
 
 export function decide(role: Role, toolName: string, input: Record<string, unknown>, worktree?: string, repo?: string): Block | undefined {
 	if (!mayUse(role, toolName)) return { block: true, reason: `role ${role.name} may not use ${toolName}` };
-	if (toolName.startsWith("mcp__") && !matches(role.mcp, toolName) && !role.readMcp?.some((entry) => globRegExp(entry.tool).test(toolName) && argsMatch(entry, input))) {
+	if (toolName.startsWith("mcp__") && !mayUseMcpByGlob(role, toolName) && !role.readMcp?.some((entry) => globRegExp(entry.tool).test(toolName) && argsMatch(entry, input))) {
 		return { block: true, reason: `role ${role.name} may call ${toolName} only with arguments the llmPrompts.forks.readMcp setting allows` };
 	}
 	if (!role.writes) return undefined;
