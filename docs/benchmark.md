@@ -1,29 +1,29 @@
 # Benchmark
 
-`llm-prompts benchmark` runs real claude and pi agents through scenarios on two llm-prompts refs and reports whether task success, peak context or cost got better or worse.
+`llm-prompts benchmark` runs claude and pi agents through scenarios on two llm-prompts refs, and reports changes in task success, peak context and cost.
 
 ```bash
 llm-prompts benchmark --level light
 ```
 
-Run it from an llm-prompts checkout. Any commit, branch or `:worktree` works for either ref. Every run has its own memory server and config, so your live memory and config are never touched. Configured tools that are not installed are installed into the Python that runs llm-prompts.
+Run it from an llm-prompts checkout. A ref is a commit, a branch or `:worktree`. Each run has its own memory server and config, so yours are never touched. Runs need `sandbox-exec` (macOS) or `bwrap` (Linux), unless `--no-os-sandbox` is given.
 
 ## Options
 
 | Option | Meaning |
 |---|---|
 | `--a REF`, `--b REF` | Refs to compare (default: `origin/main` and `:worktree`). |
-| `--a-tool NAME=SOURCE`, `--b-tool NAME=SOURCE` | Use this source for a configured tool (such as `mcp-memory`) in that ref only. Repeatable. A remote source must end in `@<40 character commit sha>`, or that side's runs are not reused. |
+| `--a-tool NAME=SOURCE`, `--b-tool NAME=SOURCE` | Use this source for a tool, such as `mcp-memory`, on that side only. Repeatable. Runs are reused only for a remote source that ends in `@<40 character commit sha>`. |
 | `--b-env NAME=VALUE` | Set this environment variable for the agents of ref B only. Repeatable. |
 | `--b-drop RULE` | Leave this shared rule (a `shared/rules/RULE.md` source) out of ref B's build. A pinned rule is refused. Repeatable. |
-| `--feature NAME` | Measure a pi feature: `cache-warming`, `consult`, `context-fold` (switched off in A by `CONTEXT_FOLD=off`), `ghost`, `test-output-fold`, `warm-fork`, `shared-tasks` (the `shared` and `tasks` parameters of `fork`, left out of A by `PI_CONTEXT_SHARED=off`) or `delegate-checkpoint-nudge` (the checkpoint reminders in delegates, left out of A by `PI_CONTEXT_CHECKPOINT_NUDGE=off`). A runs without it and B with it, so give both the same ref. Both sides use the tools pinned by `--a-tool`, and `--b-tool` is refused. Only pi runs, and `--agents` must be `pi`. Repeatable. The `feature-fork` scenario keeps the fork tools on for both sides, so it compares two refs, such as one before and one after #676 made every fork run in the background. `warm-fork` runs every plain `fork` call as a cold worker on A and as a warm fork on B, both on the model and thinking level of the session. The `feature-warm-fork` scenario measures it, and `feature-warm-fork-context` measures it after the lead read a long handbook, so a warm fork starts with the handbook in its context and a cold worker does not. The `feature-warm-fork-reader-*`, `-writer-*` and `-miss-*` scenarios measure fork cost at several lead context sizes, and `python -m llm_prompts.benchmark.report.fork_cost` compares their results (see its `--help`). `cache-warming` sets `cacheWarming` to `off` on side A. The `feature-cache-warming` scenario keeps the main session busy and a fork live for more than the five minute prompt cache lifetime, and the cost of every cache warming request of the main session and its forks counts in the run. Warming between runs cannot be measured, since a pi run ends when its work does. The `feature-context-fold-resume` scenario resumes a long session after the prompt cache expired. |
+| `--feature NAME` | Measure a pi feature: A runs without it, B with it. Use the same ref on both sides and `--agents pi`. One of `cache-warming`, `consult`, `context-fold`, `ghost`, `test-output-fold`, `warm-fork` (A cold worker, B warm fork), `shared-tasks` or `delegate-checkpoint-nudge`. Repeatable. Each has a `feature-<name>` scenario. `python -m llm_prompts.benchmark.report.fork_cost --help` compares fork cost across lead context sizes. |
 | `--no-reuse` | Run A and B again instead of reusing finished runs. |
 | `--level LEVEL` | `light`, `medium` or `heavy` (default: `light`). A level includes all lower levels. A scenario runs only when `--level` is at its `level` or higher, so `--scenario feature-warm-fork` needs `--level heavy`. |
 | `--agents LIST` | Comma separated agents (default: `claude,pi`). |
 | `--model AGENT=ID` | Model id for one agent. Repeatable. Default: `sonnet` for claude, and `defaultModel` from your pi settings (`~/.pi/agent/settings.json`) for pi. The pi judge always uses that `defaultModel`. |
 | `--repeats N` | Run every scenario exactly N times per agent and ref. Without it, each runs once and then repeats, see [Repeats](#repeats). |
 | `--max-repeats N` | Without `--repeats`, the most runs per scenario, agent and ref (default: 3). |
-| `--overlays` | Install every configured overlay on both sides (default: only the core tools `llm-prompts`, `cline-hooks` and `mcp-memory`, and any overlay whose pi settings choose a default model provider, for all agents of the run). An overlay is any other tool in `config.toml`. Overlays cannot define scenarios yet. |
+| `--overlays` | Install every configured overlay on both sides. Default: only the core tools, and overlays that set a default pi model provider. |
 | `--overlay NAME` | Install this configured overlay on both sides. Repeatable. |
 | `-j N`, `--jobs N` | Parallel runs (default: `jobs` under `[benchmark]` in `config.toml`, else 4). |
 | `--scenario ID` | Run only this scenario. Repeatable. |
@@ -38,8 +38,6 @@ Run it from an llm-prompts checkout. Any commit, branch or `:worktree` works for
 jobs = 6
 ```
 
-Runs need `sandbox-exec` (macOS) or `bwrap` (Linux) unless `--no-os-sandbox` is given.
-
 ## Exit codes
 
 - `0`: no regression.
@@ -48,7 +46,7 @@ Runs need `sandbox-exec` (macOS) or `bwrap` (Linux) unless `--no-os-sandbox` is 
 
 ## Output
 
-The end of a run shows a table comparing A and B per scenario and agent: pass rate, start->peak context, the median start context of the forks, cost, time, model turns and failed test runs. The last two lines are the paths of the reports.
+A run ends with a table comparing A and B per scenario and agent: pass rate, start and peak context, fork start context, cost, time, model turns and failed test runs.
 
 The run folder under `~/.local/share/llm-prompts/llm-prompts/state/benchmark/runs/` holds:
 
@@ -56,11 +54,13 @@ The run folder under `~/.local/share/llm-prompts/llm-prompts/state/benchmark/run
 - `report.md` and `report.json`: the comparison, with the gate result and the actual token use.
 - One folder per run, with its agent log, trace, memory and workspace.
 
-Peak context is the largest prompt sent on one model call. A fork's start context is the prompt of its own first model call, for pi only. A fork's start time is the seconds from its spawn to its first model call, for pi only, and `report.md` shows its median. A resumed fork counts only its latest spawn. Each row also keeps each fork's own cost (`fork_costs_usd`) and model call count (`fork_calls`), for pi only. Peak RSS is the largest summed resident memory of the agent process and every process under it, such as forks and stdio MCP servers, sampled every second. Cost is the agent's own reported USD cost. Failed test runs count bash calls that ran `pytest` and were rejected or reported a failure.
-
-Runs of A and of B are reused from earlier runs on the same side when nothing that shapes them changed. That includes the pinned build and, for B, `--b-env`. A reused run keeps its agent run and its checks run again against the current scenario.
-
-A run whose agent exits before any model output or tool call is retried. If it still fails, it is a startup error: it is left out of the pass rate and the gate.
+- Peak context is the largest prompt of one model call. A fork's start context is its first prompt (pi only).
+- Peak RSS is the summed memory of the agent and every process under it.
+- Cost is the agent's own reported USD cost.
+- Each row keeps each fork's own cost and model call count in `fork_costs_usd` and `fork_calls` (pi only).
+- Failed test runs count `pytest` calls that were rejected or failed.
+- A finished run is reused when nothing that shapes it changed. Its checks run again.
+- A run whose agent exits before any output is retried up to 3 times, then left out as a startup error.
 
 ## Repeats
 
@@ -70,7 +70,7 @@ Without `--repeats`, every scenario and agent runs once on each side. It runs ag
 - The context, cost or time rise is over its limit in the `[gate]`.
 - One side has no counted run, because every run was a startup error. When both sides have none, there are no more rounds.
 
-A scenario with a follow-up repeats as a whole chain. Reused runs count as runs. A repeat is also reused when an earlier run has it. Each round waits for the previous one, and the runs of a round share the `-j` slots. With `--fail-fast`, a setup error stops the next rounds, and runs are not skipped for repeated failures of one check.
+A scenario with follow-ups repeats as a whole chain. Reused runs count.
 
 ## Gate rules
 
@@ -79,15 +79,15 @@ A scenario regresses when:
 - its pass rate drops by `max_pass_drop` or more and the 95% Wilson intervals of the A and B pass rates do not overlap, or
 - its median peak context rises by more than `max_context_rise`.
 
-A chain regresses when the median over repeats of its summed cost or wall time rises by more than `max_cost_rise` or `max_time_rise`. A chain is a base and its follow-ups down to one last follow-up. A scenario without follow-ups is a chain of one. The cost and time gates are those of the chain's last scenario.
+A chain is one path from a base scenario through its follow-ups. A scenario with none is a chain of one. A chain regresses when its median summed cost or wall time rises by more than `max_cost_rise` or `max_time_rise`. The gates are those of its last scenario.
 
 Defaults are 0.34, 0.25, 0.5 and 0.5. A scenario can set its own under `[gate]`.
 
 The context rule needs at least 3 completed runs on each side. The cost and time rules need at least 3 repeats on each side that finished every session. With fewer, a rise over its limit shows as a `Gate info:` line and does not breach the gate.
 
-With more than one agent, each agent gets a line with its own pass rate, cost, time and context change, followed by its `Prompt:` line. The `Overall` line summarises the run and comes last. The result is `improved` when B has more passing cells and no scenario's pass rate fell, `regressed` when B has fewer passing cells or the gate regressed, and `no change` otherwise. A scenario with `headline = true` is shown first.
+The `Overall` line is `improved` when B passes more cells and no pass rate fell, `regressed` when B passes fewer or the gate regressed, and `no change` otherwise. A scenario with `headline = true` is shown first.
 
-With `--b-drop`, the report adds `Ablation:` with `demotable` when the gate is ok and every dropped rule is named in the `covers = ["<rule>"]` list of a scenario that ran at least 3 times on each side. Otherwise it is `uncovered`, `need-runs` or `keep`. `covers` does not change the build or reuse of a run.
+With `--b-drop`, `Ablation:` is `demotable` when the gate is ok and a scenario that ran 3 or more times per side lists each dropped rule in `covers = ["<rule>"]`. Otherwise it is `uncovered`, `need-runs` or `keep`.
 
 ## Add a scenario
 
