@@ -38,7 +38,11 @@ _SESSION_ROLES = ("main", "reader", "writer")
 _MODEL_TIERS = ("opus", "sonnet", "haiku")
 _FORK_MODES = ("main", "warm", "cold", "from", "resume")
 _FRONTENDS = ("claude-code", "codex", "kiro", "pi", "antigravity")
-_SESSION_START_SOURCES = {"": "fresh", "resume": "resume", "compact": "compact"}
+_SESSION_START_SOURCES = {
+    **dict.fromkeys(("", "startup", "new", "clear"), "fresh"),
+    "resume": "resume",
+    "compact": "compact",
+}
 
 
 SESSION_START_ENV = "LLM_PROMPTS_SESSION_START_MS"
@@ -162,7 +166,7 @@ def send_session_start(frontend: str, source: str) -> None:
 
     Args:
         frontend: The running agent frontend's name.
-        source: The TaskStart source ("", "resume" or "compact").
+        source: The TaskStart source, such as "", "startup", "new", "clear", "resume" or "compact".
     """
     _send_workflow(
         "session_start",

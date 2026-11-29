@@ -1004,6 +1004,9 @@ class TestUpdateCheckOnTaskStart:
         ("source", "spec", "expected"),
         [
             ("", SimpleNamespace(name="pi"), ("pi", "fresh")),
+            ("startup", SimpleNamespace(name="pi"), ("pi", "fresh")),
+            ("new", SimpleNamespace(name="pi"), ("pi", "fresh")),
+            ("clear", SimpleNamespace(name="claude-code"), ("claude-code", "fresh")),
             ("resume", None, ("other", "resume")),
             ("compact", SimpleNamespace(name="acme-agent"), ("other", "compact")),
         ],
