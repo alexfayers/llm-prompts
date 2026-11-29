@@ -46,7 +46,7 @@
 | src/llm\_prompts/benchmark/transient.py                                       |       41 |        0 |    100% |           |
 | src/llm\_prompts/benchmark/types.py                                           |      233 |        0 |    100% |           |
 | src/llm\_prompts/claude\_models.py                                            |       23 |        0 |    100% |           |
-| src/llm\_prompts/cli.py                                                       |      955 |       65 |     93% |108-109, 135-136, 143-156, 262-263, 283-288, 430, 730, 733, 758, 785, 823, 862, 1002, 1209-1211, 1224-1227, 1298-1307, 1886-1888, 1891-1897, 1909-1911, 1922-1928, 1938, 1943, 1955, 2132, 2162-2163, 2168 |
+| src/llm\_prompts/cli.py                                                       |      959 |       64 |     93% |108-109, 135-136, 143-156, 262-263, 283-288, 430, 733, 736, 761, 788, 826, 865, 1005, 1212-1214, 1227-1230, 1301-1310, 1889-1891, 1894-1900, 1912-1914, 1925-1931, 1941, 1946, 1958, 2171-2172, 2177 |
 | src/llm\_prompts/clones.py                                                    |      145 |       12 |     92% |75, 93-94, 127-129, 182-184, 248, 266-267 |
 | src/llm\_prompts/collection\_size.py                                          |      133 |        3 |     98% |295-296, 500 |
 | src/llm\_prompts/colors.py                                                    |        6 |        0 |    100% |           |
@@ -95,7 +95,7 @@
 | src/llm\_prompts/size\_report.py                                              |      207 |        2 |     99% |  207, 209 |
 | src/llm\_prompts/skill\_injection.py                                          |       37 |        2 |     95% |    33, 36 |
 | src/llm\_prompts/squash\_subject.py                                           |        6 |        0 |    100% |           |
-| src/llm\_prompts/telemetry.py                                                 |      158 |        2 |     99% |   369-370 |
+| src/llm\_prompts/telemetry.py                                                 |      160 |        2 |     99% |   371-372 |
 | src/llm\_prompts/telemetry\_core.py                                           |      310 |       11 |     96% |79-80, 180, 261-262, 449-450, 488-490, 573 |
 | src/llm\_prompts/tool\_paths.py                                               |       14 |        0 |    100% |           |
 | src/llm\_prompts/watch/\_\_init\_\_.py                                        |        0 |        0 |    100% |           |
@@ -202,7 +202,7 @@
 | tests/test\_size\_report.py                                                   |      254 |        0 |    100% |           |
 | tests/test\_skill\_injection.py                                               |       36 |        0 |    100% |           |
 | tests/test\_squash\_subject.py                                                |        7 |        0 |    100% |           |
-| tests/test\_telemetry.py                                                      |      569 |        0 |    100% |           |
+| tests/test\_telemetry.py                                                      |      583 |        0 |    100% |           |
 | tests/test\_telemetry\_core.py                                                |      273 |        1 |     99% |       128 |
 | tests/test\_todos\_script.py                                                  |       88 |        0 |    100% |           |
 | tests/test\_tool\_paths.py                                                    |       27 |        0 |    100% |           |
@@ -214,7 +214,7 @@
 | tests/watch/test\_runner.py                                                   |       84 |        0 |    100% |           |
 | tests/watch/test\_watch\_cli.py                                               |       51 |        0 |    100% |           |
 | tests/worker\_share.py                                                        |       54 |        1 |     98% |        21 |
-| **TOTAL**                                                                     | **39171** |  **834** | **98%** |           |
+| **TOTAL**                                                                     | **39191** |  **833** | **98%** |           |
 
 
 ## Setup coverage badge
