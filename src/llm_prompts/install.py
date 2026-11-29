@@ -3864,13 +3864,18 @@ def _add_seed_keys(dest: Path, seed: dict[str, Any], offered: Container[str]) ->
         return False
     added = _fill_missing_keys(current, seed, offered)
     if added:
-        indent = re.search(r"^[ \t]+(?=\S)", text, re.MULTILINE)
-        dumped = json.dumps(
-            current, indent=indent.group() if indent else None, ensure_ascii=False
-        )
-        _write_text(dest, dumped + ("\n" if text.endswith("\n") else ""))
+        _write_text(dest, _dump_json_like(current, text))
         log("success", f"[pi] Added {', '.join(added)} to {dest}.")
     return True
+
+
+def _dump_json_like(value: Any, original: str) -> str:
+    """Return ``value`` as JSON with the indent and final newline of ``original``."""
+    indent = re.search(r"^[ \t]+(?=\S)", original, re.MULTILINE)
+    dumped = json.dumps(
+        value, indent=indent.group() if indent else None, ensure_ascii=False
+    )
+    return dumped + ("\n" if original.endswith("\n") else "")
 
 
 def _seed_pi_files(
@@ -4504,17 +4509,57 @@ def _pi_permission_config() -> Path:
     return _pi_agent_dir() / "extensions" / "pi-permission-system" / "config.json"
 
 
-def _drop_pi_yolo_mode() -> None:
-    """Remove the ``yoloMode`` key, which pi-permission-system 45 and later ignore."""
+_PI_COMMIT_ALLOW = "git commit *"
+_PI_COMMIT_ALLOW_OFFER = f"permission.bash.{_PI_COMMIT_ALLOW}"
+
+
+def _fix_pi_permission_config(seed: dict[str, Any], offered: list[str]) -> list[str]:
+    """Remove ``yoloMode``, and offer the seed's ``git commit *`` allow once.
+
+    pi-permission-system 45 and later ignore ``yoloMode``. The allow goes right
+    after the last ``git`` ask rule the seed ships, so a commit message holding
+    ``push`` or ``-f`` does not prompt and the user's later rules still win.
+
+    Args:
+        seed: The shipped pi-permission-system config.
+        offered: Dotted seed keys offered at earlier installs for this file.
+
+    Returns:
+        ``offered`` with the allow recorded once it was offered.
+    """
     config_path = _pi_permission_config()
     try:
-        config = json.loads(_read_text(config_path))
+        text = _read_text(config_path)
+        config = json.loads(text)
     except (FileNotFoundError, json.JSONDecodeError):
-        return
-    if not isinstance(config, dict) or "yoloMode" not in config:
-        return
-    del config["yoloMode"]
-    write_text_atomic(config_path, json.dumps(config, indent=2) + "\n")
+        return offered
+    if not isinstance(config, dict):
+        return offered
+    changed = "yoloMode" in config
+    config.pop("yoloMode", None)
+    permission = config.get("permission")
+    bash = permission.get("bash") if isinstance(permission, dict) else None
+    seed_bash = seed.get("permission", {}).get("bash", {})
+    if (
+        isinstance(bash, dict)
+        and seed_bash.get(_PI_COMMIT_ALLOW) == "allow"
+        and _PI_COMMIT_ALLOW_OFFER not in offered
+    ):
+        offered = sorted({*offered, _PI_COMMIT_ALLOW_OFFER})
+        seed_asks = {
+            key
+            for key, action in seed_bash.items()
+            if key.startswith("git ") and action == "ask"
+        }
+        asks = [i for i, key in enumerate(bash) if key in seed_asks]
+        if asks and _PI_COMMIT_ALLOW not in bash:
+            items = list(bash.items())
+            items.insert(asks[-1] + 1, (_PI_COMMIT_ALLOW, "allow"))
+            config["permission"]["bash"] = dict(items)
+            changed = True
+    if changed:
+        write_text_atomic(config_path, _dump_json_like(config, text))
+    return offered
 
 
 def _sync_pi_mcp_permissions(wanted: dict[str, str], previous: list[str]) -> None:
@@ -5709,7 +5754,16 @@ def main(
             pi_seeded_keys = _seed_pi_files(
                 [root_dir, *overlay_dirs], pi_seeded_keys or {}
             )
-            _drop_pi_yolo_mode()
+            seed_name = _pi_permission_config().relative_to(_pi_agent_dir()).as_posix()
+            seed_paths = [
+                path
+                for d in [root_dir, *overlay_dirs]
+                if (path := d / "pi" / "seed" / seed_name).exists()
+            ]
+            pi_seeded_keys[seed_name] = _fix_pi_permission_config(
+                json.loads(merged_seed_text(seed_paths)) if seed_paths else {},
+                pi_seeded_keys.get(seed_name, []),
+            )
             pi_extensions, pi_offered_extensions = _sync_pi_extensions(
                 _pi_extension_settings(pi_fragments),
                 pi_extensions or [],

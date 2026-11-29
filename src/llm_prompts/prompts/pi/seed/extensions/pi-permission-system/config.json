@@ -12,6 +12,7 @@
       "git -c *": "ask",
       "git * -f*": "ask",
       "git * --force*": "ask",
+      "git commit *": "allow",
       "llm-prompts install *": "ask",
       "llm-prompts setup *": "ask",
       "llm-prompts update *": "ask",
