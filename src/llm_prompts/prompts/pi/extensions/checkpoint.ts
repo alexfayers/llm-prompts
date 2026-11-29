@@ -194,8 +194,8 @@ export default function (pi: ExtensionAPI) {
 			mode: Type.Optional(Type.Union([Type.Literal("summary"), Type.Literal("raw")])),
 			summary: Type.Optional(Type.String()),
 		}),
-		async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
-			recordMainTools(ctx);
+		async execute(toolCallId, params, _signal, _onUpdate, ctx) {
+			recordMainTools(ctx, toolCallId);
 			const entries = ctx.sessionManager.buildSessionProjection().entries as unknown as Projected[];
 			const visible = visibleMarks(entries).map((mark) => mark.name);
 			const reply = (message: string, details: Details) => ({ content: [{ type: "text" as const, text: message }], details });

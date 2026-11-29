@@ -57,8 +57,8 @@ export function registerReply(pi: ExtensionAPI, delegate: boolean): void {
 	let outcomeInText = false;
 	pi.registerTool({
 		...replyTool,
-		async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
-			recordMainTools(ctx);
+		async execute(toolCallId, params, _signal, _onUpdate, ctx) {
+			recordMainTools(ctx, toolCallId);
 			if (callsInMessage > 1) return errorResult("Call reply alone, in a message with no other tool calls.");
 			return { content: [{ type: "text", text: "reply sent" }], details: params, terminate: true };
 		},

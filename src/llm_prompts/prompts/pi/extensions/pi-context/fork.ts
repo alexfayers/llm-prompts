@@ -12,7 +12,7 @@ import { replyText } from "./reply.ts";
 import { Background, RESULTS_TYPE, Slots } from "./background.ts";
 import { describeMain, LEAD_PREFIX_FILE, narrowBridge, readBridgeConfig, serveBridge, writeLeadPrefix, type BridgeConfig, type BridgeOptions } from "./bridge.ts";
 import { createWorktree, dropIfClean, gitOut, land, restoreWorktree, resumeWorktree, type Event, type Landing, type Worktree } from "./merge.ts";
-import { checkReadMcp, coldCard, expandHome, isTeam, readHandshake, readOnlyMcp, ROLES, withReadMcp, type ReadMcp, type Role } from "./roles.ts";
+import { checkReadMcp, coldCard, expandHome, forwardCall, isTeam, readHandshake, readOnlyMcp, ROLES, withReadMcp, type ReadMcp, type Role } from "./roles.ts";
 import { findModel, tokens } from "./live-view.ts";
 import { cacheLeftMs, cacheText, canResume, FINISHED, isLive, isOwnRun, mainToolsContext, recordMainTools, registryOf, reloadRequested, sessionFileOf, type Run, type RunState } from "./registry.ts";
 import type { ForkLimits } from "./cap.ts";
@@ -591,7 +591,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 		const mcp = !forward && (run.model || run.role.name === "team" || proxiesMcp(forkSettings(pi).mcpProxy, run.reloaded)) ? async (tool: string, args: unknown) => {
 			const mainTools = await mainToolsContext();
 			if (!mainTools) return { content: [{ type: "text" as const, text: "Main has not run a tool since its reload, so it cannot run this MCP call yet, so retry in a minute." }], isError: true };
-			const { result, isError } = await mainTools.executeTool(tool, args, { signal: runSignal });
+			const { result, isError } = await forwardCall(mainTools.callId, tool, args, () => mainTools.ctx.executeTool(tool, args, { signal: runSignal }));
 			return { content: result.content, details: result.details, structuredContent: result.structuredContent, isError };
 		} : undefined;
 		const keep = () => registry.get(runId)?.state === "lost";
@@ -683,7 +683,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 		promptSnippet: "Run a read-only or worktree-writing delegate on a copy of this session in the background",
 		parameters: forkParams,
 		async execute(toolCallId, params, signal, onUpdate, ctx): Promise<AgentToolResult<unknown>> {
-			recordMainTools(ctx);
+			recordMainTools(ctx, toolCallId);
 			assertMayFork();
 			if (!ctx.model) throw new Error("Cannot fork without a model.");
 			if (isTeam() && (params.branch !== undefined || params.base !== undefined)) throw new Error("branch and base are not allowed in a team: its writers land in the team's worktree.");
@@ -708,7 +708,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 			if (params.from !== undefined && params.model !== undefined) throw new Error("from runs at the source's model and effort: drop model");
 			const source = (params as { [STUB_SOURCE]?: Run & { files: string } })[STUB_SOURCE] ?? (params.from === undefined ? undefined : finishedRun(registry.all(), params.from));
 			if (source) await background.ended(source.id);
-			const role: Role = ROLES[params.role ?? (source?.role as Role["name"] | undefined) ?? "reader"];
+			const role: Role = ROLES[params.role ?? (source?.role as keyof typeof ROLES | undefined) ?? "reader"];
 			assertMayStart(role);
 			const base = homeOf(ctx);
 			const name = params.name ?? `fork-${randomUUID().slice(0, 6)}`;
@@ -812,13 +812,13 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 	pi.registerTool(coldTool);
 	/** Restarts a lost run on its own session and worktree. */
 	async function resumeRun(ctx: ExtensionToolContext, run: Run & { files: string }, callId: string, reloaded = false) {
-		assertMayStart(ROLES[run.role as Role["name"]]);
+		assertMayStart(ROLES[run.role as keyof typeof ROLES]);
 		if (run.tree) await restoreWorktree(run.tree);
 		const { queued } = run;
 		registry.update(run.id, { state: "running", endedAt: undefined, endedBy: undefined, queued: undefined });
 		const message = queued?.message ?? `${worktreeLine(run.tree)}Your session stopped before you finished. Continue the task from where you left off, and end by calling reply.`;
 		const delegate = queued ? { entries: JSON.parse(readText(path.join(run.files, QUEUED_ENTRIES)) ?? "[]") as SessionEntry[], message, resume: queued.resume } : { message, resume: true };
-		startRun(ctx, { id: run.id, name: run.name, ref: `rc-fork-${run.name}-${callId}`, role: ROLES[run.role as Role["name"]], tree: run.tree, target: run.target, model: run.model, files: run.files, reloaded }, delegate);
+		startRun(ctx, { id: run.id, name: run.name, ref: `rc-fork-${run.name}-${callId}`, role: ROLES[run.role as keyof typeof ROLES], tree: run.tree, target: run.target, model: run.model, files: run.files, reloaded }, delegate);
 	}
 
 	/** Gives a finished run a new task on its own session, model and role, in the background. */
@@ -827,7 +827,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 		const run = finishedRun(registry.all(), name);
 		const context = run.context ?? 0;
 		if (context > WARM_FORK_MAX_TOKENS) throw new Error(`fork ${run.name} holds ~${thousands(context)} tokens, over ${thousands(WARM_FORK_MAX_TOKENS)}: start a fresh fork instead`);
-		assertMayStart(ROLES[run.role as Role["name"]]);
+		assertMayStart(ROLES[run.role as keyof typeof ROLES]);
 		registry.update(run.id, { state: "running" });
 		const tree = await (async () => {
 			await background.ended(run.id);
@@ -839,7 +839,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 		registry.update(run.id, { state: "running", task, tree, worktree: tree?.path, branch: tree?.branch, startedAt: Date.now(), endedAt: undefined, endedBy: undefined, outcome: undefined, notify: undefined, next: undefined });
 		const rewind = context > RESUME_REWIND_TOKENS ? `Your context is ~${thousands(context)} tokens. Before this task, checkpoint rewind the finished work of earlier tasks into a summary.\n` : "";
 		const message = `${worktreeLine(tree)}${rewind}Task: ${task}`;
-		startRun(ctx, { id: run.id, name: run.name, ref: `rc-fork-${run.name}-${toolCallId}`, role: ROLES[run.role as Role["name"]], tree, target: run.target ?? run.cwd, model: run.model, files: run.files }, { message, resume: true });
+		startRun(ctx, { id: run.id, name: run.name, ref: `rc-fork-${run.name}-${toolCallId}`, role: ROLES[run.role as keyof typeof ROLES], tree, target: run.target ?? run.cwd, model: run.model, files: run.files }, { message, resume: true });
 		return { content: [{ type: "text" as const, text: `continued fork ${run.name} (background)` }], details: { name: run.name, runId: run.id } };
 	}
 
@@ -849,8 +849,8 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 		description: "Stop a live background fork by name, or drop the task fork_resume queued for it first. A writer's worktree stays where it is.",
 		promptSnippet: "Stop a live background fork",
 		parameters: Type.Object({ name: Type.String({ description: "Name of the background fork" }) }),
-		async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
-			recordMainTools(ctx);
+		async execute(toolCallId, params, _signal, _onUpdate, ctx) {
+			recordMainTools(ctx, toolCallId);
 			assertMayFork();
 			const queued = registry.live().find((live) => !live.stub && live.name === params.name && live.next !== undefined);
 			if (queued) {
@@ -877,7 +877,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 			task: Type.Optional(Type.String({ description: "A new task for a finished fork, or one a running fork starts after it replies. Without it, a lost fork continues its own task" })),
 		}),
 		async execute(toolCallId, params, _signal, _onUpdate, ctx) {
-			recordMainTools(ctx);
+			recordMainTools(ctx, toolCallId);
 			assertMayFork();
 			const running = params.task !== undefined && registry.live().find((live) => !live.stub && live.name === params.name);
 			if (running && params.task !== undefined) {
@@ -900,7 +900,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 		promptSnippet: "Steer a live background fork, or resume a finished one",
 		parameters: Type.Object({ name: Type.String({ description: "Name of the background fork" }), message: Type.String({ description: "What the fork should do differently or also do" }) }),
 		async execute(toolCallId, params, _signal, _onUpdate, ctx) {
-			recordMainTools(ctx);
+			recordMainTools(ctx, toolCallId);
 			assertMayFork();
 			const isLiveFork = registry.live().some((run) => !run.stub && run.name === params.name);
 			if (!isLiveFork && registry.all().some((run) => run.name === params.name && canContinue(run))) return continueRun(ctx, params.name, params.message, toolCallId);

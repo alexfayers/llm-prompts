@@ -5,7 +5,7 @@ import path from "node:path";
 import { getAgentDir, type ExtensionAPI, type ExtensionContext, type ToolCallEvent } from "@earendil-works/pi-coding-agent";
 
 export type Role = {
-	name: "reader" | "writer" | "team";
+	name: "reader" | "writer" | "team" | "orchestrator";
 	card: string;
 	/** Allowed non-MCP tool names, as globs. */
 	tools: string[];
@@ -37,7 +37,7 @@ const READ_MCP = [
 /** Whether this session is a team coordinator, which forks members and waits for them. */
 export const isTeam = (): boolean => process.env.PI_CONTEXT_ROLE === "team";
 
-export const ROLES: Record<Role["name"], Role> = {
+export const ROLES: Record<Exclude<Role["name"], "orchestrator">, Role> = {
 	reader: {
 		name: "reader",
 		card: `${WARM_OPENING} You are read-only. Investigate and report. Do not change files, git state or memory. ${OUTCOME}`,
@@ -64,11 +64,51 @@ export const ROLES: Record<Role["name"], Role> = {
 	},
 };
 
+/** The top-level session under `--orchestrate`: it delegates the work and reads only rules, skills and its handoff. */
+const ORCHESTRATOR: Role = {
+	name: "orchestrator",
+	card: "",
+	tools: [...FORK_TOOLS, "tower_do*", "asks", "ask_user", "checkpoint", "result_fetch", "result_query", "transcript", "compact_now", "reload_now", "codemode", "sleep", "read"],
+	mcp: ["mcp__memory__*"],
+	skills: [],
+	writes: false,
+};
+
 /** The role card for a worker that has no conversation above it. */
 export const coldCard = ({ card }: Role): string => card.replace(WARM_OPENING, COLD_OPENING);
 
 const globRegExp = (pattern: string) => new RegExp(`^${pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`);
 const matches = (globs: string[], name: string) => globs.some((glob) => globRegExp(glob).test(name));
+
+const MCP_RESOURCE_TOOLS = new Set(["list_mcp_resources", "list_mcp_resource_templates", "read_mcp_resource"]);
+/** Whether a delegate's call of the tool runs in main, over the bridge. */
+export const isProxied = (name: string) => name.startsWith("mcp__") || MCP_RESOURCE_TOOLS.has(name);
+
+const FORWARDED = Symbol.for("llm-prompts.pi-context.forwarded");
+/** Counts of the pending one-shot tokens of a delegate's MCP calls that main runs for it, by `forwardKey`. */
+const forwarded = (): Map<string, number> => ((globalThis as any)[FORWARDED] ??= new Map());
+const forwardKey = (parentId: string, tool: string, args: unknown) => JSON.stringify([parentId, tool, args ?? {}]);
+
+/** Runs `call`, a delegate's MCP call that main runs as a nested call of its tool call `parentId`, with a one-shot token that lets that call alone past the orchestrate guard. */
+export async function forwardCall<T>(parentId: string, tool: string, args: unknown, call: () => Promise<T>): Promise<T> {
+	const key = forwardKey(parentId, tool, args);
+	const tokens = forwarded();
+	tokens.set(key, (tokens.get(key) ?? 0) + 1);
+	try {
+		return await call();
+	} finally {
+		takeToken(key);
+	}
+}
+
+/** Uses up one token of `key`, and returns whether there was one. */
+function takeToken(key: string): boolean {
+	const tokens = forwarded();
+	const count = tokens.get(key) ?? 0;
+	if (count > 1) tokens.set(key, count - 1);
+	else tokens.delete(key);
+	return count > 0;
+}
 
 const WRITE_TOOLS = ["edit", "write"];
 const SHELL_TOOLS = ["bash", "process"];
@@ -201,7 +241,7 @@ export function readHandshake(file: string): { role: Role; worktree?: string; re
 	try {
 		const { role, worktree, repo, inherited, billedFrom, cacheKey, readMcp, model, thinking } = JSON.parse(fs.readFileSync(file, "utf8")) as { role?: string; worktree?: unknown; repo?: unknown; inherited?: unknown; billedFrom?: unknown; cacheKey?: unknown; readMcp?: unknown; model?: unknown; thinking?: unknown };
 		if (role === undefined || !Object.hasOwn(ROLES, role)) return undefined;
-		return { role: ROLES[role as Role["name"]], worktree: optionalString(worktree), repo: optionalString(repo), inherited: inherited === null ? null : optionalString(inherited), billedFrom: billedFrom === null ? null : optionalString(billedFrom), cacheKey: optionalString(cacheKey), readMcp: checkReadMcp(readMcp).valid, model: optionalString(model), thinking: optionalString(thinking) };
+		return { role: ROLES[role as keyof typeof ROLES], worktree: optionalString(worktree), repo: optionalString(repo), inherited: inherited === null ? null : optionalString(inherited), billedFrom: billedFrom === null ? null : optionalString(billedFrom), cacheKey: optionalString(cacheKey), readMcp: checkReadMcp(readMcp).valid, model: optionalString(model), thinking: optionalString(thinking) };
 	} catch {
 		return undefined;
 	}
@@ -216,6 +256,30 @@ export function childGuard(handshakeFile: string): (event: ToolCallEvent, ctx: E
 		if (worktree) rewriteForWorktree(toolName, input, worktree, cwd);
 		return decide(withReadMcp(child.role, child.readMcp), toolName, input, worktree, child.repo);
 	};
+}
+
+/** Under the `orchestrate` flag, blocks every tool call of the top-level session that the orchestrator role may not make, and every read of a file `mayReadDoc` does not allow. */
+export function registerOrchestrator(pi: ExtensionAPI, agentDir = getAgentDir()): void {
+	let skillFiles: string[] = [];
+	pi.on("before_agent_start", ({ systemPromptOptions: { skills } }) => void (skillFiles = skills.map(({ filePath }) => filePath)));
+	pi.on("tool_call", ({ toolName, parentToolCallId, input }, { cwd }) => {
+		if (pi.getFlag("orchestrate") !== true) return undefined;
+		// The bridge already checked a delegate's forwarded MCP call against the delegate's role.
+		if (parentToolCallId !== undefined && isProxied(toolName) && takeToken(forwardKey(parentToolCallId, toolName, input))) return undefined;
+		const extra = (pi.getSettings?.() as { llmPrompts?: { orchestrate?: { mcp?: unknown } } } | undefined)?.llmPrompts?.orchestrate?.mcp;
+		const mcp = Array.isArray(extra) ? extra.filter((glob): glob is string => typeof glob === "string") : [];
+		const block = decide({ ...ORCHESTRATOR, mcp: [...ORCHESTRATOR.mcp, ...mcp] }, toolName, input);
+		if (block || toolName !== "read") return block;
+		const target = (input as { path?: unknown }).path;
+		if (typeof target === "string" && mayReadDoc(realOr(path.resolve(cwd, expandHome(target))), realOr(cwd), path.resolve(agentDir), [path.join(cwd, "HANDOFF.md"), ...skillFiles])) return undefined;
+		return { block: true, reason: `role orchestrator may read only ${path.join(agentDir, "AGENTS.md")}, the Markdown files of its rules and skills, the loaded skills and HANDOFF.md` };
+	});
+}
+
+/** Whether `real` is the agent dir's AGENTS.md or one of `files`, or a Markdown file inside the agent dir's real skills or rules directory when that directory does not hold `realCwd`. */
+function mayReadDoc(real: string, realCwd: string, agentDir: string, files: string[]): boolean {
+	if ([path.join(agentDir, "AGENTS.md"), ...files].some((file) => realOr(file) === real)) return true;
+	return real.endsWith(".md") && ["skills", "rules"].map((dir) => realOr(path.join(agentDir, dir))).some((root) => !inside(root, realCwd) && inside(root, real));
 }
 
 /** Puts the agent dir's AGENTS.delegate.md, the rules without the main-session-only ones, in place of its AGENTS.md. A reader gets AGENTS.reader.md, without the writer-only rules too, where it exists. */

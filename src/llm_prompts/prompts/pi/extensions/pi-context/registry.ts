@@ -82,25 +82,27 @@ export const canResume = (run: Run): boolean => !run.stub && run.state === "lost
 
 const MAIN_TOOLS = Symbol.for("llm-prompts.pi-context.main-tools");
 type ToolContext = ExtensionToolContext;
-const mainTools = (): { ctx?: ToolContext; waiters: Set<(ctx: ToolContext) => void> } => ((globalThis as any)[MAIN_TOOLS] ??= { waiters: new Set() });
+/** A tool context of main and the id of the tool call it belongs to. */
+export type MainTools = { ctx: ToolContext; callId: string };
+const mainTools = (): { current?: MainTools; waiters: Set<(found: MainTools) => void> } => ((globalThis as any)[MAIN_TOOLS] ??= { waiters: new Set() });
 
 /** How long a fork's MCP call waits for main to run its first tool after a reload. */
 export const MAIN_TOOLS_WAIT = { ms: 60_000 };
 
-/** Records the newest tool context of main, which runs the MCP calls of the forks. Call it first in the execute of every tool main registers. */
-export function recordMainTools(ctx: ToolContext | undefined): void {
+/** Records the newest tool context of main and its tool call id, which run the MCP calls of the forks. Call it first in the execute of every tool main registers. */
+export function recordMainTools(ctx: ToolContext | undefined, callId = ""): void {
 	const holder = mainTools();
-	holder.ctx = ctx;
-	if (ctx) for (const resolve of holder.waiters) resolve(ctx);
+	holder.current = ctx && { ctx, callId };
+	if (holder.current) for (const resolve of holder.waiters) resolve(holder.current);
 }
 
 /** The newest tool context of main, or the next one within `MAIN_TOOLS_WAIT.ms`. */
-export function mainToolsContext(): Promise<ToolContext | undefined> {
-	const { ctx, waiters } = mainTools();
-	if (ctx) return Promise.resolve(ctx);
+export function mainToolsContext(): Promise<MainTools | undefined> {
+	const { current, waiters } = mainTools();
+	if (current) return Promise.resolve(current);
 	return new Promise((resolve) => {
 		const timer = setTimeout(() => (waiters.delete(done), resolve(undefined)), MAIN_TOOLS_WAIT.ms);
-		const done = (found: ToolContext) => (clearTimeout(timer), waiters.delete(done), resolve(found));
+		const done = (found: MainTools) => (clearTimeout(timer), waiters.delete(done), resolve(found));
 		waiters.add(done);
 	});
 }

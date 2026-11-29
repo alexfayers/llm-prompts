@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, describe, test } from "node:test";
 import { loadExtension, useEnv } from "./helpers.ts";
-import { ROLES, checkReadMcp, decide, readOnlyMcp, rewriteForWorktree, withReadMcp } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/roles.ts";
+import { ROLES, checkReadMcp, decide, forwardCall, readOnlyMcp, rewriteForWorktree, withReadMcp } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/roles.ts";
 
 describe("decide", () => {
 	test("a reader reads but may not edit, write or fork", () => {
@@ -233,4 +233,80 @@ describe("child mode", () => {
 
 test("every delegate card asks for a mark before each detour and a rewind once it is acted on", () => {
 	for (const role of Object.values(ROLES)) assert.ok(role.card.includes("Mark before each detour (a test run, a debug loop, a large log or diff) and checkpoint rewind it once acted on."), role.name);
+});
+
+describe("orchestrate mode", () => {
+	useEnv({ PI_CONTEXT_CHILD: undefined });
+	const main = (flags: Record<string, boolean> = { orchestrate: true }, settings: object = {}) => loadExtension("pi-context/index", { flags, pi: { getSettings: () => settings }, ctx: { cwd: "/repo" } });
+	const reason = async (ext: Awaited<ReturnType<typeof main>>, toolName: string, input: Record<string, unknown> = {}) => ((await ext.fire("tool_call", { toolName, input })) as { reason?: string } | undefined)?.reason;
+
+	test("a delegate's forwarded MCP call passes once, only as a nested call of the tool call that forwards it with the same arguments", async () => {
+		const ext = await main();
+		const nested = (parentToolCallId: string, input: Record<string, unknown> = { query: "q" }) => ext.fire("tool_call", { toolName: "mcp__semble__search", toolCallId: `${parentToolCallId}/1`, parentToolCallId, input });
+		const blocked = /role orchestrator may not use mcp__semble__search/;
+		const during = await forwardCall("fork-1", "mcp__semble__search", { query: "q" }, async () => [await nested("codemode-1"), await nested("fork-1", { query: "other" }), await nested("fork-1"), await nested("fork-1")]);
+		assert.deepEqual(during.map((result) => (result as { reason?: string } | undefined)?.reason?.match(blocked)?.[0]), [blocked.source, blocked.source, undefined, blocked.source]);
+		await forwardCall("fork-1", "mcp__semble__search", { query: "q" }, async () => undefined);
+		assert.match(String(((await nested("fork-1")) as { reason?: string }).reason), blocked);
+	});
+
+	test("without --orchestrate the top-level session is not guarded", async () => {
+		const ext = await main({});
+		for (const toolName of ["bash", "edit", "process"]) assert.equal(await reason(ext, toolName, { command: "ls", path: "/repo/x" }), undefined);
+	});
+
+	test("with --orchestrate a delegate keeps its own role", async () => {
+		const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "pi-context-orchestrate-")), "h.json");
+		fs.writeFileSync(file, JSON.stringify({ role: "writer", worktree: "/wt/a" }));
+		process.env.PI_CONTEXT_CHILD = file;
+		const ext = await main();
+		assert.equal(await reason(ext, "bash", { command: "ls" }), undefined);
+		assert.match(String(await reason(ext, "fork")), /role writer may not use fork/);
+		fs.rmSync(path.dirname(file), { recursive: true });
+	});
+
+	test("with --orchestrate the top-level session may coordinate and call memory and the MCP tools llmPrompts.orchestrate.mcp names", async () => {
+		const ext = await main({ orchestrate: true }, { llmPrompts: { orchestrate: { mcp: ["mcp__tracker__get_*"] } } });
+		for (const toolName of ["fork", "fork_resume", "codemode", "sleep", "tower_do_status", "mcp__memory__create_entities", "mcp__tracker__get_task"]) assert.equal(await reason(ext, toolName), undefined);
+		for (const toolName of ["mcp__semble__search", "mcp__tracker__update_task"]) assert.equal(await reason(ext, toolName), `role orchestrator may not use ${toolName}`);
+		assert.equal(await reason(await main(), "mcp__tracker__get_task"), "role orchestrator may not use mcp__tracker__get_task");
+	});
+
+	test("with --orchestrate the top-level session may not run operational tools", async () => {
+		const ext = await main();
+		for (const toolName of ["bash", "edit", "write", "process"]) assert.equal(await reason(ext, toolName, { command: "ls", path: "/repo/x" }), `role orchestrator may not use ${toolName}`);
+	});
+
+	describe("reads", () => {
+		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-context-orchestrate-"));
+		after(() => fs.rmSync(dir, { recursive: true }));
+		const agent = path.join(dir, "agent");
+		const repo = path.join(dir, "repo");
+		for (const file of ["agent/AGENTS.md", "agent/notes.md", "agent/rules/a.md", "agent/skills/tdd/SKILL.md", "agent/skills/tdd/tests.md", "agent/skills/tdd/run.sh", "repo/HANDOFF.md", "repo/README.md", "repo/SKILL.md", "repo/docs/a.md"]) {
+			fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+			fs.writeFileSync(path.join(dir, file), "x");
+		}
+		fs.symlinkSync(path.join(repo, "README.md"), path.join(agent, "skills/tdd/link.md"));
+		const skills = [{ filePath: path.join(agent, "skills/tdd/SKILL.md"), baseDir: path.join(agent, "skills/tdd") }, { filePath: path.join(repo, "SKILL.md"), baseDir: repo }];
+		const readsIn = async (cwd: string) => {
+			const ext = await loadExtension("pi-context/index", { agentDir: agent, flags: { orchestrate: true }, ctx: { cwd } });
+			await ext.fire("before_agent_start", { systemPromptOptions: { skills } });
+			return async (target: string) => (await ext.fire("tool_call", { toolName: "read", input: { path: target } })) === undefined;
+		};
+
+		test("reach only the agent dir's AGENTS.md, rules and skills, the loaded skill files and HANDOFF.md", async () => {
+			const may = await readsIn(repo);
+			for (const target of ["HANDOFF.md", path.join(agent, "AGENTS.md"), path.join(agent, "rules/a.md"), path.join(agent, "skills/tdd/tests.md"), "SKILL.md"]) assert.equal(await may(target), true, target);
+			for (const target of ["README.md", "docs/a.md", path.join(agent, "notes.md"), path.join(agent, "skills/tdd/run.sh"), path.join(agent, "skills/tdd/link.md"), path.join(agent, "skills/../../repo/README.md")]) assert.equal(await may(target), false, target);
+		});
+
+		test("reach no other file of a working directory inside the skills directory, and only the skills of an agent dir inside the working directory", async () => {
+			const inSkill = await readsIn(path.join(agent, "skills/tdd"));
+			assert.equal(await inSkill("SKILL.md"), true);
+			assert.equal(await inSkill("tests.md"), false);
+			const above = await readsIn(dir);
+			assert.equal(await above(path.join(agent, "skills/tdd/tests.md")), true);
+			assert.equal(await above("repo/README.md"), false);
+		});
+	});
 });
