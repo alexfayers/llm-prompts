@@ -1,6 +1,6 @@
 # Opening a PR
 
-Covers llm-prompts, cline-hooks and mcp-memory. Read the TARGET repo's CONTRIBUTING.md and `.github/PULL_REQUEST_TEMPLATE.md`. Never assume another repo's applies.
+Covers llm-prompts, cline-hooks and mcp-memory. Read the TARGET repo's AGENTS.md (else CONTRIBUTING.md) and `.github/PULL_REQUEST_TEMPLATE.md`. Never apply another repo's.
 
 - MUST open every PR as a draft. MUST NOT request reviewers unasked.
 - MUST NOT rewrite commits backing an approved or in-review PR. New work MUST get its own commit and PR. MUST ask if unsure.
@@ -10,7 +10,7 @@ Covers llm-prompts, cline-hooks and mcp-memory. Read the TARGET repo's CONTRIBUT
 
 All three repos' prompts go through `llm-prompts contribute` (`list`, `sync`, `update`), never a manual branch. Each worktree branch is one PR:
 
-- MUST work in a `git worktree` on your own branch with its commits ahead of `origin/main`, any number of them.
+- MUST work in a `git worktree` on your own branch with any number of commits ahead of `origin/main`.
   `list` flags a worktree whose combined diff exceeds the line guideline in `yappy_limits.json`.
 - MUST start the worktree from `origin/main`. A change that needs another unmerged change in the same repo MUST go in that change's worktree and PR, never a stacked PR.
   `sync` skips a branch holding another worktree's or other local `main` commits.
