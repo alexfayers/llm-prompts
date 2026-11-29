@@ -16,8 +16,7 @@ description: Run a pipeline of delegates that write, review and merge many PRs o
 
 - MUST start one writer delegate per issue or change, each in its own worktree or the repo's isolated workspace mechanism.
   Where the delegate tool takes `branch` and `base` (e.g. `fork`), MUST pass them so the writer makes its own PR branch, and MUST NOT make a landing checkout.
-- Each writer task MUST be self-contained: the issue, the branch, the repo's test command,
-  the leak scan for a public remote, and opening a draft PR or review.
+- Each writer task MUST be self-contained: the issue, the branch, the repo's test command, and opening a draft PR or review.
 
 ## Reviewers
 

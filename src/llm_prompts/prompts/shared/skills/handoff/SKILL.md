@@ -81,8 +81,7 @@ Then include, in order:
   claims without re-checking. State something as fact (a commit SHA, "tests
   pass") only if verified this session; mark anything inferred or relayed as
   "UNVERIFIED - re-check before relying on this".
-- Do not push to get uncommitted work committed before writing the handoff,
-  unless the user asks. Capture the tree as-is, dirty or not, and note what is
+- Do not commit or push uncommitted work unless the user asks. Capture the tree as-is, dirty or not, and note what is
   uncommitted and where it lives.
 {% if AGENT == "pi" %}
 - Before writing, MUST `fork_steer` each live background fork to reach a commit or

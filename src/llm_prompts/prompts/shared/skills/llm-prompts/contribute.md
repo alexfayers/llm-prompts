@@ -43,7 +43,7 @@ All three repos' prompts go through `llm-prompts contribute` (`list`, `sync`, `u
 - MUST set the issue's status per `{{SKILL_DIR}}/issue-rules.md`: `In progress` when a writer starts.
 - Run the target repo's `just`.
 - Changed rule/skill/workflow/agent files MUST stay within their size budget. In llm-prompts, SHOULD link the user to CI's size-report comment after opening.
-- Before each push, MUST pass the repo's gate, then run the leak scan in its own tool call. Manual PR branches MUST contain exactly one commit in `origin/main..HEAD`.
+- Before each push, MUST pass the repo's gate. Manual PR branches MUST contain exactly one commit in `origin/main..HEAD`.
   MUST push with a timeout, using `--force-with-lease` only after rewriting. After each PR create or update, MUST watch CI and fix failures.
 
 ## PR content

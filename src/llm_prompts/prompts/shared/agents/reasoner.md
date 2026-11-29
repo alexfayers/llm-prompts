@@ -54,7 +54,7 @@ Hand a settled design to `coordinator`, which owns the breakdown and the roster.
   MUST report the need to `coordinator`{% if not HS %}, which originates the AGENT REQUEST{% endif %}; never approach main directly.
 - Match existing conventions in any repo you touch.
 - MUST NOT {% if AGENT == "pi" %}stop a teammate{% else %}call `TaskStop`{% endif %} - report a teammate that should be stopped to `coordinator`.
-- Keep changes minimal and scoped to the task. Do not commit or push unless explicitly told to.
+- You read and think only: MUST NOT commit, edit, push or run a command that changes state. MAY run read-only builds and tests.
 
 ## Working as a team member
 

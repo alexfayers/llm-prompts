@@ -6,7 +6,7 @@ targets: claude-code, pi
 # Delegate complex thought to subagents
 
 - MUST delegate complex thought to {% if AGENT == "pi" %}a judgment agent{% else %}an Opus agent{% endif %}, not inline.
-- Main MUST run work (research, builds, pushes) in background agents, except a known-target read.{% if AGENT == "pi" %} After large inline work, SHOULD `checkpoint rewind` to its outcome.{% endif %}
+- Main MUST run work (research, builds) in background agents, except a known-target read.{% if AGENT == "pi" %} After large inline work, SHOULD `checkpoint rewind` to its outcome.{% endif %}
 {% if AGENT == "pi" %}
 - SHOULD run mechanical or lookup work as a cold worker (`fork` + `model`), judgment work as a warm fork.
 {% else %}
@@ -64,7 +64,7 @@ State derivable mechanics only if risky or ambiguous.{% if AGENT != "pi" %} {% i
 {% endif %}
 - source order - memory, local checkout, internal/official docs, public web last - report back if unanswered, never widen;
 - for a tracked task (memory `task/`, plan slice, ticket): its recorded decisions, and that new ones come back in the report, never to memory;
-- the scope boundary it MUST NOT cross - remote/live systems: read-only, naming disallowed mutations and PR push permission;
+- the scope boundary it MUST NOT cross - remote/live systems: read-only, naming disallowed mutations and whether it may push;
 - where the user or another session edits the same files: its own paths, and that it MUST NOT touch or repair others, even half-written;
 - lint/format/test conventions: package config outranks memory/global preferences - MUST match the file edited;
 - where the prompt pins a shape (signature, return type, format) and says match a sibling, MUST reconcile them;
