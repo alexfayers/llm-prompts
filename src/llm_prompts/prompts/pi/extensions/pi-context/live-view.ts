@@ -1,9 +1,10 @@
 // Shows the live background forks, and the finished ones until main reads their result and answers their asks, above the editor. UI only: nothing reaches the model.
+import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { truncateToWidth } from "@earendil-works/pi-tui";
-import { cacheLeftMs, cacheText, FINISHED, isLive, registryOf, type Registry, type Run } from "./registry.ts";
+import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { cacheLeftMs, cacheText, FINISHED, isLive, MEMBERS_FILE, registryOf, type Registry, type Run } from "./registry.ts";
 
 type Event = { [key: string]: any };
 export type Watchable = { watch(listener: (record: Event) => void): () => void };
@@ -12,15 +13,14 @@ type Usage = { context: number; cache: number };
 type Paint = { fg(color: string, text: string): string; bold(text: string): string };
 
 const PLAIN: Paint = { fg: (_color, text) => text, bold: (text) => text };
-const ROLE_COLORS: Record<string, string> = { reader: "success", writer: "warning" };
-const COLD_COLOR = "muted";
+const WARM_COLOR = "warning";
+const COLD_COLOR = "mdLink";
 const SPINNER = ["◐", "◓", "◑", "◒"];
 const LOW_CACHE = 0.8;
 const CALL_CHARS = 40;
 
 const WIDGET_KEY = "pi-context-forks";
 const SNIPPET = 60;
-const KEY_CHARS = 6;
 const WATCH_COMMAND = /\bllm-prompts watch\b/;
 const showsUi = (ctx: Pick<ExtensionContext, "hasUI">): boolean => ctx.hasUI && !process.env.PI_CONTEXT_CHILD;
 const CLOCK_MS = 1000;
@@ -39,12 +39,6 @@ const tilde = (file: string): string => {
 	return file === home || file.startsWith(`${home}/`) ? `~${file.slice(home.length)}` : file;
 };
 const targetText = (run: Run): string => (run.target ? ` · ${path.basename(run.target)}` : "");
-/** A run's cache group, as ` · from stub`, or ` · from stub#3f9a2c` when other shown runs have a source of that name and another cache key. */
-const sourceText = (run: Run, shown: Run[]): string => {
-	if (!run.from) return "";
-	const ambiguous = shown.some((other) => other.from === run.from && other.cacheKey !== run.cacheKey);
-	return ` · from ${run.from}${ambiguous && run.cacheKey ? `#${run.cacheKey.slice(0, KEY_CHARS)}` : ""}`;
-};
 const argOf = (args: Event): string | undefined => {
 	if (typeof args.command === "string") return args.command;
 	if (typeof args.path === "string") return homePath(args.path);
@@ -86,10 +80,12 @@ const shortModel = (model: string): string => {
 	const id = model.slice(model.indexOf("/") + 1);
 	return id.match(/opus|sonnet|haiku/)?.[0] ?? (id.startsWith("anthropic.") ? id.slice("anthropic.".length) : id);
 };
-const roleTag = (run: Run, paint: Paint): string => paint.fg(run.model ? COLD_COLOR : (ROLE_COLORS[run.role] ?? COLD_COLOR), `[${run.model ? shortModel(run.model) : run.role}]`);
-/** The theme color for a finished run's status glyph. */
+const roleTag = (run: Run, paint: Paint): string => paint.fg(run.model ? COLD_COLOR : WARM_COLOR, `[${run.role}${run.model ? ` \u00b7 ${shortModel(run.model)}` : ""}]`);
+/** The status glyph of a finished run's row. */
+const FINISH_GLYPH: Record<string, string> = { done: "\u2713", "found-it": "\u2713", blocked: "!" };
+/** The theme color for a finished run's status in the summary row. */
 const FINISH_COLOR: Record<string, string> = { done: "success", "found-it": "success", blocked: "warning", failed: "error", lost: "error" };
-/** The finished runs as one row, such as `✓ 3 done · 1 blocked · cache 2-5m`, each count in its outcome's color. */
+/** The finished runs as one row, such as `3 done · 1 blocked · cache 2-5m`, each count in its outcome's color. */
 const summaryRow = (runs: Run[], now: number, paint: Paint): string => {
 	const counts = FINISHED.flatMap((state) => {
 		const count = runs.filter((run) => run.state === state).length;
@@ -102,7 +98,14 @@ const summaryRow = (runs: Run[], now: number, paint: Paint): string => {
 	const low = Math.min(...minutes);
 	const high = Math.max(...minutes);
 	const cache = minutes.length ? ` · cache ${low === high ? low : `${low}-${high}`}m` : runs.some((run) => run.lastRequestAt !== undefined) ? ` · ${cacheText(0)}` : "";
-	return `${paint.fg("dim", "✓ ")}${counts.join(paint.fg("dim", " · "))}${paint.fg("dim", cache)}`;
+	return `${counts.join(paint.fg("dim", " · "))}${paint.fg("dim", cache)}`;
+};
+const membersOf = (files: string): Run[] => {
+	try {
+		return JSON.parse(fs.readFileSync(path.join(files, MEMBERS_FILE), "utf8")) as Run[];
+	} catch {
+		return [];
+	}
 };
 const elapsed = (ms: number): string => {
 	const seconds = Math.max(0, Math.round(ms / 1000));
@@ -151,20 +154,36 @@ export class LiveView {
 		const finished = this.registry.all().filter((run) => FINISHED.includes(run.state));
 		const unread = finished.filter((run) => run.unread && !this.received(run));
 		if (!live.length && !unread.length) return undefined;
+		const members = live.flatMap((run) => (run.role === "team" && run.files ? membersOf(run.files) : []));
+		const pool = [...this.registry.all(), ...members];
+		const sourceOf = (run: Run) => pool.filter((other) => other.id !== run.id && other.owner === run.owner && other.name === run.from).sort((a, b) => Number(b.cacheKey === run.cacheKey) - Number(a.cacheKey === run.cacheKey))[0];
+		const parentOf = (run: Run): Run | undefined => (run.from && sourceOf(run)) || pool.find((other) => other.id === run.owner);
+		const shown = new Set<Run>([...live, ...members.filter(isLive)]);
+		for (const run of shown) for (let parent = parentOf(run); parent && !shown.has(parent); parent = parentOf(parent)) shown.add(parent);
 		const frame = SPINNER[Math.floor(now / CLOCK_MS) % SPINNER.length];
 		const fit = (line: string) => (Number.isFinite(width) ? truncateToWidth(line, width) : line);
-		return [
-			fit(paint.fg("dim", "Background forks")),
-			...live.map((run) => {
-				const activity = this.activity.get(run.id);
-				const turns = activity?.turns ?? 0;
-				const glyph = run.state === "landing" ? paint.fg("success", "↳") : paint.fg("accent", frame);
-				const meta = paint.fg("dim", `${elapsed(now - run.startedAt)} · ${turns} turn${turns === 1 ? "" : "s"}${targetText(run)}${sourceText(run, live)}`) + usageText(activity?.usage, windowFor(run, this.modelRegistry, this.window), paint) + (run.state === "landing" ? paint.fg("dim", " · landing") : "") + (run.next ? paint.fg("dim", ` · next: ${run.next}`) : "");
-				const last = activity?.last ? `  ${paint.fg("muted", activity.last)}` : "";
-				return fit(`${glyph} ${paint.fg("accent", paint.bold(run.name))} ${roleTag(run, paint)} ${meta}${last}`);
-			}),
-			...(unread.length ? [fit(summaryRow(unread, now, paint))] : []),
-		];
+		const row = (run: Run, prefix: string): string => {
+			if (!isLive(run)) return fit(paint.fg("dim", `${prefix}${FINISH_GLYPH[run.state] ?? "\u2717"} ${run.name} ${roleTag(run, PLAIN)} ${run.state}`));
+			const activity = this.activity.get(run.id);
+			const turns = activity?.turns ?? 0;
+			const glyph = run.state === "landing" ? paint.fg("success", "↳") : paint.fg("accent", frame);
+			const counted = this.registry.get(run.id) ? ` · ${turns} turn${turns === 1 ? "" : "s"}` : "";
+			const meta = paint.fg("dim", `${elapsed(now - run.startedAt)}${counted}${targetText(run)}`) + usageText(activity?.usage, windowFor(run, this.modelRegistry, this.window), paint) + (run.state === "landing" ? paint.fg("dim", " · landing") : "") + (run.next ? paint.fg("dim", ` · next: ${run.next}`) : "");
+			const head = `${prefix}${glyph} ${paint.fg("accent", paint.bold(run.name))} ${roleTag(run, paint)}`;
+			const details = `${meta}${activity?.last ? `  ${paint.fg("muted", activity.last)}` : ""}`;
+			return fit(Number.isFinite(width) ? `${head} ${truncateToWidth(details, Math.max(0, width - visibleWidth(head) - 1))}` : `${head} ${details}`);
+		};
+		const drawn = new Set<Run>();
+		const tree = (children: Run[], indent = "", nested = false): string[] =>
+			children.flatMap((run, index) => {
+				const last = index === children.length - 1;
+				drawn.add(run);
+				return [row(run, nested ? `${indent}${last ? "\u2514" : "\u251c"} ` : ""), ...tree([...shown].filter((other) => !drawn.has(other) && parentOf(other) === run), nested ? `${indent}${last ? "  " : "\u2502 "}` : "  ", true)];
+			});
+		const roots = tree([...shown].filter((run) => !parentOf(run)));
+		const looped = [...shown].flatMap((run) => (drawn.has(run) ? [] : tree([run])));
+		const rest = unread.filter((run) => !shown.has(run));
+		return [fit(paint.fg("dim", "Background forks")), ...roots, ...looped, ...(rest.length ? [fit(summaryRow(rest, now, paint))] : [])];
 	}
 
 	/** Shows the widget in a top-level session with a UI and keeps it current. */

@@ -10,7 +10,7 @@ import { loadExtension, useEnv } from "./helpers.ts";
 import { projectResult } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/outcome.ts";
 import { ROLES } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/roles.ts";
 import { trackPrefix } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/bridge.ts";
-import { isLive, MAIN_TOOLS_WAIT, registryOf, type Run } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/registry.ts";
+import { isLive, MAIN_TOOLS_WAIT, MEMBERS_FILE, registryOf, type Run } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/registry.ts";
 import { Background } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/background.ts";
 import { briefReason, coldArgs, coldLabel, KEEP_FINISHED_MS, registerFork, WARM_FORK_MAX_TOKENS, resolveModel, seedEntries, summarizeSession, sweepFinished, NAMED_REF_MAX_CHARS, withNamedRefs } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/fork.ts";
 import { LONG_CACHE_MS } from "../../src/llm_prompts/prompts/pi/extensions/context-fold.ts";
@@ -417,6 +417,7 @@ describe("fork tool", () => {
 		assert.equal(seen.env.worktree, undefined);
 		assert.match(seen.env.runId, /^[0-9a-f]{8}$/);
 		assert.equal(seen.env.permissionParent, "main-id");
+		assert.equal(seen.env.membersFile, "");
 		assert.equal(registryOf().all().find((run) => run.id === seen.env.runId)?.state, "failed");
 		await fork({ task: "STUB_REPORT", name: "reported" });
 		await fork({ task: "STUB_CRASH", name: "crashed" });
@@ -1286,6 +1287,7 @@ describe("fork tool", () => {
 			assert.match(seen.handshake.worktree, /\/crew$/);
 			assert.ok(seen.handshake.bridge.socket);
 			assert.ok(seen.args.includes("--no-mcp"));
+			assert.equal(path.basename(seen.env.membersFile), MEMBERS_FILE);
 		});
 
 		for (const role of ["writer", "team"] as const) {

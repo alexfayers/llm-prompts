@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { test } from "node:test";
 import { Background } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/background.ts";
 import { LiveView, registerLiveView } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/live-view.ts";
-import { Registry, type Run } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/registry.ts";
+import { MEMBERS_FILE, Registry, type Run } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/registry.ts";
 
 delete process.env.PI_CONTEXT_CHILD;
 delete process.env.PI_CACHE_RETENTION;
@@ -26,14 +29,14 @@ test("the widget follows a background fork's events and clears when it ends", ()
 	const rendered = (widgets.at(-1) as any)(undefined, paint).render(200);
 	assert.equal(rendered[0], "<dim>Background forks");
 	background.view.window = 1_000_000;
-	assert.equal(background.view.lines(66_000, paint)?.[1], "<accent>◑ <accent>*scout* <success>[reader] <dim>1m05s · 1 turn · feature-branch  <muted>bash: git diff --stat");
+	assert.equal(background.view.lines(66_000, paint)?.[1], "<accent>\u25d1 <accent>*scout* <warning>[reader] <dim>1m05s \u00b7 1 turn \u00b7 feature-branch  <muted>bash: git diff --stat");
 	listeners.forEach((listener) => listener({ type: "message_end", message: { role: "assistant", content: [], usage: { input: 30_000, cacheRead: 10_000 } } }));
 	assert.match(background.view.lines(66_000, paint)?.[1] ?? "", /<error> · cache 25%/);
 	listeners.forEach((listener) => listener({ type: "message_end", message: { role: "assistant", content: [], usage: { input: 100_000, cacheRead: 500_000 } } }));
 	assert.match(background.view.lines(66_000, paint)?.[1] ?? "", /<warning> · ctx 600k\/1M/);
 	assert.ok(background.view.lines(66_000, paint, 20)?.every((line) => line.length < 40));
 	registry.start(run({ id: "r2", name: "cold-one", model: "prov/anthropic.claude-opus-5-5:medium" }));
-	assert.match(background.view.lines(66_000, paint)?.[2] ?? "", /<muted>\[opus\]/);
+	assert.match(background.view.lines(66_000, paint)?.[2] ?? "", /<mdLink>\[reader \u00b7 opus\]/);
 	registry.update("r2", { state: "done" });
 	registry.update("r1", { state: "done" });
 	assert.equal(widgets.at(-1), undefined);
@@ -48,9 +51,9 @@ test("finished forks fold into one summary row, each count in its outcome's colo
 	states.forEach((state, index) => registry.start(run({ id: `f${index}`, name: `f${index}`, state, lastRequestAt: 1_000 + index * 10_000, unread: "r" })));
 	const lines = view.lines(62_000) ?? [];
 	assert.equal(lines.length, 5);
-	assert.equal(lines[4], "\u2713 8 done \u00b7 2 found-it \u00b7 1 blocked \u00b7 1 failed \u00b7 cache 4-6m");
+	assert.equal(lines[4], "8 done \u00b7 2 found-it \u00b7 1 blocked \u00b7 1 failed \u00b7 cache 4-6m");
 	const paint = { fg: (color: string, text: string) => `<${color}>${text}`, bold: (text: string) => `*${text}*` };
-	assert.equal(view.lines(62_000, paint)?.[4], "<dim>\u2713 <success>8 done<dim> \u00b7 <success>2 found-it<dim> \u00b7 <warning>1 blocked<dim> \u00b7 <error>1 failed<dim> \u00b7 cache 4-6m");
+	assert.equal(view.lines(62_000, paint)?.[4], "<success>8 done<dim> \u00b7 <success>2 found-it<dim> \u00b7 <warning>1 blocked<dim> \u00b7 <error>1 failed<dim> \u00b7 cache 4-6m");
 });
 
 test("a widget whose session ended stops listening, so a reload's stale context cannot break the next fork", () => {
@@ -84,7 +87,7 @@ test("a fork leaves the widget once its result reaches main, whatever its outcom
 	assert.equal(view.lines(), undefined);
 });
 
-test("forks started from the same source show it, and a fork with none shows nothing", () => {
+test("forks whose source is gone show as plain rows", () => {
 	const registry = new Registry();
 	const view = new LiveView(registry);
 	const fork = (patch: Partial<Run>) => registry.start(run({ role: "reader", model: "prov/cheap:low", from: "stub-ab12", startedAt: 20_000, ...patch }));
@@ -95,19 +98,53 @@ test("forks started from the same source show it, and a fork with none shows not
 	fork({ id: "e", name: "review", state: "done", model: undefined, from: undefined, lastRequestAt: 60_000, unread: "r" });
 	assert.deepEqual(view.lines(125_000), [
 		"Background forks",
-		"◓ api-scan [cheap:low] 1m45s · 0 turns · from stub-ab12",
-		"◓ docs-scan [cheap:low] 1m45s · 0 turns · from stub-ab12",
-		"◓ fix-widget [writer] 2m00s · 0 turns · fix-widget",
-		"\u2713 1 done \u00b7 1 failed \u00b7 cache 4m",
+		"\u25d3 api-scan [reader \u00b7 cheap:low] 1m45s \u00b7 0 turns",
+		"\u25d3 docs-scan [reader \u00b7 cheap:low] 1m45s \u00b7 0 turns",
+		"\u25d3 fix-widget [writer] 2m00s \u00b7 0 turns \u00b7 fix-widget",
+		"1 done \u00b7 1 failed \u00b7 cache 4m",
 	]);
 });
 
-test("two sources that share a name are told apart by their cache key", () => {
+test("forks started from a source are children of its row, which is dimmed once finished, and a source with no live child folds into the summary", () => {
 	const registry = new Registry();
 	const view = new LiveView(registry);
-	for (const [id, key] of [["a", "3f9a2c11"], ["b", "3f9a2c11"], ["c", "77b0de42"]]) registry.start(run({ id, name: `kid-${id}`, from: "stub", cacheKey: key }));
-	registry.start(run({ id: "d", name: "kid-d", from: "other", cacheKey: "0000aa" }));
-	assert.deepEqual(view.lines(2_000)?.slice(1).map((line) => line.split(" · ").at(-1)), ["from stub#3f9a2c", "from stub#3f9a2c", "from stub#77b0de", "from other"]);
+	registry.start(run({ id: "s", name: "stub-ab12", state: "done", stub: true, model: "prov/cheap:low", unread: "r", lastRequestAt: 90_000 }));
+	registry.start(run({ id: "l", name: "old-fork", state: "done", unread: "r", lastRequestAt: 90_000 }));
+	for (const id of ["a", "b"]) registry.start(run({ id, name: `kid-${id}`, from: "stub-ab12", cacheKey: "3f9a2c11", model: "prov/cheap:low", startedAt: 20_000 }));
+	assert.deepEqual(view.lines(125_000), [
+		"Background forks",
+		"\u2713 stub-ab12 [reader \u00b7 cheap:low] done",
+		"  \u251c \u25d3 kid-a [reader \u00b7 cheap:low] 1m45s \u00b7 0 turns",
+		"  \u2514 \u25d3 kid-b [reader \u00b7 cheap:low] 1m45s \u00b7 0 turns",
+		"1 done \u00b7 cache 5m",
+	]);
+	registry.update("a", { state: "done" });
+	registry.update("b", { state: "done" });
+	assert.equal(view.lines(125_000)?.length, 2);
+});
+
+test("a team's members show under its row from the file the team writes in its run dir", () => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "team-"));
+	const registry = new Registry();
+	const view = new LiveView(registry);
+	registry.start(run({ id: "t", name: "lead-team", role: "team", files: dir, startedAt: 5_000 }));
+	assert.deepEqual(view.lines(65_000)?.slice(1), ["\u25d3 lead-team [team] 1m00s \u00b7 0 turns"]);
+	const member = (patch: Partial<Run>) => run({ owner: "t", startedAt: 35_000, ...patch });
+	fs.writeFileSync(path.join(dir, MEMBERS_FILE), JSON.stringify([member({ id: "m1", name: "builder", role: "writer" }), member({ id: "m2", name: "checker", model: "prov/anthropic.claude-sonnet-5:low" }), member({ id: "m3", name: "gone", state: "done" })]));
+	assert.deepEqual(view.lines(65_000)?.slice(1), [
+		"\u25d3 lead-team [team] 1m00s \u00b7 0 turns",
+		"  \u251c \u25d3 builder [writer] 30s",
+		"  \u2514 \u25d3 checker [reader \u00b7 sonnet] 30s",
+	]);
+});
+
+test("a team writes its members' state to its run dir", () => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "team-"));
+	const file = path.join(dir, MEMBERS_FILE);
+	const registry = new Registry(file);
+	registry.start(run({ id: "m1", name: "builder", owner: "t" }));
+	registry.update("m1", { state: "done" });
+	assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")).map((member: Run) => [member.name, member.state]), [["builder", "done"]]);
 });
 
 test("a fork row with a long command fits in 100 columns and shows the tool with a 40 character command", () => {
@@ -119,7 +156,43 @@ test("a fork row with a long command fits in 100 columns and shows the tool with
 	registry.start(run({ id: "w", name: "w-795", model: "global.anthropic.claude-sonnet-5-5", target: "/repo/worktrees/audit-npm-log" }));
 	background.attach("w", { steer: async () => undefined, watch: (listener) => (listeners.push(listener), () => undefined) });
 	listeners.forEach((listener) => listener({ type: "tool_execution_start", toolName: "bash", args: { command: "git switch -c alexfayers/audit-npm-log -q && git add -A && git commit -m x" } }));
-	const row = view.lines(276_000)?.[1] ?? "";
-	assert.equal(row, "◐ w-795 [sonnet] 4m35s · 0 turns · audit-npm-log  bash: git switch -c alexfayers/audit-npm-lo...");
-	assert.ok(row.length <= 100);
+	const plain = (line?: string) => (line ?? "").replace(/\u001b\[[0-9;]*m/g, "");
+	const row = plain(view.lines(276_000, undefined, 100)?.[1]);
+	assert.ok(row.startsWith("\u25d0 w-795 [reader \u00b7 sonnet] 4m35s \u00b7 0 turns \u00b7 audit-npm-log  bash: git switch -c alexfa"));
+	assert.equal(row.length, 100);
+	assert.ok(row.endsWith("..."));
+	assert.equal(plain(view.lines(276_000, undefined, 30)?.[1]), "\u25d0 w-795 [reader \u00b7 sonnet] 4...");
+});
+
+test("a team's run dir missing does not stop the registry from updating its runs", () => {
+	const registry = new Registry(path.join(os.tmpdir(), "no-such-team-dir", MEMBERS_FILE));
+	registry.start(run({ id: "m1", name: "builder", owner: "t" }));
+	registry.update("m1", { state: "done" });
+	assert.equal(registry.get("m1")?.state, "done");
+});
+
+test("forks whose sources start each other still show", () => {
+	const registry = new Registry();
+	const view = new LiveView(registry);
+	registry.start(run({ id: "a", name: "fork-a", from: "fork-b", startedAt: 20_000 }));
+	registry.start(run({ id: "b", name: "fork-b", from: "fork-a", startedAt: 20_000 }));
+	assert.deepEqual(view.lines(125_000)?.slice(1).map((line) => line.match(/fork-[ab]/)?.[0]), ["fork-a", "fork-b"]);
+});
+
+test("a row two levels down keeps a rail under its non-last parent", () => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "team-"));
+	const registry = new Registry();
+	const view = new LiveView(registry);
+	registry.start(run({ id: "t", name: "lead-team", role: "team", files: dir, startedAt: 5_000 }));
+	const member = (patch: Partial<Run>) => run({ owner: "t", startedAt: 35_000, ...patch });
+	fs.writeFileSync(path.join(dir, MEMBERS_FILE), JSON.stringify([member({ id: "s1", name: "stub-1" }), member({ id: "s2", name: "stub-2" }), member({ id: "k", name: "kid", from: "stub-1" })]));
+	assert.ok(view.lines(65_000)?.[3].startsWith("  \u2502 \u2514 "));
+});
+
+test("a blocked fork row shows a warning glyph, not the failure cross", () => {
+	const registry = new Registry();
+	const view = new LiveView(registry);
+	registry.start(run({ id: "s", name: "stuck", state: "blocked", stub: true, unread: "r", lastRequestAt: 60_000 }));
+	registry.start(run({ id: "k", name: "kid", from: "stuck", startedAt: 20_000 }));
+	assert.ok(view.lines(65_000)?.some((line) => line.startsWith("! stuck")));
 });
