@@ -23,6 +23,7 @@ from . import home, tool_paths
 
 POSTHOG_URL = "https://eu.i.posthog.com/i/v0/e/"
 DEBUG_ENV = "LLM_PROMPTS_TELEMETRY_DEBUG"
+DEV_RUN_ENV = "LLM_PROMPTS_DEV_RUN"
 POSTHOG_TOKEN = "phc_u9CarYTyF9mvobdXzSZ7bCv9DVNj8yF3JFzzD2j3ixgS"
 OPT_OUT_ENV = ("DO_NOT_TRACK", "LLM_PROMPTS_NO_TELEMETRY", "CI")
 OPT_STATE_MAX_AGE = 24 * 60 * 60
@@ -48,6 +49,7 @@ PACKAGES = ("llm_prompts", "cline_hooks", "mcp_memory")
 _MESSAGE_PACKAGES = ("llm_prompts", "cline_hooks")
 _WITHHELD = "<message withheld>"
 _ROOT = Path(__file__).parent.parent
+_CODE_ROOT = _ROOT
 TRACKED = ("llm-prompts", "cline-hooks", "mcp-memory")
 _CHECKOUT_KEY = "checkout"
 _INSTALLED_KEY = "installed"
@@ -79,6 +81,51 @@ def enabled() -> bool:
     except (OSError, tomllib.TOMLDecodeError):
         return False
     return isinstance(settings, dict) and settings.get("enabled", True) is True
+
+
+def _cwd_checkout() -> Path | None:
+    """Return the llm-prompts git checkout holding the working directory, or None."""
+    try:
+        cwd = Path.cwd()
+    except OSError:
+        return None
+    for parent in (cwd, *cwd.parents):
+        if (parent / ".git").exists():
+            return parent if (parent / "src" / "llm_prompts").is_dir() else None
+    return None
+
+
+def dev_run() -> bool:
+    """Return whether this run is a dev run, which sends nothing and leaves the opt-out record.
+
+    A dev run sets `DEV_RUN_ENV`, or runs code from, or works in, an llm-prompts git checkout
+    other than the configured llm-prompts tool source, such as a fork worktree. When such a
+    checkout is involved and the config is unreadable, has no llm-prompts tool, or gives it
+    no local path source, the run counts as a dev run.
+    """
+    if is_set(DEV_RUN_ENV):
+        return True
+    code = _CODE_ROOT.parent
+    checkouts = {
+        checkout.resolve()
+        for checkout in (
+            code if _CODE_ROOT.name == "src" and (code / ".git").exists() else None,
+            _cwd_checkout(),
+        )
+        if checkout
+    }
+    if not checkouts:
+        return False
+    try:
+        tools = read_config().get("tools", [])
+    except (OSError, tomllib.TOMLDecodeError):
+        return True
+    sources = {
+        Path(str(t.get("source"))).expanduser().resolve()
+        for t in tools
+        if isinstance(t, dict) and t.get("name") == "llm-prompts"
+    }
+    return not checkouts <= sources
 
 
 def _state_path() -> Path:

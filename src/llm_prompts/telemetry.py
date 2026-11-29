@@ -22,6 +22,7 @@ from .manifest import read_manifest
 from .setup import read_config
 
 RESUME_ENV = "LLM_PROMPTS_TELEMETRY_RESUME"
+DEV_COMMANDS = ("benchmark",)
 _EXCEPTION_CONTEXT = (
     *("command", "run_id", "flags", "agents", "outcome", "duration_s"),
     *("os", "python", "schema"),
@@ -320,7 +321,13 @@ class Run(AbstractContextManager["Run"]):
         """
         handed_over = os.environ.pop(RESUME_ENV, "null")
         try:
-            if not is_rooted() and read_manifest() and telemetry_core.save_opt_state():
+            if (
+                not is_rooted()
+                and command not in DEV_COMMANDS
+                and not telemetry_core.dev_run()
+                and read_manifest()
+                and telemetry_core.save_opt_state()
+            ):
                 self._begun = {
                     "command": command,
                     "flags": flags,

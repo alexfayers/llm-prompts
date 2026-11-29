@@ -8,6 +8,7 @@ Set `DO_NOT_TRACK=1`, `LLM_PROMPTS_NO_TELEMETRY=1` or `CI`, or set `enabled = fa
 
 - Nothing is sent, written or printed while no agents are installed, or with `--root`.
 - The first run with an agent installed sends nothing and prints a notice.
+- Dev runs send nothing and leave the opt-out choice as it is: `benchmark`, every `just` recipe, any run with `LLM_PROMPTS_DEV_RUN=1`, and any run whose code or working directory is in an llm-prompts checkout other than the llm-prompts source in `config.toml`, such as a fork worktree. Such a run also counts as a dev run when `config.toml` has no local llm-prompts source.
 - `LLM_PROMPTS_TELEMETRY_DEBUG=1` prints each event and sends it before the command exits.
 
 ## Never sent
