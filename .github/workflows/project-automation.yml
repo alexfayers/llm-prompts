@@ -26,6 +26,13 @@ jobs:
       pull-requests: write
       statuses: write
     uses: alexfayers/llm-prompts-ci/.github/workflows/pr-automation.yml@main
+    with:
+      up-to-date-paths: |
+        src/llm_prompts/prompts/
+        src/llm_prompts/size_limits.py
+        src/llm_prompts/size_guard.py
+        src/llm_prompts/collection_size.py
+        src/llm_prompts/render_template.py
     secrets:
       CI_BOT_CLIENT_ID: ${{ secrets.CI_BOT_CLIENT_ID }}
       CI_BOT_PRIVATE_KEY: ${{ secrets.CI_BOT_PRIVATE_KEY }}
