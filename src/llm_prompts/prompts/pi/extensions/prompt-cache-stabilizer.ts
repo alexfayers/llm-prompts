@@ -52,20 +52,35 @@ export function stabilizeMergedHead(messages: Message[], branchSystemMessages: M
 
 export function moveCwdToFirstUserMessage(messages: Message[]): Message[] | undefined {
 	const firstUser = messages.findIndex((message) => message.role === "user");
-	const latest = (name: string) =>
-		messages
-			.filter((message) => message.role === "system")
-			.reduce<string | undefined>((current, message) => (message.sections && name in message.sections ? (message.sections[name] ?? undefined) : current), undefined);
-	const moved = MOVED_SECTIONS.flatMap((name) => {
-		const text = latest(name);
-		return text === undefined ? [] : [{ type: "text", text }];
-	});
-	if (firstUser < 0 || moved.length === 0) return undefined;
-	return messages.flatMap((message, index) => {
-		if (index === firstUser) {
-			const text = typeof message.content === "string" ? (message.content ? [{ type: "text", text: message.content }] : []) : (message.content ?? []);
-			return [{ ...message, content: [...moved, ...text] }];
+	const asBlocks = (texts: string[]) => texts.map((text) => ({ type: "text", text }));
+	const current = new Map<string, string | undefined>();
+	const initial: string[] = [];
+	const changedBefore = new Map<number, string[]>();
+	let pending: string[] = [];
+	messages.forEach((message, index) => {
+		if (message.role !== "system" && pending.length > 0) {
+			changedBefore.set(index, pending);
+			pending = [];
 		}
+		if (message.role !== "system" || !message.sections) return;
+		for (const name of MOVED_SECTIONS) {
+			if (!(name in message.sections)) continue;
+			const text = message.sections[name];
+			// shortcut: a removed cwd leaves the first cwd in place and adds no marker, upgrade if cwd is ever removed
+			if (typeof text !== "string") current.set(name, undefined);
+			else if (!current.has(name)) initial.push(text);
+			else if (current.get(name) !== text) pending.push(text);
+			if (typeof text === "string") current.set(name, text);
+		}
+	});
+	if (firstUser < 0 || initial.length === 0) return undefined;
+	const withBlocks = (message: Message, before: unknown[], after: unknown[]) => {
+		const text = typeof message.content === "string" ? (message.content ? [{ type: "text", text: message.content }] : []) : (message.content ?? []);
+		return { ...message, content: [...before, ...text, ...after] };
+	};
+	return messages.flatMap((message, index) => {
+		if ((message.role === "user" && index === firstUser) || changedBefore.has(index))
+			return [withBlocks(message, index === firstUser ? asBlocks(initial) : [], asBlocks(changedBefore.get(index) ?? []))];
 		if (message.role !== "system" || !message.sections || !MOVED_SECTIONS.some((name) => name in message.sections!)) return [message];
 		const sections = Object.fromEntries(Object.entries(message.sections).filter(([name]) => !MOVED_SECTIONS.includes(name)));
 		return index > 0 && Object.keys(sections).length === 0 && isEmptySystemMessage(message) ? [] : [{ ...message, sections }];
