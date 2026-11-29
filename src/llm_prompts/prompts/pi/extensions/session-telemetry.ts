@@ -37,7 +37,9 @@ export default function (pi: ExtensionAPI) {
 		change(clock);
 	};
 	pi.on("session_start", (event) => {
-		if (event.reason !== "reload") store[TOTALS] = fresh();
+		const kept = event.reason === "reload" ? store[TOTALS] : undefined;
+		const base = fresh();
+		store[TOTALS] = kept ? { ...base, ...kept, clock: { ...base.clock, idleSince: undefined, ...kept.clock } } : base;
 		process.env[SESSION_START_ENV] = String(totals().startedAt);
 	});
 	pi.on("input", (event) => {
