@@ -5,6 +5,7 @@ Covers llm-prompts, cline-hooks and mcp-memory. Read the TARGET repo's AGENTS.md
 - MUST open every PR as a draft. MUST NOT request reviewers unasked.
 - MUST NOT rewrite commits backing an approved or in-review PR. New work MUST get its own commit and PR. MUST ask if unsure.
 - MUST get different-model review and fix notes until re-review has none. Then MUST mark ready and enable squash auto-merge. MUST NOT use `--admin`.
+- A `watch gh-pr` on ready PRs MUST add `--until 'label=blocked*'`.
 
 ## Rule/skill/workflow/agent sources (any repo's `**/prompts/**`)
 
