@@ -1376,6 +1376,27 @@ class TestPiSeedFiles:
         _install(home, manifest)
         assert "path_write" not in seeded.read_text(encoding="utf-8")
 
+    @pytest.mark.parametrize("extra", [{"yoloMode": True}, {"yoloMode": None}, {}])
+    def test_install_drops_the_unread_yolo_mode_key(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        extra: dict[str, object],
+    ) -> None:
+        monkeypatch.delenv("PI_CODING_AGENT_DIR", raising=False)
+        home = tmp_path / "home"
+        home.mkdir()
+        manifest = tmp_path / "installed.json"
+        seeded = home / _SEED_RELATIVE
+        _install(home, manifest)
+        config = json.loads(seeded.read_text(encoding="utf-8"))
+        config["permission"] = {**config.get("permission", {}), "mcp": {"x_*": "ask"}}
+        seeded.write_text(json.dumps({**config, **extra}), encoding="utf-8")
+
+        _install(home, manifest)
+
+        assert json.loads(seeded.read_text(encoding="utf-8")) == config
+
     def test_compact_tools_seed_collapses_every_tool_including_codemode(
         self, pi_home: Path
     ) -> None:
