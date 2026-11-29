@@ -292,6 +292,9 @@ function relayDialog(name: string, ctx: ExtensionContext) {
 	};
 }
 
+/** The session that answers the delegate's permission asks: main, which a team passes on to its members. */
+const permissionParent = (ctx: ExtensionContext) => (process.env.PI_CONTEXT_CHILD && process.env.PI_SUBAGENT_PARENT_SESSION) || ctx.sessionManager.getSessionId();
+
 export const newRunId = () => randomUUID().slice(0, 8);
 
 export type DelegateOptions = {
@@ -373,7 +376,7 @@ export async function runDelegate(pi: ExtensionAPI, ctx: ExtensionContext, { rol
 			args: model
 				? coldArgs(role, { model, sessionDir, cardFile, skillsDir: path.join(agentDir, "skills"), session })
 				: ["--mode", "rpc", "--session", seed, "--model", warm.model, "--thinking", warm.thinking, ...(route ? ["--no-mcp"] : [])],
-			env: { ...process.env, PI_CONTEXT_CHILD: handshake, PI_CONTEXT_ROLE: role.name, PI_CONTEXT_RUN_ID: runId, PI_CONTEXT_WORKTREE: worktree },
+			env: { ...process.env, PI_CONTEXT_CHILD: handshake, PI_CONTEXT_ROLE: role.name, PI_CONTEXT_RUN_ID: runId, PI_CONTEXT_WORKTREE: worktree, PI_SUBAGENT_PARENT_SESSION: permissionParent(ctx) },
 			signal,
 			onUi: relayDialog(name, ctx),
 		});
