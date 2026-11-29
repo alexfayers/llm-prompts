@@ -27,7 +27,6 @@ from llm_prompts.benchmark.runner.events import (
     parse_line,
 )
 from llm_prompts.benchmark.types import (
-    PrefixRead,
     PreparedCell,
     Scenario,
     Session,
@@ -51,7 +50,6 @@ FEATURE_EXTENSIONS = ("test-output-fold",)
 FORK_MODE = "warm-fork"
 FEATURE_OFF_ENV = {
     "context-fold": {"CONTEXT_FOLD": "off"},
-    "shared-tasks": {"PI_CONTEXT_SHARED": "off"},
     "delegate-checkpoint-nudge": {"PI_CONTEXT_CHECKPOINT_NUDGE": "off"},
 }
 CACHE_WARMING = "cache-warming"
@@ -62,7 +60,6 @@ FEATURES = (
     *FEATURE_OFF_ENV,
     CACHE_WARMING,
 )
-WORKER_TIER = "bench"
 PERMISSION_CONFIG = Path(".pi/agent/extensions/pi-permission-system/config.json")
 PATH_EDIT_TOOLS = ("edit", "write", "path_write")
 FORK_FILES = Path(".pi/agent/pi-context")
@@ -133,36 +130,6 @@ def _fork_entries(files: Path, since: float) -> Iterator[Mapping[str, object]]:
                 yield entry
 
 
-def _prefix_read(files: Path) -> PrefixRead | None:
-    """Return how much of the stub's cached prefix the first request of the cold worker in ``files`` read, or None unless it continues a stub's session."""
-    boundary = read_json(files / "handshake.json", strict=False).get("billedFrom")
-    for session in files.glob("session/**/*.jsonl"):
-        entries = [
-            e for line in session.read_text().splitlines() if (e := parse_line(line))
-        ]
-        ids = [entry.get("id") for entry in entries]
-        if boundary not in ids:
-            continue
-        at = ids.index(boundary) + 1
-        usages = [
-            [
-                entry["message"].get("usage")
-                for entry in part
-                if entry.get("type") == "message"
-                and isinstance(entry.get("message"), dict)
-                and entry["message"].get("role") == "assistant"
-            ]
-            for part in (entries[:at], entries[at:])
-        ]
-        if usages[0] and usages[1]:
-            stub, child = usages[0][-1], usages[1][0]
-            return PrefixRead(
-                count(stub, "cacheRead") + count(stub, "cacheWrite"),
-                count(child, "cacheRead"),
-            )
-    return None
-
-
 BEDROCK_PROVIDER = "amazon-bedrock"
 
 
@@ -221,19 +188,12 @@ class PiAdapter:
         )
 
     def install_features(self, home: Path, features: Mapping[str, bool]) -> None:
-        """Drop the extensions of the features that ``features`` turns off, turn cache warming off when it turns that off, and run every fork warm or cold as ``features`` sets the warm fork, and name the model of the cold workers when it measures shared tasks."""
+        """Drop the extensions of the features that ``features`` turns off, turn cache warming off when it turns that off, and run every fork warm or cold as ``features`` sets the warm fork."""
         agent_dir = home / ".pi" / "agent"
         if features.get(CACHE_WARMING, True) is False:
             settings = read_json(agent_dir / "settings.json")
             settings["cacheWarming"] = "off"
             write_json(agent_dir / "settings.json", settings)
-        if "shared-tasks" in features:
-            settings = read_json(agent_dir / "settings.json")
-            provider = settings.get("defaultProvider", BEDROCK_PROVIDER)
-            tiers_path = agent_dir / "pi-context" / "models.json"
-            tiers = read_json(tiers_path, strict=False)
-            tiers[WORKER_TIER] = f"{provider}/{_pi_default_model()}"
-            write_json(tiers_path, tiers)
         for name in FEATURE_EXTENSIONS:
             if features.get(name, True) is False:
                 (agent_dir / "extensions" / f"{name}.ts").unlink(missing_ok=True)
@@ -334,15 +294,12 @@ class PiAdapter:
         log = CallLog(BUILTIN_TOOLS)
         usage = list(dataclasses.astuple(trace.tokens))
         cost_usd = trace.cost_usd
-        prefix_reads = []
         start_contexts = []
         start_s = []
         fork_costs = []
         fork_calls = []
         for handshake in sorted((home / FORK_FILES).glob("*/handshake.json")):
             spawned_ms = handshake.stat().st_mtime * 1000
-            if (prefix := _prefix_read(handshake.parent)) is not None:
-                prefix_reads.append(prefix)
             calls = []
             fork_cost: float | None = 0.0
             for entry in _fork_entries(handshake.parent, since):
@@ -396,7 +353,6 @@ class PiAdapter:
             ),
             tokens=Tokens(*usage),
             cost_usd=cost_usd,
-            prefix_reads=tuple(prefix_reads),
             fork_start_contexts=tuple(start_contexts),
             fork_start_s=tuple(start_s),
             fork_costs_usd=tuple(fork_costs),
