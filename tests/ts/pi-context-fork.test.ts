@@ -217,7 +217,7 @@ async function start(params: Record<string, unknown>, cwd = process.cwd(), main 
 		model: { provider: "prov", id: leadModel, cost: MODEL_COSTS[leadModel] },
 		modelRegistry: { find: (_provider: string, id: string) => ({ contextWindow: 200_000, cost: MODEL_COSTS[id] }) },
 		getContextUsage: () => ({ tokens: contextTokens ?? mainContext, contextWindow: 200_000, percent: 0 }),
-		sessionManager: { getBranch: () => branch, getHeader: () => ({ type: "session", version: 3, id: "main-id", timestamp: "t", cwd }) },
+		sessionManager: { getBranch: () => branch, getHeader: () => ({ type: "session", version: 3, id: "main-id", timestamp: "t", cwd }), getSessionId: () => "main-id" },
 	};
 	const execute = tools.fork.execute;
 	tools.fork = { ...tools.fork, execute: async (...args: unknown[]) => settle(await execute(...args), appended, sent) };
@@ -410,11 +410,12 @@ describe("fork tool", () => {
 		} finally { fs.unlinkSync(usage); fs.renameSync(hidden, usage); }
 	});
 
-	test("tells the child its role and run id, and records the run with its outcome in the registry", async () => {
+	test("tells the child its role, run id and permission parent session, and records the run with its outcome in the registry", async () => {
 		const seen = JSON.parse((await fork({ task: "STUB_INSPECT", name: "inspect" })).tool.content[0].text.split("\n")[0].replace(/^echo: /, ""));
 		assert.equal(seen.env.role, "reader");
 		assert.equal(seen.env.worktree, undefined);
 		assert.match(seen.env.runId, /^[0-9a-f]{8}$/);
+		assert.equal(seen.env.permissionParent, "main-id");
 		assert.equal(registryOf().all().find((run) => run.id === seen.env.runId)?.state, "failed");
 		await fork({ task: "STUB_REPORT", name: "reported" });
 		await fork({ task: "STUB_CRASH", name: "crashed" });
@@ -424,6 +425,15 @@ describe("fork tool", () => {
 		assert.equal(registryOf().live().length, 0);
 		await fork({ task: "plain reply", name: "unreported" });
 		assert.equal(byName("unreported").state, "failed");
+	});
+
+	describe("in a top-level session that inherited a permission parent", () => {
+		useEnv({ PI_SUBAGENT_PARENT_SESSION: "outer-session" });
+
+		test("names its own session as the child's permission parent", async () => {
+			const seen = JSON.parse((await fork({ task: "STUB_INSPECT", name: "inherited" })).tool.content[0].text.split("\n")[0].replace(/^echo: /, ""));
+			assert.equal(seen.env.permissionParent, "main-id");
+		});
 	});
 
 	test("records the delegate's files directory and model in the registry", async () => {
@@ -1333,12 +1343,13 @@ describe("fork tool", () => {
 				git(root, "worktree", "add", "-q", "-b", "lead", lead);
 				fs.writeFileSync(handshake, JSON.stringify({ role: "team" }));
 			});
-			useEnv(() => ({ PI_CONTEXT_CHILD: handshake, PI_CONTEXT_ROLE: "team", PI_CONTEXT_WORKTREE: lead }));
+			useEnv(() => ({ PI_CONTEXT_CHILD: handshake, PI_CONTEXT_ROLE: "team", PI_CONTEXT_WORKTREE: lead, PI_SUBAGENT_PARENT_SESSION: "main-session" }));
 
-			test("a writer member defaults to the team's worktree, not the directory the team's process started in, and may not work outside it", async () => {
+			test("a writer member defaults to the team's worktree, not the directory the team's process started in, and may not work outside it, and sends its permission asks to main", async () => {
 				const { tool } = await fork({ task: "STUB_INSPECT", role: "writer", name: "mate" }, root);
 				const seen = JSON.parse(tool.content[0].text.split("\n")[0].replace(/^echo: /, ""));
 				assert.equal(seen.handshake.repo, lead);
+				assert.equal(seen.env.permissionParent, "main-session");
 				const outside = await start({ task: "STUB_INSPECT", role: "writer", name: "stray", target: root }, root);
 				assert.match(outside.tool.message, /only inside the team's worktree/);
 				assert.equal(git(root, "branch", "--list", "fork/stray"), "");
