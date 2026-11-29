@@ -59,6 +59,15 @@ describe("the reply tool", () => {
 		assert.equal((await ext.callTool("reply", { outcome: "done", ref: "" })).terminate, true);
 	});
 
+	test("reply with verdict FINDINGS and no findings returns an error result and does not end the turn", async () => {
+		const ext = await delegate("reader");
+		const result = await ext.callTool("reply", { outcome: "done", ref: "", verdict: "FINDINGS", text: "a bug" });
+		assert.deepEqual([result.isError, result.terminate], [true, undefined]);
+		assert.match(result.content[0].text, /findings field/);
+		const finding = { severity: "high", location: "a.ts:1", text: "a bug" };
+		assert.equal((await ext.callTool("reply", { outcome: "done", ref: "", verdict: "FINDINGS", findings: [finding] })).terminate, true);
+	});
+
 	test("a delegate whose last text has a valid OUTCOME line is not nudged", async () => {
 		const ext = await delegate("writer");
 		await ext.fire("message_end", { message: { role: "assistant", content: [{ type: "text", text: "OUTCOME done ref:pr-1" }] } });

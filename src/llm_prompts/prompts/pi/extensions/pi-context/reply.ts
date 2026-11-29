@@ -1,7 +1,7 @@
 // Adds the reply tool a delegate ends its work with, and nudges a delegate that stops without calling it once per prompt. Every session declares the tool, so a warm fork keeps the lead's tools and prompt cache.
 import { defineTool, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type, type Static } from "typebox";
-import { OUTCOME_CODES, parseOutcome } from "./outcome.ts";
+import { MAX_BODY_CHARS, OUTCOME_CODES, parseOutcome } from "./outcome.ts";
 import { recordMainTools } from "./registry.ts";
 
 const replyParameters = Type.Object({
@@ -9,10 +9,10 @@ const replyParameters = Type.Object({
 	ref: Type.String({ description: "Where the result is: a PR URL, commit, file or result ref. Empty when there is none" }),
 	notify: Type.Optional(Type.Boolean({ description: "Wake the lead even when the outcome is done" })),
 	verdict: Type.Optional(Type.Union([Type.Literal("CLEAN"), Type.Literal("FINDINGS")], { description: "A review's verdict" })),
-	findings: Type.Optional(Type.Array(Type.Object({ severity: Type.String(), location: Type.String({ description: "file:line" }), text: Type.String() }))),
+	findings: Type.Optional(Type.Array(Type.Object({ severity: Type.String(), location: Type.String({ description: "file:line" }), text: Type.String() }), { description: "Each finding, one per item. The lead sees them whole" })),
 	asks: Type.Optional(Type.Array(Type.String(), { description: "Questions only the user can answer" })),
 	denied: Type.Optional(Type.Array(Type.String(), { description: "The verbatim reason of each permission denial" })),
-	text: Type.Optional(Type.String({ description: "The report" })),
+	text: Type.Optional(Type.String({ description: `A short summary. The lead sees only its first ${MAX_BODY_CHARS} characters, so put the verdict and findings in their own fields, not here` })),
 });
 
 export type Reply = Static<typeof replyParameters>;
@@ -57,9 +57,10 @@ export function registerReply(pi: ExtensionAPI, delegate: boolean): void {
 	let outcomeInText = false;
 	pi.registerTool({
 		...replyTool,
-		async execute(toolCallId, params, _signal, _onUpdate, ctx) {
+		async execute(toolCallId, params: Reply, _signal, _onUpdate, ctx) {
 			recordMainTools(ctx, toolCallId);
 			if (callsInMessage > 1) return errorResult("Call reply alone, in a message with no other tool calls.");
+			if (params.verdict === "FINDINGS" && !params.findings?.length) return errorResult("Verdict FINDINGS needs findings. Put each finding in the findings field.");
 			return { content: [{ type: "text", text: "reply sent" }], details: params, terminate: true };
 		},
 	});
