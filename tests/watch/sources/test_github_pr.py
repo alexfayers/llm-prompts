@@ -70,9 +70,23 @@ class FakeGithub:
                 for i, run in enumerate(runs or [])
             ]
         }
-        self.bodies["repos/o/r/commits/abc123/status"] = {
+        self.bodies["repos/o/r/commits/abc123/status?per_page=100"] = {
             "state": "pending",
             "total_count": 0,
+            "statuses": [],
+        }
+
+    def status(self, *statuses: tuple[str, str]) -> None:
+        """Serve a combined status built from (context, state) pairs."""
+        states = {state for _, state in statuses}
+        self.bodies["repos/o/r/commits/abc123/status?per_page=100"] = {
+            "state": next(
+                (s for s in ("failure", "error", "pending") if s in states), "success"
+            ),
+            "total_count": len(statuses),
+            "statuses": [
+                {"context": context, "state": state} for context, state in statuses
+            ],
         }
 
 
@@ -340,24 +354,67 @@ def test_gh_pr_ci_keeps_a_cancelled_run_when_another_check_succeeds(
 
 def test_gh_pr_ci_fails_when_a_commit_status_fails(github: FakeGithub) -> None:
     github.pr([{"status": "completed", "conclusion": "success"}])
-    github.bodies["repos/o/r/commits/abc123/status"] = {
-        "state": "failure",
-        "total_count": 1,
-    }
+    github.status(("dependencies", "failure"))
 
     assert GithubPrSource("o/r", 7, None).poll()["ci"] == "fail"
 
 
-def test_gh_pr_ci_ignores_a_pending_commit_status_when_runs_passed(
+def test_gh_pr_ci_ignores_a_pending_owner_review_status_when_runs_passed(
     github: FakeGithub,
 ) -> None:
     github.pr([{"status": "completed", "conclusion": "success"}])
-    github.bodies["repos/o/r/commits/abc123/status"] = {
-        "state": "pending",
-        "total_count": 1,
-    }
+    github.status(("dependencies", "success"), ("codeowner-review", "pending"))
 
     assert GithubPrSource("o/r", 7, None).poll()["ci"] == "pass"
+
+
+def test_gh_pr_ci_ignores_a_pending_owner_review_status_with_no_runs(
+    github: FakeGithub,
+) -> None:
+    github.pr()
+    github.status(("codeowner-review", "pending"))
+
+    assert GithubPrSource("o/r", 7, None).poll()["ci"] == "none"
+
+
+def test_gh_pr_ci_ignores_the_statuses_the_config_names(
+    github: FakeGithub, isolated_config_dir: Path
+) -> None:
+    (isolated_config_dir / "config.toml").write_text(
+        '[watch]\nignore_statuses = ["human-wait"]\n', encoding="utf-8"
+    )
+    github.pr([{"status": "completed", "conclusion": "success"}])
+    github.status(("human-wait", "pending"), ("codeowner-review", "pending"))
+
+    assert GithubPrSource("o/r", 7, None).poll()["ci"] == "pending"
+    github.status(("human-wait", "pending"))
+    assert GithubPrSource("o/r", 7, None).poll()["ci"] == "pass"
+
+
+def test_gh_pr_ci_stays_pending_while_a_status_on_a_later_page_is_pending(
+    github: FakeGithub,
+) -> None:
+    github.pr([{"status": "completed", "conclusion": "success"}])
+    github.status(("dependencies", "success"))
+    first = "repos/o/r/commits/abc123/status?per_page=100"
+    second = "https://api.github.com/repositories/1/commits/abc123/status?page=2"
+    github.next_pages[first] = second
+    github.bodies[second] = {
+        "state": "success",
+        "total_count": 2,
+        "statuses": [{"context": "late", "state": "pending"}],
+    }
+
+    assert GithubPrSource("o/r", 7, None).poll()["ci"] == "pending"
+
+
+def test_gh_pr_ci_stays_pending_while_a_machine_status_is_pending(
+    github: FakeGithub,
+) -> None:
+    github.pr([{"status": "completed", "conclusion": "success"}])
+    github.status(("dependencies", "pending"), ("codeowner-review", "success"))
+
+    assert GithubPrSource("o/r", 7, None).poll()["ci"] == "pending"
 
 
 def test_gh_pr_ci_fails_on_a_failed_run_on_a_later_page(github: FakeGithub) -> None:
