@@ -88,6 +88,12 @@ def _cost(usage: object) -> float | None:
     return None
 
 
+def _plus(total: float | None, usage: object) -> float | None:
+    """Return ``total`` plus the cost of ``usage``, or None once any usage has no cost."""
+    cost = _cost(usage)
+    return None if total is None or cost is None else total + cost
+
+
 def _add_usage(
     totals: list[int], call_usage: object, cost_usd: float | None
 ) -> float | None:
@@ -331,14 +337,18 @@ class PiAdapter:
         prefix_reads = []
         start_contexts = []
         start_s = []
+        fork_costs = []
+        fork_calls = []
         for handshake in sorted((home / FORK_FILES).glob("*/handshake.json")):
             spawned_ms = handshake.stat().st_mtime * 1000
             if (prefix := _prefix_read(handshake.parent)) is not None:
                 prefix_reads.append(prefix)
             calls = []
+            fork_cost: float | None = 0.0
             for entry in _fork_entries(handshake.parent, since):
                 if entry.get("type") == "usage":
                     cost_usd = _add_usage(usage, entry.get("usage"), cost_usd)
+                    fork_cost = _plus(fork_cost, entry.get("usage"))
                     continue
                 message = entry.get("message")
                 if not isinstance(message, dict):
@@ -353,6 +363,7 @@ class PiAdapter:
                     case "assistant":
                         call_usage = message.get("usage")
                         cost_usd = _add_usage(usage, call_usage, cost_usd)
+                        fork_cost = _plus(fork_cost, call_usage)
                         calls.append(
                             (
                                 count(message, "timestamp"),
@@ -373,6 +384,8 @@ class PiAdapter:
                                     subagent=True,
                                 )
             if calls:
+                fork_costs.append(fork_cost)
+                fork_calls.append(len(calls))
                 start_contexts.append(min(calls)[1])
                 if since_spawn := [at for at, _ in calls if at >= spawned_ms]:
                     start_s.append((min(since_spawn) - spawned_ms) / 1000)
@@ -386,6 +399,8 @@ class PiAdapter:
             prefix_reads=tuple(prefix_reads),
             fork_start_contexts=tuple(start_contexts),
             fork_start_s=tuple(start_s),
+            fork_costs_usd=tuple(fork_costs),
+            fork_calls=tuple(fork_calls),
         )
 
     def replied(self, line: str) -> bool:

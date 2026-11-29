@@ -14,7 +14,12 @@ from llm_prompts.benchmark.agents import AGENTS
 from llm_prompts.benchmark.agents.claude import CLAUDE_SETTINGS_KEYS
 from llm_prompts.benchmark.agents.files import read_json, write_json
 from llm_prompts.benchmark.cell import memory
-from llm_prompts.benchmark.cell.audit import SESSION_DIRS, AuditHit, audit
+from llm_prompts.benchmark.cell.audit import (
+    SESSION_DIRS,
+    AuditHit,
+    audit,
+    session_dirs,
+)
 from llm_prompts.benchmark.cell.env import isolated_env
 from llm_prompts.benchmark.cell.home_dirs import (
     declared_home_dirs,
@@ -220,7 +225,7 @@ def prepare_fork(
             AGENTS[cell.agent].point_memory(home, handle.url)
             if hits := audit(
                 root,
-                [home / folder for folder in SESSION_DIRS],
+                session_dirs(home),
                 stores.roots() if stores else (),
             ):
                 raise IsolationBreach(hits)

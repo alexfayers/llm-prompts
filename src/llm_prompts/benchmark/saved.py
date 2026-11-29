@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from llm_prompts.benchmark.types import (
+    FORK_LISTS,
     MemoryEntity,
     PrefixRead,
     Tokens,
@@ -98,8 +99,7 @@ def load(cell_dir: Path) -> Saved:
             "prefix_reads": tuple(
                 PrefixRead(**read) for read in raw.get("prefix_reads", ())
             ),
-            "fork_start_contexts": tuple(raw.get("fork_start_contexts", ())),
-            "fork_start_s": tuple(raw.get("fork_start_s", ())),
+            **{name: tuple(raw.get(name, ())) for name in FORK_LISTS},
         }
     )
     return Saved(

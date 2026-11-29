@@ -403,6 +403,41 @@ def test_each_fork_reports_the_seconds_from_its_spawn_to_its_first_request(
     assert sorted(trace.fork_start_s) == [0.25, 1.5]
 
 
+def test_each_fork_reports_its_own_cost_and_model_calls(tmp_path: Path) -> None:
+    for costs in ((0.5, 0.25), (1.0,)):
+        _fork_files(
+            tmp_path,
+            "seed",
+            {"type": "message", "id": "seed", "message": _reply(9.0)},
+            *(
+                {"type": "message", "id": f"f{i}", "message": _reply(cost)}
+                for i, cost in enumerate(costs)
+            ),
+            {"type": "usage", "id": "warm", "usage": {"cost": {"total": 0.125}}},
+        )
+
+    trace = PiAdapter().add_delegates(make_trace(), tmp_path, 0)
+
+    assert sorted(zip(trace.fork_costs_usd, trace.fork_calls, strict=True)) == [
+        (0.875, 2),
+        (1.125, 1),
+    ]
+
+
+def test_a_fork_with_a_call_of_unknown_cost_reports_no_cost(tmp_path: Path) -> None:
+    unpriced = {**_reply(0.0), "usage": {"input": 1, "output": 2}}
+    _fork_files(
+        tmp_path,
+        None,
+        {"type": "message", "id": "f0", "message": _reply(0.5)},
+        {"type": "message", "id": "f1", "message": unpriced},
+    )
+
+    trace = PiAdapter().add_delegates(make_trace(), tmp_path, 0)
+
+    assert (trace.fork_costs_usd, trace.fork_calls) == ((None,), (2,))
+
+
 def test_a_fork_start_context_is_its_earliest_call_across_its_sessions(
     tmp_path: Path,
 ) -> None:

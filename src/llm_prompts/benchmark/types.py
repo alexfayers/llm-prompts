@@ -14,6 +14,7 @@ Agent = Literal["claude", "pi"]
 DEFAULT_FAIL_FAST_AFTER = 3
 WORKTREE = ":worktree"
 SCHEMA_VERSION = 9
+FORK_LISTS = ("fork_start_contexts", "fork_start_s", "fork_costs_usd", "fork_calls")
 
 CheckArg = str | int | bool | tuple[str, ...]
 JsonValue = str | int | float | bool | None | list["JsonValue"] | dict[str, "JsonValue"]
@@ -220,6 +221,8 @@ class Trace:
     prefix_reads: tuple[PrefixRead, ...] = ()
     fork_start_contexts: tuple[int, ...] = ()
     fork_start_s: tuple[float, ...] = ()
+    fork_costs_usd: tuple[float | None, ...] = ()
+    fork_calls: tuple[int, ...] = ()
     peak_rss_kb: int = 0
 
 
@@ -273,6 +276,8 @@ class ResultRow:
     start_context: int = 0
     fork_start_contexts: tuple[int, ...] = ()
     fork_start_s: tuple[float, ...] = ()
+    fork_costs_usd: tuple[float | None, ...] = ()
+    fork_calls: tuple[int, ...] = ()
     peak_rss_kb: int = 0
     cost_usd: float | None = None
     turns: int = 0
@@ -313,7 +318,7 @@ class ResultRow:
                 data[name] = _pick(kind, {**asdict(getattr(cls, name)), **data[name]})
         if "checks" in data:
             data["checks"] = tuple(_pick(CheckOutcome, c) for c in data["checks"])
-        for name in ("fork_start_contexts", "fork_start_s"):
+        for name in FORK_LISTS:
             if name in data:
                 data[name] = tuple(data[name])
         return cls(**data)
