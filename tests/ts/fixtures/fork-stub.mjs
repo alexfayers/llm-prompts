@@ -21,23 +21,25 @@ let reply = "";
 let exitDelayMs = 0;
 let body = "";
 
-/** Sends the bridge one MCP call, and returns the call's reply text. */
-function callBridge(socketPath) {
+/** Sends the bridge one call of `tool`, and returns the call's reply text or error. */
+function callBridge(socketPath, tool) {
 	return new Promise((resolve, reject) => {
 		const socket = net.connect(socketPath, () => {
-			socket.write(`${JSON.stringify({ id: 1, tool: "mcp__semble__search", args: { query: "q" } })}\n`);
+			socket.write(`${JSON.stringify({ id: 1, tool, args: { query: "q" } })}\n`);
 		});
 		socket.setEncoding("utf8");
 		socket.once("data", (data) => {
 			socket.destroy();
-			resolve(JSON.parse(data).result.content[0].text);
+			const { result, error } = JSON.parse(data);
+			resolve(error === undefined ? result.content[0].text : `error ${error}`);
 		});
 		socket.once("error", reject);
 	});
 }
 
 async function replyTo(text) {
-	if (text.includes("STUB_BRIDGE")) return `echo: ${await callBridge(JSON.parse(readFileSync(handshake, "utf8")).bridge.socket)}`;
+	const bridged = /STUB_BRIDGE(?::(\S+))?/.exec(text);
+	if (bridged) return `echo: ${await callBridge(JSON.parse(readFileSync(handshake, "utf8")).bridge.socket, bridged[1] ?? "mcp__semble__search")}`;
 	if (text.includes("STUB_CRASH")) process.exit(3);
 	if (text.includes("Your session stopped")) await new Promise((resolve) => setTimeout(resolve, 600));
 	if (text.includes("STUB_HANG")) await new Promise(() => undefined);

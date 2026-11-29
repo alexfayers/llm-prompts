@@ -54,6 +54,8 @@ export interface LoadOptions {
 	pi?: Partial<FakePi>;
 	/** Initial state for the default ctx. */
 	ctx?: Partial<FakeCtx>;
+	/** CLI flag values, as if passed on the command line. */
+	flags?: Record<string, boolean | string>;
 }
 
 export interface LoadedExtension {
@@ -102,7 +104,7 @@ export function makeCtx(overrides: Partial<FakeCtx> = {}): FakeCtx & ExtensionCo
 	return ctx as FakeCtx & ExtensionContext;
 }
 
-function makePi(state: Partial<FakePi>): FakePi & ExtensionAPI {
+function makePi(state: Partial<FakePi>, flags: Record<string, boolean | string> = {}): FakePi & ExtensionAPI {
 	const pi: FakePi = {
 		handlers: {},
 		commands: {},
@@ -122,6 +124,8 @@ function makePi(state: Partial<FakePi>): FakePi & ExtensionAPI {
 		registerTool: (tool: Tool) => void (pi.tools[tool.name] = tool),
 		registerCommand: (name: string, command: Command) => void (pi.commands[name] = command),
 		registerShortcut: () => {},
+		registerFlag: (name: string, { default: value }: { default?: boolean | string }) => void (name in flags || value === undefined || (flags[name] = value)),
+		getFlag: (name: string) => flags[name],
 		getActiveTools: () => pi.activeTools,
 		getAllTools: () => pi.allTools,
 		setActiveTools: (names: string[]) => void (pi.activeTools = names),
@@ -149,7 +153,7 @@ export async function loadExtension(name: string, options: LoadOptions = {}): Pr
 		active.set(specifier, mock.module(specifier, { exports: { ...real, ...exports, default: { ...realDefault, ...exports } } }));
 	}
 	const module = await import(`${pathToFileURL(join(EXTENSIONS_DIR, `${name}.ts`))}?load=${loads++}`);
-	const pi = makePi(options.pi ?? {});
+	const pi = makePi(options.pi ?? {}, { ...options.flags });
 	await module.default(pi);
 	const ctx = makeCtx(options.ctx);
 	return {

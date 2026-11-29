@@ -120,8 +120,8 @@ export default function (pi: ExtensionAPI) {
 			limit: Type.Optional(Type.Integer({ minimum: 1 })),
 			pattern: Type.Optional(Type.String()),
 		}),
-		async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
-			recordMainTools(ctx);
+		async execute(toolCallId, params, _signal, _onUpdate, ctx) {
+			recordMainTools(ctx, toolCallId);
 			const stored = lookup(ctx, params.ref);
 			if (!stored) return reply(`Unknown ref ${params.ref}`, true);
 			let selected: string;
@@ -150,8 +150,8 @@ export default function (pi: ExtensionAPI) {
 			limit: Type.Optional(Type.Integer({ minimum: 1 })),
 			offset: Type.Optional(Type.Integer({ minimum: 0 })),
 		}),
-		async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
-			recordMainTools(ctx);
+		async execute(toolCallId, params, _signal, _onUpdate, ctx) {
+			recordMainTools(ctx, toolCallId);
 			const stored = lookup(ctx, params.ref);
 			if (!stored) return reply(`Unknown ref ${params.ref}`, true);
 			const list = parseRows(stored.text);

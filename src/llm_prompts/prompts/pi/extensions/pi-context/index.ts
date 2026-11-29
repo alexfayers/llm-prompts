@@ -1,5 +1,6 @@
-// Runs delegated pi sessions as cache-sharing forks and workers, restricts a delegate to its role, gives a cold worker AGENTS.delegate.md in place of AGENTS.md, and records and replays ghosts.
+// Runs delegated pi sessions as cache-sharing forks and workers, restricts a delegate to its role and the top-level session to orchestration under --orchestrate, gives a cold worker AGENTS.delegate.md in place of AGENTS.md, and records and replays ghosts.
 // Commands: /ghost save <name> [param=value ...], /ghost list
+// Config: llmPrompts.orchestrate.mcp in pi settings (array of MCP tool names or globs the top-level session may call under --orchestrate, besides mcp__memory__*)
 // Env: PI_CONTEXT_CHILD (path of the handshake JSON `{role, worktree?, bridge?}`; set only in a delegated session), PI_CONTEXT_ROLE (`team` in a coordinator, the only delegate that forks)
 import { getAgentDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Background, registerBackgroundHooks, useBoardCapacity } from "./background.ts";
@@ -11,12 +12,13 @@ import { registerGhostRun } from "./ghost/run.ts";
 import { LiveView, registerLiveView } from "./live-view.ts";
 import { registerReply } from "./reply.ts";
 import { pruneKept } from "./usage-sessions.ts";
-import { childGuard, isTeam, readHandshake, registerDelegateRules } from "./roles.ts";
+import { childGuard, isTeam, readHandshake, registerDelegateRules, registerOrchestrator } from "./roles.ts";
 
 export default function (pi: ExtensionAPI) {
 	const background = new Background(pi);
 	background.view = new LiveView(undefined, (run) => background.received(run));
 	const handshake = process.env.PI_CONTEXT_CHILD;
+	pi.registerFlag("orchestrate", { description: "Limit this session to delegating and coordinating work", type: "boolean", default: false });
 	if (handshake) {
 		pi.on("tool_call", childGuard(handshake));
 		const { role, inherited, cacheKey } = readHandshake(handshake) ?? {};
@@ -35,6 +37,7 @@ export default function (pi: ExtensionAPI) {
 		trackPrefix(pi);
 		registerBackgroundHooks(pi, background);
 		useBoardCapacity(pi, background, () => maxLive());
+		registerOrchestrator(pi);
 		pi.on("session_start", () => {
 			sweepFinished();
 			pruneKept(getAgentDir());

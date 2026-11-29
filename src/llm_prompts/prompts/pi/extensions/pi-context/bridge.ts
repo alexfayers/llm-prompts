@@ -5,7 +5,7 @@ import os from "node:os";
 import net from "node:net";
 import path from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { decide, mayUse, type Role } from "./roles.ts";
+import { decide, isProxied, mayUse, type Role } from "./roles.ts";
 
 export type BridgeResult = { content: { type: string; text?: string }[]; details?: unknown; structuredContent?: unknown; isError: boolean };
 type Request = { id: number; tool: string; args: unknown };
@@ -28,8 +28,6 @@ export function makeSocketDir(): string {
 	return fs.mkdtempSync(path.join(base, "pi-"));
 }
 
-const MCP_RESOURCE_TOOLS = new Set(["list_mcp_resources", "list_mcp_resource_templates", "read_mcp_resource"]);
-const isProxied = (name: string) => name.startsWith("mcp__") || MCP_RESOURCE_TOOLS.has(name);
 
 /** Calls `onRecord` for every complete LF-terminated JSON record on the socket. */
 function readRecords(socket: net.Socket, onRecord: (record: Record<string, unknown>) => void): void {

@@ -71,8 +71,8 @@ export default function (pi: ExtensionAPI) {
 			offset: Type.Optional(Type.Integer({ minimum: 0 })),
 			limit: Type.Optional(Type.Integer({ minimum: 1 })),
 		}),
-		async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
-			recordMainTools(ctx);
+		async execute(toolCallId, params, _signal, _onUpdate, ctx) {
+			recordMainTools(ctx, toolCallId);
 			const branch = ctx.sessionManager.getBranch() as unknown as Entry[];
 			const found = regions(branch, ctx.sessionManager.buildSessionProjection().entries as unknown as Projected[]);
 			let body: string;
