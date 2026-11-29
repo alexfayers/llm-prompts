@@ -8,13 +8,13 @@ targets: claude-code, pi
 - MUST delegate complex thought to {% if AGENT == "pi" %}a judgment agent{% else %}an Opus agent{% endif %}, not inline.
 - Main MUST run work (research, builds, pushes) in background agents, except a known-target read.{% if AGENT == "pi" %} After large inline work, SHOULD `checkpoint rewind` to its outcome.{% endif %}
 {% if AGENT == "pi" %}
-- SHOULD run mechanical or lookup work as a cold worker (`fork` with `model`), judgment work as a warm fork.
+- SHOULD run mechanical or lookup work as a cold worker (`fork` + `model`), judgment work as a warm fork.
 {% else %}
 - SHOULD match {{TOOL_AGENT}}'s `model` to the work; name one only for expected follow-up, e.g. a foreseeable-blocker stop (size/lint gate, permission denial, build slot).
 {% endif %}
 {% if AGENT == "pi" %}
   - By job, the cheapest installed model that meets it; escalate on evidence.
-  - Judgment (`opus`-class) - design, architecture, root-cause work, debugging, planning, synthesis.
+  - Judgment (`opus`-class) - design, architecture, root causes, debugging, planning, synthesis.
   - Mechanical (`sonnet`-class) - decided parallel work: edit pattern, bounded search.
   - Lookup (`haiku`-class) - a lookup, exact change, known shell recipe; never real reasoning.
 {% else %}
@@ -34,10 +34,10 @@ targets: claude-code, pi
 ## Who holds `{{TOOL_AGENT}}`
 
 {% if AGENT == "pi" %}
-- Only main and a `team` delegate hold `fork`. Any other delegate MUST NOT fork.
-- A `team` forks its own readers and writers, which cannot fork. Its writers' commits land in its worktree, and it reports once.
-- A `reader` (default) only reads. A `writer` works only in its own git worktree and its commits land on the current branch - one writer per branch.
-- SHOULD size each writer's task to one context (one package or fixed-interface part), not relay it across context stops.
+- Any delegate except a `team` MUST NOT fork.
+- A `team` forks its own readers and writers. Its writers' commits land in its worktree, and it reports once.
+- A `reader` (default) only reads. A `writer` works only in its own worktree and its commits land on the current branch - one writer per branch.
+- SHOULD size a writer's task to one context (one package or fixed-interface part), not relay it across context stops.
 - A warm fork inherits the session and its rules. A cold worker (`model` set) starts with an empty session: its `task` MUST carry every binding constraint.
 {% else %}
 - MUST use only named tiers, passing the installed `<tier>-<model>-<effort>` name, never the bare tier - `reasoner` (Opus, holds `{{TOOL_AGENT}}`), `worker` (mechanical),
@@ -80,10 +80,10 @@ Every spawn prompt MUST specify:
 {% if AGENT == "pi" %}
 ## Reuse a warm fork
 
-- SHOULD give a finished fork with a warm cache and low context its next task with `fork_resume`, not a cold fork - cheaper.
-  The `fork` result lists each with its context and cache time left.
-- MUST start cold only when no warm fork holds the context, or its context costs more than a cold start.
-- SHOULD use `from` and `shared` mainly for several forks on one base.
+- SHOULD give a finished warm-cache, low-context fork its next task with `fork_resume`.
+  The `fork` result lists each fork's context and cache time left.
+- MUST start cold only when no warm fork holds the context, or its context costs more.
+- SHOULD use `from` and `shared` mainly for many forks on one base.
 
 {% endif %}
 ## Effort, not model tier
@@ -91,7 +91,7 @@ Every spawn prompt MUST specify:
 - Unset, a delegate inherits the spawner's effort: {% if AGENT == "pi" %}a mechanical/lookup agent SHOULD run `low`/`medium`{% else %}a mechanical Sonnet/Haiku SHOULD run `low`/`medium`{% endif %}.
 - Within {% if AGENT == "pi" %}judgment{% else %}Opus{% endif %}: a quick or two-option call is `medium`; `high`/`xhigh` only for architecture, hard root cause, cross-source synthesis.
 {% if AGENT == "pi" %}
-- A warm fork runs at main's model and effort. A cold worker at its `model`'s `:<effort>` suffix.
+- A warm fork runs at main's model and effort, a cold worker at its `model`'s `:<effort>`.
 {% else %}
 - {% if AGENT != "pi" %}`{{TOOL_AGENT}}` has no `effort` param - a{% else %}A{% endif %} delegate runs at its `subagent_type`'s pin{% if TOOL_WORKFLOW %};
   `{{TOOL_WORKFLOW}}`'s `agent()` takes `opts.effort`{% if AGENT == "pi" %} (minimal/low/medium/high/xhigh/max){% endif %}{% endif %}.
