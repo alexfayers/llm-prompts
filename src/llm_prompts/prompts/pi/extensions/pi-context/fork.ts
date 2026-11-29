@@ -371,6 +371,7 @@ export async function runDelegate(pi: ExtensionAPI, ctx: ExtensionContext, { rol
 			fs.writeFileSync(seed, jsonl([{ ...ctx.sessionManager.getHeader(), id: randomUUID(), ...(cwd && { cwd }), piContextFork: { parentSessionId: ctx.sessionManager.getHeader()?.id, inherited } }, ...entries]), { mode: 0o600 });
 		}
 		const childCwd = (model && worktree) || cwd || ctx.cwd;
+		if (session) rehomeSession(session, childCwd);
 		child = RpcChild.start({
 			command,
 			limits: { memoryMax, cpuQuota },
@@ -462,6 +463,12 @@ export function copySession(source: string, files: string, cold: boolean): void 
 	const boundary = cold ? { billedFrom: inherited, cacheKey: sourceHandshake?.cacheKey ?? parent.id } : { inherited };
 	if (sourceHandshake) fs.writeFileSync(path.join(files, "handshake.json"), JSON.stringify({ ...sourceHandshake, ...boundary }), { mode: 0o600 });
 	if (fs.existsSync(path.join(source, LEAD_PREFIX_FILE))) fs.copyFileSync(path.join(source, LEAD_PREFIX_FILE), path.join(files, LEAD_PREFIX_FILE));
+}
+
+/** Points the session's header at `cwd`, where the child continues it: pi refuses a session whose stored directory is gone, such as a stub's removed worktree. */
+export function rehomeSession(session: string, cwd: string): void {
+	const [header, ...rest] = fs.readFileSync(session, "utf8").split("\n").filter(Boolean);
+	fs.writeFileSync(session, `${[JSON.stringify({ ...JSON.parse(header), cwd }), ...rest].join("\n")}\n`, { mode: 0o600 });
 }
 
 const PER_MILLION_TOKENS = 1_000_000;
