@@ -35,8 +35,8 @@ targets: claude-code, pi
 
 {% if AGENT == "pi" %}
 - Any delegate except a `team` MUST NOT fork.
-- A `team` forks its own readers and writers. Its writers' commits land in its worktree, and it reports once.
-- A `reader` (default) only reads. A `writer` works only in its own worktree and its commits land on the current branch - one writer per branch.
+- A `team` forks its own readers and writers and reports once. A writer's commits land in the team's worktree. A writer with its own `branch` pushes that branch instead.
+- A `reader` (default) only reads. A `writer` works only in its own worktree, and its commits land on the current branch or its `branch` - one writer per branch.
 - SHOULD size a writer's task to one context (a package or fixed-interface part), not relay it across contexts.
 - A cold worker (`model` set) starts with an empty session: its `task` MUST carry every binding constraint.
 {% else %}
