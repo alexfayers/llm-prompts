@@ -1743,7 +1743,7 @@ def _run_command(
 
     ready_parser = contribute_sub.add_parser(
         "ready",
-        help="Mark a PR ready, labelling it owner-reviewed first when it needs the owner, and enable squash auto-merge.",
+        help="Mark a PR ready, labelling it owner-reviewed first when it needs the owner, enable squash auto-merge, and name its blocked* labels.",
         parents=[tool_parser],
     )
     ready_parser.add_argument("number", type=int, help="The PR number.")

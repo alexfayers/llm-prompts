@@ -151,6 +151,7 @@ class GithubPrSource:
         "ci": ["ci=pass", "ci=fail"],
         "update": ["changed:reviews"],
         "conflicts": ["conflicts=true"],
+        "blocked": ["label=blocked*"],
     }
     terminal: ClassVar[Sequence[str]] = ["merged=true", "state=CLOSED"]
     values: ClassVar[Mapping[str, Sequence[str]]] = {

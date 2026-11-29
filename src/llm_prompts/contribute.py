@@ -820,7 +820,7 @@ _OWNER_GATED_PATH = re.compile(
 
 
 def run_ready(repo: Path, number: int) -> int:
-    """Mark PR ``number`` of ``repo``'s base repository ready with squash auto-merge on, labelling it owner-reviewed first when it changes owner-gated prompt files."""
+    """Mark PR ``number`` of ``repo``'s base repository ready with squash auto-merge on, labelling it owner-reviewed first when it changes owner-gated prompt files, and print its ``blocked*`` labels."""
     owner, name = github_api.base_repo(repo)
 
     def pr_command(verb: str, *flags: str) -> list[str]:
@@ -849,7 +849,21 @@ def run_ready(repo: Path, number: int) -> int:
             f"Retry: {shlex.join(merge)}"
         )
         return 1
-    print(f"#{number}: ready, auto-merge on")
+    try:
+        labels = _run_with_retries(
+            ["gh", "api", f"repos/{owner}/{name}/issues/{number}/labels"]
+            + ["--paginate", "--jq", ".[].name"],
+            repo,
+        ).splitlines()
+    except subprocess.CalledProcessError as error:
+        print(
+            f"#{number}: ready, auto-merge on, "
+            f"blocked-label check failed ({first_stderr_line(error)})"
+        )
+        return 0
+    blocked = [label for label in labels if label.startswith("blocked")]
+    suffix = f", blocked by {', '.join(blocked)}" if blocked else ""
+    print(f"#{number}: ready, auto-merge on{suffix}")
     return 0
 
 

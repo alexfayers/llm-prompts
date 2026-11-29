@@ -241,7 +241,7 @@ class TestRunReady:
     ) -> None:
         assert self._run(fake_subprocess, tmp_path, "src/llm_prompts/cli.py", path) == 0
 
-        assert fake_subprocess.verbs[-3:] == [
+        assert fake_subprocess.verbs[-4:-1] == [
             "gh pr edit 7 --repo octo/widgets --add-label owner-reviewed",
             "gh pr ready 7 --repo octo/widgets",
             "gh pr merge 7 --repo octo/widgets --auto --squash",
@@ -259,7 +259,7 @@ class TestRunReady:
         )
 
         assert status == 0
-        assert fake_subprocess.verbs[-2:] == [
+        assert fake_subprocess.verbs[-3:-1] == [
             "gh pr ready 7 --repo octo/widgets",
             "gh pr merge 7 --repo octo/widgets --auto --squash",
         ]
@@ -288,6 +288,46 @@ class TestRunReady:
             "#7: ready, auto-merge not enabled (not allowed). "
             "Retry: gh pr merge 7 --repo octo/widgets --auto --squash"
             in capsys.readouterr().out
+        )
+
+    def test_ready_names_blocked_labels_already_on_the_pr(
+        self,
+        fake_subprocess: FakeSubprocess,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        fake_subprocess.on(
+            "gh",
+            "api",
+            "repos/octo/widgets/issues/7/labels",
+            stdout="docs\nblocked:conflicts\nblocked:checks\n",
+        )
+
+        assert self._run(fake_subprocess, tmp_path, "docs/notes.md") == 0
+
+        assert capsys.readouterr().out == (
+            "#7: ready, auto-merge on, blocked by blocked:conflicts, blocked:checks\n"
+        )
+
+    def test_ready_notes_a_failed_label_check(
+        self,
+        fake_subprocess: FakeSubprocess,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        fake_subprocess.on(
+            "gh",
+            "api",
+            "repos/octo/widgets/issues/7/labels",
+            returncode=1,
+            stderr="HTTP 404: Not Found\n",
+        )
+
+        assert self._run(fake_subprocess, tmp_path, "docs/notes.md") == 0
+
+        assert capsys.readouterr().out == (
+            "#7: ready, auto-merge on, blocked-label check failed "
+            "(HTTP 404: Not Found)\n"
         )
 
     def test_failed_label_stops_before_ready(
