@@ -52,7 +52,7 @@
 | src/llm\_prompts/colors.py                                                    |        6 |        0 |    100% |           |
 | src/llm\_prompts/config\_edit.py                                              |       58 |        1 |     98% |        74 |
 | src/llm\_prompts/console.py                                                   |       18 |        1 |     94% |        48 |
-| src/llm\_prompts/contribute.py                                                |     1333 |       62 |     95% |120, 224, 251-252, 380-381, 413-414, 564, 711-712, 745, 941, 944, 1001, 1012, 1122-1123, 1168, 1272, 1318-1319, 1332, 1748-1751, 1939, 1941, 1955-1956, 1965-1966, 1985, 1996-1997, 2068, 2124-2129, 2133, 2253, 2296-2297, 2353, 2358-2359, 2378, 2434-2456, 2559, 2675, 2698 |
+| src/llm\_prompts/contribute.py                                                |     1340 |       62 |     95% |120, 224, 251-252, 380-381, 413-414, 564, 711-712, 745, 955, 958, 1015, 1026, 1136-1137, 1182, 1286, 1332-1333, 1346, 1762-1765, 1953, 1955, 1969-1970, 1979-1980, 1999, 2010-2011, 2082, 2138-2143, 2147, 2267, 2310-2311, 2367, 2372-2373, 2392, 2448-2470, 2573, 2689, 2712 |
 | src/llm\_prompts/exit\_reason.py                                              |        9 |        0 |    100% |           |
 | src/llm\_prompts/extension\_factories.py                                      |       12 |        0 |    100% |           |
 | src/llm\_prompts/git\_snapshot.py                                             |      158 |        7 |     96% |123, 167, 200, 213, 217, 231, 296 |
@@ -107,7 +107,7 @@
 | src/llm\_prompts/watch/core/store.py                                          |       61 |        1 |     98% |        43 |
 | src/llm\_prompts/watch/sources/\_\_init\_\_.py                                |        0 |        0 |    100% |           |
 | src/llm\_prompts/watch/sources/command.py                                     |       36 |        1 |     97% |        55 |
-| src/llm\_prompts/watch/sources/github\_pr.py                                  |      173 |        8 |     95% |88, 109, 199-203, 208 |
+| src/llm\_prompts/watch/sources/github\_pr.py                                  |      173 |        8 |     95% |88, 109, 200-204, 209 |
 | src/llm\_prompts/watch/sources/github\_triage.py                              |      104 |        6 |     94% |122, 150, 168, 227, 238-239 |
 | src/llm\_prompts/watch/sources/rest.py                                        |       20 |        2 |     90% |     27-28 |
 | src/llm\_prompts/worktrees.py                                                 |       89 |        3 |     97% |119, 148-149 |
@@ -155,7 +155,7 @@
 | tests/test\_commit\_guard.py                                                  |      397 |        7 |     98% |285-286, 303, 598-599, 611-612 |
 | tests/test\_config\_edit.py                                                   |       99 |        0 |    100% |           |
 | tests/test\_conftest.py                                                       |       94 |        4 |     96% |194-196, 209 |
-| tests/test\_contribute.py                                                     |      440 |        0 |    100% |           |
+| tests/test\_contribute.py                                                     |      448 |        0 |    100% |           |
 | tests/test\_contribute\_worktrees.py                                          |     2422 |        0 |    100% |           |
 | tests/test\_e2e\_git.py                                                       |      267 |        0 |    100% |           |
 | tests/test\_extension\_factories.py                                           |       29 |        0 |    100% |           |
@@ -214,7 +214,7 @@
 | tests/watch/test\_runner.py                                                   |       84 |        0 |    100% |           |
 | tests/watch/test\_watch\_cli.py                                               |       51 |        0 |    100% |           |
 | tests/worker\_share.py                                                        |       54 |        1 |     98% |        21 |
-| **TOTAL**                                                                     | **39120** |  **833** | **98%** |           |
+| **TOTAL**                                                                     | **39135** |  **833** | **98%** |           |
 
 
 ## Setup coverage badge
