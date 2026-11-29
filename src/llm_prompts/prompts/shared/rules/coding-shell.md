@@ -7,23 +7,18 @@ roles: lead, reasoner, worker, surveyor, reviewer
 
 # Shell coding guidelines
 
-- Before running `find`/`grep`/`ls` to locate a file, MUST check whether the current context (skill instructions, a prior tool result, a known path pattern) already names or implies its directory -
-  search that specific location first. MUST NOT default to scanning from `/` or another far-too-broad root when a narrower, already-known starting point exists.
-- This applies to any file whose location is derivable from config rather than actually unknown - e.g. a build tool's own configured output/cache/source directory.
-  MUST check that config for the real path first, and MUST NOT widen the search until it has been checked and doesn't hold the answer.
+- Before `find`/`grep`/`ls` to locate a file, MUST check whether the context (a skill, a prior tool result, a known path pattern)
+  or config (e.g. a build tool's output/cache/source directory) names or implies its directory, and search there first.
+  MUST NOT scan from `/` or another too-broad root when a narrower known start exists, nor widen the search until that place is checked and lacks the answer.
 - MUST write the simplest command that does the job. MUST NOT pass a flag that only repeats a default.
-- MUST NOT prepend terminal command batches with `set -e`.
-- MUST NOT shorten a build or test runner's output with `| tail`, `| head`, or `| grep`, and MUST NOT redirect it to a log then filter that log in the same call -
-  a hook blocks the whole command list either way.
-  MUST run the runner bare and read the summary it prints; if the output is genuinely too large, MAY redirect it in one call and read the file with the Read tool in the next.
-- MUST extract or filter JSON in ad hoc shell commands with `jq` (e.g. `jq -r '.version' package.json`),
-  not an inline `python -c` or `node -e` script. Project tools that take JSON as input are exempt.
-- MUST NOT use the `-f` flag with the `rm` command - too high risk.
-- MUST NOT use `rm -rf`; use `rm -r`.
-- MUST NOT kill processes by port number (e.g. `kill $(lsof -ti:PORT)`) - this can kill unrelated processes (e.g. VS Code extensions). MUST kill by specific PID.
-- MUST NOT run `docker compose down -v` (or any other command that deletes a Docker volume) just to reset state or clean up test data - it destroys the named volume,
-  which may hold real pre-existing data the current session didn't create.
-  MUST delete only the specific test rows/records, or confirm first that the volume is known-disposable (e.g. verified created fresh earlier in the same session).
+- MUST NOT prepend command batches with `set -e`.
+- MUST NOT filter a build or test runner's output with `| tail`, `| head` or `| grep`, nor redirect it to a log and filter that log in the same call.
+  MUST run the runner bare and read its summary. If the output is too large, MAY redirect it in one call and read the file with the Read tool in the next.
+- MUST extract or filter JSON in ad hoc shell commands with `jq` (e.g. `jq -r '.version' package.json`), not inline `python -c` or `node -e`. Project tools that take JSON input are exempt.
+- MUST NOT pass `-f` to `rm` - use `rm -r`.
+- MUST NOT kill processes by port (e.g. `kill $(lsof -ti:PORT)`) - MUST kill by specific PID.
+- MUST NOT delete a Docker volume (e.g. `docker compose down -v`) to reset state or clean test data.
+  MUST delete only the specific test records, or first confirm the volume is disposable (e.g. verified created fresh this session).
 - MUST NOT run a fixed `sleep` or poll in a loop{% if AGENT == "pi" %}, except a short-backoff retry loop of an MCP call inside one codemode
   script{% else %}, except the one background delegate timer `delegation.md` requires{% endif %}.
   Run long commands in the foreground with an explicit `timeout`.
