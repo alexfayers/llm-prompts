@@ -12,7 +12,7 @@ import { ROLES } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/ro
 import { trackPrefix } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/bridge.ts";
 import { isLive, MAIN_TOOLS_WAIT, registryOf, type Run } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/registry.ts";
 import { Background } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/background.ts";
-import { briefReason, coldArgs, coldLabel, FANOUT_EXTRA, KEEP_FINISHED_MS, SHARED_FILE_MAX_CHARS, registerFork, WARM_FORK_MAX_TOKENS, resolveModel, seedEntries, summarizeSession, sweepFinished } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/fork.ts";
+import { briefReason, coldArgs, coldLabel, FANOUT_EXTRA, KEEP_FINISHED_MS, SHARED_FILE_MAX_CHARS, registerFork, WARM_FORK_MAX_TOKENS, resolveModel, seedEntries, summarizeSession, sweepFinished, NAMED_REF_MAX_CHARS, withNamedRefs } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/fork.ts";
 import { LONG_CACHE_MS } from "../../src/llm_prompts/prompts/pi/extensions/context-fold.ts";
 
 const user = (id: string) => ({ type: "message", id, message: { role: "user", content: id } });
@@ -23,6 +23,27 @@ describe("seedEntries", () => {
 	test("a call nested in another, like one from codemode, cuts before its parent's message", () => {
 		const branch = [user("u1"), assistantCalling("a1", "c1"), result("r1", "c1"), assistantCalling("a2", "c2"), result("r2", "c2")];
 		assert.deepEqual(seedEntries(branch as any, "c2/1").map((entry) => entry.id), ["u1", "a1", "r1"]);
+	});
+});
+
+describe("withNamedRefs", () => {
+	const capped = (ref: string, text: string) => ({ type: "custom", id: ref, customType: "result-cap", data: { ref, text } });
+	const branch = [capped("rc-fork-rv-1-toolu_a", "review findings"), capped("rc-fork-rv-1-toolu_b/2", "round two"), capped("rc-other", "unnamed")];
+
+	test("appends the text of each lead ref the task names, once each", () => {
+		assert.equal(
+			withNamedRefs(branch as any, "Fix rv-1 findings (result_fetch rc-fork-rv-1-toolu_a), then rc-fork-rv-1-toolu_b/2 and rc-fork-rv-1-toolu_a."),
+			"Fix rv-1 findings (result_fetch rc-fork-rv-1-toolu_a), then rc-fork-rv-1-toolu_b/2 and rc-fork-rv-1-toolu_a.\n\nText of ref rc-fork-rv-1-toolu_a:\nreview findings\n\nText of ref rc-fork-rv-1-toolu_b/2:\nround two",
+		);
+	});
+
+	test("leaves out refs the fork's copied session holds, and refs the lead does not have", () => {
+		assert.equal(withNamedRefs(branch as any, "Read rc-fork-rv-1-toolu_a and rc-missing", [branch[0]] as any), "Read rc-fork-rv-1-toolu_a and rc-missing");
+	});
+
+	test("appends fold refs and cuts a long ref text", () => {
+		const long = [capped("fold-c1", "x".repeat(NAMED_REF_MAX_CHARS + 5))];
+		assert.equal(withNamedRefs(long as any, "Read fold-c1"), `Read fold-c1\n\nText of ref fold-c1:\n${"x".repeat(NAMED_REF_MAX_CHARS)}\n[cut at ${NAMED_REF_MAX_CHARS} of ${NAMED_REF_MAX_CHARS + 5} chars]`);
 	});
 });
 
@@ -875,6 +896,44 @@ describe("fork tool", () => {
 			await assert.rejects(tools.fork_cancel.execute("c", { name: "slow" }, undefined, undefined, {}), /no live background fork slow/);
 			await new Promise((resolve) => setTimeout(resolve, 100));
 			assert.deepEqual(sent, []);
+		});
+
+		describe("named lead refs", () => {
+			const capped = (ref: string) => ({ type: "custom", id: ref, customType: "result-cap", data: { ref, text: `text of ${ref}` } });
+			beforeEach(() => {
+				branch.splice(3, 0, capped("rc-held") as any);
+				branch.push(capped("rc-new") as any);
+			});
+			afterEach(() => {
+				branch.splice(3, 1);
+				branch.pop();
+			});
+			const prompt = (tool: any) => JSON.parse(tool.content[0].text.split("\n")[0].replace(/^echo: /, "")).prompt as string;
+
+			test("a warm fork gets only the refs its copied session lacks", async () => {
+				const text = prompt((await fork({ task: "STUB_INSPECT rc-held rc-new" })).tool);
+				assert.match(text, /Text of ref rc-new:\ntext of rc-new$/);
+				assert.doesNotMatch(text, /Text of ref rc-held/);
+			});
+
+			test("a cold worker gets every ref its task names", async () => {
+				const text = prompt((await fork({ task: "STUB_INSPECT rc-held", model: "prov/cheap" })).tool);
+				assert.match(text, /Text of ref rc-held:\ntext of rc-held$/);
+			});
+
+			test("fork_resume and fork_steer get the refs their task or message names", async () => {
+				const { tools, sent, appended, ctx } = await fork({ task: "STUB_REPORT", name: "again", model: "prov/cheap" });
+				sent.length = 0;
+				await tools.fork_resume.execute("r", { name: "again", task: "STUB_INSPECT rc-held" }, undefined, undefined, ctx);
+				await eventually(() => sent.length > 0);
+				assert.match(JSON.parse((appended.at(-1)![1] as { text: string }).text.replace(/^echo: /, "")).prompt, /Text of ref rc-held:\ntext of rc-held$/);
+				const live = await start({ task: "STUB_STEER", name: "steer" });
+				await eventually(() => registryOf().all().find((run) => run.name === "steer")?.state === "running");
+				await new Promise((resolve) => setTimeout(resolve, 50));
+				await live.tools.fork_steer.execute("s", { name: "steer", message: "look at rc-new" }, undefined, undefined, live.ctx);
+				await eventually(() => live.sent.length > 0);
+				assert.match(JSON.stringify(live.appended), /steered: look at rc-new\\n\\nText of ref rc-new:\\ntext of rc-new/);
+			});
 		});
 
 		test("fork_steer reaches a live background fork, and an unknown name lists the live forks", async () => {
