@@ -25,6 +25,7 @@ from llm_prompts.install import (
     _passes_gate,
     _pi_agent_dir,
     _pi_core_base_extensions,
+    _pi_extension_settings,
     _pi_package_dir,
     _PiRuleBundle,
     _split_npm_source,
@@ -338,6 +339,90 @@ class TestPiPackages:
 
     def test_core_fragment_defaults_tools_to_codemode(self, pi_home: Path) -> None:
         assert _settings(pi_home)["defaultTools"] == ["+codemode"]
+
+    def test_core_fragment_leaves_the_herdr_integration_to_its_fork_aware_loader(
+        self, pi_home: Path
+    ) -> None:
+        assert _settings(pi_home)["extensions"] == ["-extensions/herdr-agent-state.ts"]
+
+    def _reinstall_with_extensions(
+        self, tmp_path: Path, extensions: object
+    ) -> tuple[Path, Path]:
+        home, manifest = tmp_path / "home", tmp_path / "installed.json"
+        settings_path = home / ".pi" / "agent" / "settings.json"
+        settings_path.parent.mkdir(parents=True)
+        settings_path.write_text(json.dumps({"extensions": extensions}), "utf-8")
+        _install(home, manifest)
+        return home, manifest
+
+    def _uninstall(self, home: Path, manifest: Path) -> None:
+        with (
+            patch("llm_prompts.install.Path.home", return_value=home),
+            patch("llm_prompts.manifest.manifest_path", return_value=manifest),
+        ):
+            uninstall(["pi"])
+
+    def test_install_adds_the_herdr_entry_to_the_users_own_extensions(
+        self, tmp_path: Path
+    ) -> None:
+        home, _ = self._reinstall_with_extensions(tmp_path, ["-extensions/mine.ts"])
+        assert _settings(home)["extensions"] == [
+            "-extensions/mine.ts",
+            "-extensions/herdr-agent-state.ts",
+        ]
+
+    def test_uninstall_removes_only_the_entry_install_added(
+        self, tmp_path: Path
+    ) -> None:
+        home, manifest = self._reinstall_with_extensions(
+            tmp_path, ["-extensions/mine.ts"]
+        )
+        self._uninstall(home, manifest)
+        assert _settings(home)["extensions"] == ["-extensions/mine.ts"]
+
+    def test_uninstall_keeps_the_herdr_entry_the_user_had_before_install(
+        self, tmp_path: Path
+    ) -> None:
+        home, manifest = self._reinstall_with_extensions(
+            tmp_path, ["-extensions/herdr-agent-state.ts"]
+        )
+        self._uninstall(home, manifest)
+        assert _settings(home)["extensions"] == ["-extensions/herdr-agent-state.ts"]
+
+    def test_uninstall_drops_the_extensions_key_once_empty(
+        self, tmp_path: Path
+    ) -> None:
+        home, manifest = tmp_path / "home", tmp_path / "installed.json"
+        _install(home, manifest)
+        self._uninstall(home, manifest)
+        assert "extensions" not in _settings(home)
+
+    def test_reinstall_does_not_bring_back_a_herdr_entry_the_user_deleted(
+        self, tmp_path: Path
+    ) -> None:
+        home, manifest = tmp_path / "home", tmp_path / "installed.json"
+        _install(home, manifest)
+        settings_path = home / ".pi" / "agent" / "settings.json"
+        settings = _settings(home)
+        settings["extensions"] = ["-extensions/mine.ts"]
+        settings_path.write_text(json.dumps(settings), encoding="utf-8")
+        _install(home, manifest)
+        assert _settings(home)["extensions"] == ["-extensions/mine.ts"]
+
+    def test_a_fragment_with_a_non_list_extensions_value_declares_none(
+        self, tmp_path: Path
+    ) -> None:
+        core, overlay = tmp_path / "core.json", tmp_path / "overlay.json"
+        core.write_text(json.dumps({"extensions": ["-a.ts"]}), encoding="utf-8")
+        overlay.write_text(json.dumps({"extensions": "b.ts"}), encoding="utf-8")
+        assert _pi_extension_settings([core, overlay]) == ["-a.ts"]
+
+    def test_install_leaves_a_non_list_extensions_value_alone(
+        self, tmp_path: Path
+    ) -> None:
+        home, manifest = self._reinstall_with_extensions(tmp_path, "custom")
+        self._uninstall(home, manifest)
+        assert _settings(home)["extensions"] == "custom"
 
     def test_core_fragment_seeds_modes_and_telemetry_but_keeps_user_values(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

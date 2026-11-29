@@ -4351,6 +4351,60 @@ def _sync_pi_skills(wanted: list[str], previous: list[str]) -> None:
     log("success", f"[pi] Updated skills in {settings_path}.")
 
 
+def _pi_extension_settings(fragments: list[Path]) -> list[str]:
+    """Collect the ``extensions`` setting entries declared by every ``pi/settings.json`` fragment.
+
+    A fragment whose ``extensions`` value is not a list declares none.
+    """
+    entries: list[str] = []
+    for fragment in fragments:
+        if fragment.is_file():
+            declared = json.loads(_read_text(fragment)).get("extensions", [])
+            if isinstance(declared, list):
+                entries += declared
+    return list(dict.fromkeys(entries))
+
+
+def _sync_pi_extensions(
+    wanted: list[str], owned: list[str], offered: list[str]
+) -> tuple[list[str], list[str]]:
+    """Offer each managed entry in ``wanted`` to pi's ``extensions`` setting once.
+
+    An entry is added only at the first install that declares it, so a user who
+    deletes it keeps it deleted. Entries the user added themselves are left alone.
+    An owned entry llm-prompts no longer declares is removed, and the key goes once
+    it is empty. A non-list ``extensions`` value is left as it is.
+
+    Args:
+        wanted: Extension entries llm-prompts now declares.
+        owned: Entries llm-prompts added at earlier installs and still manages.
+        offered: Entries offered at earlier installs.
+
+    Returns:
+        The entries llm-prompts now manages, and the entries offered so far.
+    """
+    settings_path = _pi_agent_dir() / "settings.json"
+    settings: dict[str, Any] = (
+        json.loads(_read_text(settings_path)) if settings_path.exists() else {}
+    )
+    current = settings.get("extensions", [])
+    if not isinstance(current, list):
+        return owned, offered
+    stale = set(owned) - set(wanted)
+    extensions = [entry for entry in current if entry not in stale]
+    added = [e for e in wanted if e not in extensions and e not in offered]
+    kept = [e for e in owned if e in extensions]
+    extensions += added
+    if extensions != current:
+        if extensions:
+            settings["extensions"] = extensions
+        else:
+            del settings["extensions"]
+        _write_text(settings_path, json.dumps(settings, indent=2) + "\n")
+        log("success", f"[pi] Updated extensions in {settings_path}.")
+    return kept + added, list(wanted)
+
+
 _PI_PERMISSION_ACTIONS = (("allow", "allow"), ("ask", "ask"), ("deny", "deny"))
 
 
@@ -5141,6 +5195,7 @@ def uninstall(agent_names: list[str] | None = None, *, verbose: bool = False) ->
                 )
             _sync_pi_packages({}, entry.get("packages", []))
             _sync_pi_skills([], entry.get("skills", []))
+            _sync_pi_extensions([], entry.get("pi_extensions", []), [])
             _sync_pi_mcp_permissions({}, entry.get("mcp_permissions", []))
         delete_agent(
             name, claude_permissions=unclean if name == "claude-code" else None
@@ -5535,6 +5590,12 @@ def main(
         "pi_installed_packages"
     )
     pi_seeded_keys = previous_manifest.get("pi", {}).get("pi_seeded_keys")
+    pi_extensions: list[str] | None = previous_manifest.get("pi", {}).get(
+        "pi_extensions"
+    )
+    pi_offered_extensions: list[str] | None = previous_manifest.get("pi", {}).get(
+        "pi_offered_extensions"
+    )
     if "pi" in active_targets:
         with isolated("pi"):
             pi_fragments = [root_dir / "pi" / "settings.json"] + [
@@ -5582,6 +5643,11 @@ def main(
                 pi_failed_sources.append("cline-hooks")
             pi_seeded_keys = _seed_pi_files(
                 [root_dir, *overlay_dirs], pi_seeded_keys or {}
+            )
+            pi_extensions, pi_offered_extensions = _sync_pi_extensions(
+                _pi_extension_settings(pi_fragments),
+                pi_extensions or [],
+                pi_offered_extensions or pi_extensions or [],
             )
 
     for agents_target in ("claude-code", "pi"):
@@ -5809,6 +5875,8 @@ def main(
                 mcp_permissions=pi_mcp_rules if name == "pi" else None,
                 pi_rule_roles=pi_rule_roles if name == "pi" else None,
                 pi_seeded_keys=pi_seeded_keys if name == "pi" else None,
+                pi_extensions=pi_extensions if name == "pi" else None,
+                pi_offered_extensions=pi_offered_extensions if name == "pi" else None,
                 claude_permissions=claude_permissions
                 if name == "claude-code"
                 else None,
