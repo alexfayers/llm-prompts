@@ -58,7 +58,7 @@ def _run(
         patch("llm_prompts.pr.run_update", return_value=update_status) as update,
         patch("llm_prompts.pr.run_ready", return_value=0) as ready,
     ):
-        status = pr.run_pr(REPO, PREFIX, 7)
+        status = pr.run_pr(REPO, PREFIX, 7, "agent")
     size.assert_called_once_with([Path("/wt") / PREFIX])
     return status, update, ready
 
@@ -70,7 +70,7 @@ def test_a_pr_is_synced_then_marked_ready(fake_subprocess: FakeSubprocess) -> No
 
     assert status == 0
     update.assert_called_once_with(REPO, True, (7,))
-    ready.assert_called_once_with(REPO, 7)
+    ready.assert_called_once_with(REPO, 7, "agent")
 
 
 def test_a_failed_size_check_stops_before_sync_and_ready(
@@ -134,7 +134,7 @@ def test_a_missing_judge_harness_is_refused(
         patch("llm_prompts.pr.require_judge", side_effect=JudgeMissing("no pi")),
         patch("llm_prompts.pr.size_guard.check") as size,
     ):
-        assert pr.run_pr(REPO, PREFIX, 7) == 1
+        assert pr.run_pr(REPO, PREFIX, 7, "agent") == 1
     size.assert_not_called()
     assert "no pi" in capsys.readouterr().out
 
@@ -155,7 +155,7 @@ def test_a_pr_that_is_not_open_is_refused(
     _view(fake_subprocess, state)
 
     with patch("llm_prompts.pr.checkouts") as checkouts:
-        assert pr.run_pr(REPO, PREFIX, 7) == 1
+        assert pr.run_pr(REPO, PREFIX, 7, "agent") == 1
     checkouts.assert_not_called()
     assert f"#7 is {state.lower()}" in capsys.readouterr().out
 
@@ -166,7 +166,7 @@ def test_a_pr_branch_with_no_worktree_is_refused(
     _view(fake_subprocess)
 
     with patch("llm_prompts.pr.checkouts", return_value=[]):
-        assert pr.run_pr(REPO, PREFIX, 7) == 1
+        assert pr.run_pr(REPO, PREFIX, 7, "agent") == 1
     assert "feat/x" in capsys.readouterr().out
 
 

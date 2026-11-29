@@ -58,7 +58,18 @@
       "gh issue reopen *": "ask",
       "gh issue transfer *": "ask",
       "gh issue unlock *": "ask",
-      "gh issue unpin *": "ask"
+      "gh issue unpin *": "ask",
+      "gh api graphql *": "ask",
+      "gh api* -X*": "ask",
+      "gh api* --method*": "ask",
+      "gh api* -f*": "ask",
+      "gh api* -F*": "ask",
+      "gh api* --field*": "ask",
+      "gh api* --raw-field*": "ask",
+      "gh api* --input*": "ask",
+      "gh auth token *": "ask",
+      "gh auth status* -t*": "ask",
+      "gh auth status*--show-token*": "ask"
     },
     "edit": {
       "*": "allow",

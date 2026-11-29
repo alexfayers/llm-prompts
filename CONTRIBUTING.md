@@ -8,6 +8,7 @@ just    # lint, type-check, test
 ```
 
 Open a PR against `main`. [AGENTS.md](AGENTS.md) holds the rules for commits, PRs and prompt files.
+Each PR needs a `review:agent`, `review:owner` or `review:non-owner` label, which `llm-prompts contribute ready --tier` sets. The owner approves a PR by commenting `approved`.
 
 ## Prompt change checklist
 

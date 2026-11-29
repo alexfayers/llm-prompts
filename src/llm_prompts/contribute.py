@@ -813,29 +813,24 @@ def run_update(
     return int(any("not updated" in line for line in lines))
 
 
-_OWNER_REVIEWED_LABEL = "owner-reviewed"
-_OWNER_GATED_PATH = re.compile(
-    r"src/[^/]+/prompts/(?:pi/|(?:.*/)?(?:rules|skills|workflows|agents)/)"
-)
+REVIEW_TIERS = ("agent", "owner", "non-owner")
 
 
-def run_ready(repo: Path, number: int) -> int:
-    """Mark PR ``number`` of ``repo``'s base repository ready with squash auto-merge on, labelling it owner-reviewed first when it changes owner-gated prompt files, and print its ``blocked*`` labels."""
+def run_ready(repo: Path, number: int, tier: str) -> int:
+    """Mark PR ``number`` of ``repo``'s base repository ready with squash auto-merge on, setting its ``review:<tier>`` label first, and print its ``blocked*`` labels."""
     owner, name = github_api.base_repo(repo)
 
     def pr_command(verb: str, *flags: str) -> list[str]:
         return ["gh", "pr", verb, str(number), "--repo", f"{owner}/{name}", *flags]
 
+    others = ",".join(f"review:{other}" for other in REVIEW_TIERS if other != tier)
     try:
-        paths = _run_with_retries(
-            ["gh", "api", "--paginate", f"repos/{owner}/{name}/pulls/{number}/files"]
-            + ["--jq", ".[] | .filename, .previous_filename // empty"],
+        _run_with_retries(
+            pr_command(
+                "edit", "--add-label", f"review:{tier}", "--remove-label", others
+            ),
             repo,
-        ).splitlines()
-        if any(_OWNER_GATED_PATH.match(path) for path in paths):
-            _run_with_retries(
-                pr_command("edit", "--add-label", _OWNER_REVIEWED_LABEL), repo
-            )
+        )
         _run_with_retries(pr_command("ready"), repo)
     except subprocess.CalledProcessError as error:
         print(f"#{number}: not marked ready ({first_stderr_line(error)})")

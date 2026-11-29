@@ -242,8 +242,8 @@ def _size_passes(prompts: Path) -> bool:
     return result.passed
 
 
-def run_pr(repo: Path, prefix: str, number: int) -> int:
-    """Check the size of PR ``number``'s prompts, review and fix it, rebase it onto main and mark it ready, stopping at the first failing step."""
+def run_pr(repo: Path, prefix: str, number: int, tier: str) -> int:
+    """Check the size of PR ``number``'s prompts, review and fix it, rebase it onto main and mark it ready with its review tier, stopping at the first failing step."""
     try:
         view = json.loads(
             _gh(
@@ -300,4 +300,4 @@ def run_pr(repo: Path, prefix: str, number: int) -> int:
     ) as error:
         print(f"#{number}: {error}")
         return 1
-    return run_ready(repo, number)
+    return run_ready(repo, number, tier)
