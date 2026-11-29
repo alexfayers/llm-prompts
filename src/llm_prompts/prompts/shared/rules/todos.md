@@ -5,27 +5,24 @@ roles: lead
 
 # TODOs
 
-Default to memory-only TODOs (a `task/` entity, per the memory rules) rather than a TODO.md file.
-Only add to a TODO.md file if one already exists in the place you're working - do not create a new TODO.md file to record a TODO.
+Default to memory-only TODOs (a `task/` entity, per the memory rules). Add to a TODO.md only where one already exists in the place you work - do not create one.
 
 A speculative aside - "we should maybe X", "can we X?" - counts as a side request: MUST capture it as a TODO and carry on with the current task.
 
-When the user asks to do something that is **not directly related** to the current task, do **not** immediately act on it. Instead:
-1. **Acknowledge** the ask explicitly so the user knows you've heard it.
-2. **Explain** that you are currently focused on something else and will do it afterwards.
-3. **Add it as a TODO in memory** so it is not forgotten. First find the `feature/` it belongs to, else create one. Then create a `task/` entity with status `planned` that `implements` it.
-4. **Add it to the end of the current {{TASK_PROGRESS}} checklist** so it will be picked up after the current task completes.
-5. **Continue** the current task to completion before picking up the side request.
+When the user asks for something **not directly related** to the current task, do **not** act on it at once. Instead:
+1. **Acknowledge** the ask explicitly.
+2. **Explain** that you are focused on something else and will do it afterwards.
+3. **Add it as a TODO in memory.** Find its `feature/`, else create one. Then create a `planned` `task/` that `implements` it.
+4. **Add it to the end of the current {{TASK_PROGRESS}} checklist.**
+5. **Continue** the current task to completion before the side request.
 
 - A user message starting with "btw" is side work.
   If it is a quick informational question (what, why, status) that does not change the current task, answer it inline.
   A speculative "can we X?" or "maybe we should X" is not informational.
   Otherwise MUST track it per steps 3-4 as its own task, which may later feed back into the current work.
 
-**Steps 1-2 are not a substitute for steps 3-4.**
-Acknowledging a side request in prose ("I'll get to that after") without also making the memory write and checklist entry in that same turn is the specific failure this rule exists to prevent -
-a promise in text is not tracked anywhere and reliably gets lost under later tool calls or context compaction.
-Do not defer the memory write to "when I have a free moment" - make it in the same response where you acknowledge the ask, before doing anything else for the current task.
+**Steps 1-2 are not a substitute for steps 3-4.** A promise in prose ("I'll get to that after") is not tracked and gets lost.
+Make the memory write and checklist entry in the same response that acknowledges the ask, before anything else for the current task - never defer them.
 
 NOTE: You are allowed to write to files in {{PLAN_MODE}} for this use case, but prefer memory over a new file per the default above.
 
@@ -38,8 +35,8 @@ MUST show every drafted issue to the user and open it only once they approve. A 
 
 ## Tracking completion in an existing TODO/task-list file
 
-When working through a list of items in an existing file (a `TODO.md`, a checklist in a plan doc, a persisted task list), mark each entry done as soon as you finish it -
-the same way completed work is marked `resolved` in memory. Do not wait until the end of the session to update the file in one batch.
+When working through a list in an existing file (a `TODO.md`, a plan checklist, a persisted task list), mark each entry done as soon as you finish it, as memory marks work `resolved`.
+Do not batch the updates at the end of the session.
 
-If an entry is a plain list item without a markdown checkbox (`- item` rather than `- [ ] item`), convert it to a checkbox (`- [ ]`) the first time you touch that list,
-then check it off (`- [x]`) the moment the item is done. A missing checkbox is not licence to leave the item unmarked - retrofit the syntax rather than skipping the update.
+Convert a plain list item without a checkbox (`- item`) to `- [ ]` the first time you touch that list, then check it `- [x]` the moment it is done.
+A missing checkbox is no reason to leave it unmarked.
