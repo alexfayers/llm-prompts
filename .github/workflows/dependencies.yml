@@ -14,20 +14,13 @@ on:
 
 jobs:
   check-dependencies:
-    runs-on: ubuntu-latest
     permissions:
       checks: read
       issues: write
       statuses: write
       pull-requests: write
-    steps:
-      - id: ci-bot
-        uses: alexfayers/llm-prompts-ci/.github/actions/app-token@main
-        with:
-          client-id: ${{ secrets.CI_BOT_CLIENT_ID }}
-          private-key: ${{ secrets.CI_BOT_PRIVATE_KEY }}
-          fallback-token: ${{ secrets.PROJECTS_TOKEN }}
-          owner: ${{ github.repository_owner }}
-      - uses: alexfayers/llm-prompts-ci/.github/actions/check-dependencies@main
-        with:
-          automation-token: ${{ steps.ci-bot.outputs.token }}
+    uses: alexfayers/llm-prompts-ci/.github/workflows/dependencies.yml@main
+    secrets:
+      PROJECTS_TOKEN: ${{ secrets.PROJECTS_TOKEN }}
+      CI_BOT_CLIENT_ID: ${{ secrets.CI_BOT_CLIENT_ID }}
+      CI_BOT_PRIVATE_KEY: ${{ secrets.CI_BOT_PRIVATE_KEY }}
