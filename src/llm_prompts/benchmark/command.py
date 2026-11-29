@@ -457,8 +457,7 @@ def _run(options: RunOptions) -> int:
             if not chosen.cells:
                 print("No cells planned for the chosen agents", file=sys.stderr)
                 return EXIT_STOPPED
-            run_dir = paths.run_dir(paths.new_run_id())
-            run_dir.mkdir(parents=True)
+            run_dir = paths.create_run_dir()
             rows = _execute(options, chosen, run_dir)
         variants.prune(chosen.built)
         report = _build_report(

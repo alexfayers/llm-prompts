@@ -16,6 +16,7 @@ CELL_MOUNT_NAME = "llm-prompts-bench-cell"
 WORK_DIR_NAME = "llm-prompts-benchmark-cells"
 MOUNT_TABLE = Path("/proc/self/mounts")
 RAM_FILESYSTEMS = ("tmpfs", "ramfs")
+RUN_ID_ATTEMPTS = 10
 
 
 def live_home() -> Path:
@@ -61,6 +62,20 @@ def past_results() -> list[Path]:
 def new_run_id(now: datetime | None = None) -> str:
     """Return a run id of the form ``YYYYMMDD-HHMM-<4 hex chars>``."""
     return f"{(now or datetime.now()):%Y%m%d-%H%M}-{secrets.token_hex(2)}"
+
+
+def create_run_dir() -> Path:
+    """Create and return the directory of a new run, under an id no other run holds."""
+    for _ in range(RUN_ID_ATTEMPTS):
+        path = run_dir(new_run_id())
+        try:
+            path.mkdir(parents=True)
+        except FileExistsError:
+            continue
+        return path
+    raise FileExistsError(
+        f"no free run id in {runs_dir()} after {RUN_ID_ATTEMPTS} tries"
+    )
 
 
 def _on_ram(path: Path) -> bool:

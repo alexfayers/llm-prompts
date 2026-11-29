@@ -19,3 +19,13 @@ def test_work_dir_avoids_a_ram_filesystem(
 
     monkeypatch.setenv("TMPDIR", str(tmp_path / "disk"))
     assert paths.work_dir() == tmp_path / "disk" / paths.WORK_DIR_NAME
+
+
+def test_create_run_dir_raises_when_the_runs_path_is_a_broken_link(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "runs").symlink_to(tmp_path / "missing")
+    monkeypatch.setattr(paths, "runs_dir", lambda: tmp_path / "runs")
+
+    with pytest.raises(FileExistsError):
+        paths.create_run_dir()

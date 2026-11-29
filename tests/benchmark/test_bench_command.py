@@ -117,6 +117,23 @@ def test_identical_scores_return_0_and_write_report(
     assert (run_dir / "results.jsonl").is_file()
 
 
+def test_a_run_whose_id_is_taken_picks_a_new_id(
+    bench_dirs: BenchDirs, builds: Builds, add: Any, fake_agent: FakeAgent,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    fake_agent.script("s1", trace=trace(tool_calls=OK))
+    ids = iter(["20260101-0000-aaaa", "20260101-0000-aaaa", "20260101-0000-bbbb"])
+    monkeypatch.setattr(paths, "new_run_id", lambda now=None: next(ids))
+
+    assert run(reuse=False) == 0
+    assert run(reuse=False) == 0
+
+    assert sorted(p.name for p in (bench_dirs.state / "runs").iterdir()) == [
+        "20260101-0000-aaaa",
+        "20260101-0000-bbbb",
+    ]
+
+
 def _results(bench_dirs: BenchDirs, run_id: str) -> list[dict[str, Any]]:
     path = bench_dirs.state / "runs" / run_id / "results.jsonl"
     return [json.loads(line) for line in path.read_text().splitlines()]
