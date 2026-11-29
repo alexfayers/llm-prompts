@@ -192,7 +192,7 @@ def test_a_run_blocked_after_taking_the_lock_reports_what_blocked_it(
     telemetry_popen: MagicMock,
 ) -> None:
     monkeypatch.setattr(
-        "llm_prompts.cli._get_installed_version", lambda _: (None, None)
+        "llm_prompts.cli._get_installed_version", lambda _: (None, None, False)
     )
     monkeypatch.setattr(
         auto_update,
@@ -213,7 +213,7 @@ def test_a_run_while_another_holds_the_lock_reports_it_stopped(
     telemetry_popen: MagicMock,
 ) -> None:
     monkeypatch.setattr(
-        "llm_prompts.cli._get_installed_version", lambda _: (None, None)
+        "llm_prompts.cli._get_installed_version", lambda _: (None, None, False)
     )
     with _held_by_another_process():
         auto_update.run("v1")

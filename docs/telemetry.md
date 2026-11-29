@@ -6,7 +6,7 @@ Each event has:
 
 - the command and the sorted names of its flags (never their values)
 - agent names, overlay count, and the version of each overlay installed from a public github.com repo. Install and update check each overlay's repo with an anonymous GitHub API call
-- tool versions before and after: the installed `commit` of a remote source, `base` (the newest `origin/main` commit the install contains), `release` (the newest stable `vX.Y.Z` tag a local checkout contains, or a remote source's installed package version with a `v` prefix), and for local checkouts `local`, `dirty` and `ahead`. A local commit not on `origin/main` is never sent
+- tool versions before and after, each with `release` (the newest stable `vX.Y.Z` tag a local checkout contains, or a remote source's installed package version with a `v` prefix), `base` (the newest `origin/main` commit a local checkout contains, or a remote source's installed commit), `commit` (a local checkout's commit, only when it is on `origin/main`, and never for a remote source), `ahead` (local commits on top of `base`), `dirty`, `local`, and `label`, such as `v0.11.0`, `v0.11.0+abc1234` (a `base` past the release) or `v0.11.0 +2 local dirty`. A local commit not on `origin/main` is never sent
 - outcome, duration, OS, Python version and schema version
 - for an early exit, one code from a fixed list, never the message
 - for an update that stops with outcome `source_sync_failed`, the cause of the first failed source: `source_fetch_failed` (fetch failed), `source_release_failed` (could not move to the release), `source_cleanup_failed` (could not drop empty copies of merged commits) or `source_merge_failed` (could not fast-forward or rebase onto upstream)

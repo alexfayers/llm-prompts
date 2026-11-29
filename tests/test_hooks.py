@@ -17,9 +17,9 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from cline_hooks.core.plugin import HookResult
-from conftest import FakeSubprocess
+from conftest import VERSION_KEYS, FakeSubprocess
 
-from llm_prompts import network
+from llm_prompts import network, telemetry_core
 from llm_prompts.cli import UpdateCheckFailure, _source_identity
 from llm_prompts.hooks import (
     _ANSI_COLOR,
@@ -1026,13 +1026,18 @@ class TestUpdateCheckOnTaskStart:
         (tmp_path / "update-stamp").write_text(str(time.time()))
         with patch("llm_prompts.cli._collect_update_messages", return_value=[]):
             plugin.on_hook("TaskStart", task_id="t1", workspace_roots=[], source=source)
-        events = [json.loads(c.args[0][3]) for c in telemetry_popen.call_args_list]
+        events = [
+            json.loads(telemetry_core.resolve_versions(c.args[0][3]))
+            for c in telemetry_popen.call_args_list
+        ]
         starts = [e["properties"] for e in events if e["event"] == "session_start"]
         assert [(p["frontend"], p["source"]) for p in starts] == [expected]
+        tools = ("llm_prompts", "cline_hooks", "mcp_memory")
         assert set(starts[0]) == {
-            *("frontend", "source", "llm_prompts", "cline_hooks", "mcp_memory"),
+            *("frontend", "source", *tools),
             *("os", "python", "schema", "$process_person_profile"),
         }
+        assert all(set(starts[0][tool]) == VERSION_KEYS for tool in tools)
 
     @pytest.mark.parametrize(
         ("cached", "flags"),
@@ -1049,7 +1054,7 @@ class TestUpdateCheckOnTaskStart:
         flags: list[str],
     ) -> None:
         monkeypatch.setattr(
-            "llm_prompts.cli._get_installed_version", lambda _: (None, None)
+            "llm_prompts.cli._get_installed_version", lambda _: (None, None, False)
         )
         plugin = AutoReinstallPlugin()
         plugin._update_check_debouncer = _ReinstallDebouncer(
@@ -1085,7 +1090,7 @@ class TestUpdateCheckOnTaskStart:
         auto_update: str,
     ) -> None:
         monkeypatch.setattr(
-            "llm_prompts.cli._get_installed_version", lambda _: (None, None)
+            "llm_prompts.cli._get_installed_version", lambda _: (None, None, False)
         )
         monkeypatch.setattr("llm_prompts.auto_update.blocker", lambda _: blocker)
         monkeypatch.setattr(
@@ -1116,7 +1121,7 @@ class TestUpdateCheckOnTaskStart:
         source: str,
     ) -> None:
         monkeypatch.setattr(
-            "llm_prompts.cli._get_installed_version", lambda _: (None, None)
+            "llm_prompts.cli._get_installed_version", lambda _: (None, None, False)
         )
         messages = [UpdateCheckFailure("update check failed: offline", identity)]
         with patch("llm_prompts.cli._collect_update_messages", return_value=messages):
@@ -1134,7 +1139,7 @@ class TestUpdateCheckOnTaskStart:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         monkeypatch.setattr(
-            "llm_prompts.cli._get_installed_version", lambda _: (None, None)
+            "llm_prompts.cli._get_installed_version", lambda _: (None, None, False)
         )
         with patch(
             "llm_prompts.cli._collect_update_messages", side_effect=OSError("boom")
@@ -1153,7 +1158,7 @@ class TestUpdateCheckOnTaskStart:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         monkeypatch.setattr(
-            "llm_prompts.cli._get_installed_version", lambda _: (None, None)
+            "llm_prompts.cli._get_installed_version", lambda _: (None, None, False)
         )
         monkeypatch.setattr(
             _ReinstallDebouncer, "single_flight", lambda _: nullcontext(False)

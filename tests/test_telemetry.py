@@ -19,7 +19,7 @@ from urllib.error import URLError
 
 import pytest
 import truststore
-from conftest import FakeSubprocess, run_capturing_exit
+from conftest import VERSION_KEYS, FakeSubprocess, run_capturing_exit
 
 from llm_prompts import (
     cli,
@@ -53,7 +53,7 @@ def _events(popen: MagicMock) -> list[dict[str, Any]]:
 
 def _from_to(popen: MagicMock) -> tuple[str, str]:
     props = _props(popen)
-    return props["from"]["llm-prompts"]["commit"], props["to"]["llm-prompts"]["commit"]
+    return props["from"]["llm-prompts"]["base"], props["to"]["llm-prompts"]["base"]
 
 
 def _main(*argv: str) -> int | str | None:
@@ -104,8 +104,10 @@ def test_event_carries_only_allowlisted_properties(
     monkeypatch.setattr("llm_prompts.telemetry_core.run", fake_subprocess.run)
     fake_subprocess.on("status", returncode=128)
 
-    monkeypatch.setattr("llm_prompts.cli._get_installed_version", lambda _: (A, None))
-    with telemetry.Run(lambda _: (A, "v0.4.0")) as run:
+    monkeypatch.setattr(
+        "llm_prompts.cli._get_installed_version", lambda _: (A, None, False)
+    )
+    with telemetry.Run(lambda _: (A, "v0.4.0", False)) as run:
         run.begin("update", [], installs=True)
 
     posted = MagicMock()
@@ -125,26 +127,32 @@ def test_event_carries_only_allowlisted_properties(
         "dirty": None,
         "ahead": None,
         "release": None,
+        "label": None,
     }
     assert properties["from"]["llm-prompts"] == {
-        "commit": A,
+        "commit": None,
         "base": A,
         "local": False,
         "dirty": False,
-        "ahead": None,
+        "ahead": 0,
         "release": "v0.4.0",
+        "label": "v0.4.0+aaaaaaa",
     }
     assert properties["overlay_count"] == 5
     assert properties["overlays"] == {
         "pub-overlay": {
-            "commit": A,
+            "commit": None,
             "base": A,
             "local": False,
             "dirty": False,
-            "ahead": None,
+            "ahead": 0,
             "release": None,
+            "label": "aaaaaaa",
         }
     }
+    for side in ("from", "to"):
+        assert set(properties[side]) == {"llm-prompts", "cline-hooks", "mcp-memory"}
+        assert all(set(v) == VERSION_KEYS for v in properties[side].values())
     assert properties["schema"] == 2
     assert "acme-internal" not in json.dumps(properties)
     assert "acme-private" not in json.dumps(properties)
@@ -198,7 +206,7 @@ def test_a_git_checkout_source_reports_its_base_on_origin_main_and_whether_it_is
             (repo / "f").write_text("x")
         with (
             patch("llm_prompts.telemetry_core.run", side_effect=AssertionError),
-            telemetry.Run(lambda _: (A, None)) as run,
+            telemetry.Run(lambda _: (A, None, False)) as run,
         ):
             run.begin("update", [])
         posted = MagicMock()
@@ -213,6 +221,7 @@ def test_a_git_checkout_source_reports_its_base_on_origin_main_and_whether_it_is
             "dirty": dirty,
             "ahead": 1,
             "release": "v0.10.0",
+            "label": "v0.10.0 +1 local" + (" dirty" if dirty else ""),
         }
         assert sent["from"]["cline-hooks"] == expected
         assert sent["to"]["cline-hooks"] == expected
@@ -223,6 +232,7 @@ def test_a_git_checkout_source_reports_its_base_on_origin_main_and_whether_it_is
             "dirty": None,
             "ahead": None,
             "release": None,
+            "label": None,
         }
         assert str(tmp_path) not in posted.call_args.args[0]
         assert head not in posted.call_args.args[0]
@@ -244,7 +254,41 @@ def test_a_checkout_without_origin_main_names_no_commit(tmp_path: Path) -> None:
         "dirty": True,
         "ahead": None,
         "release": None,
+        "label": "dirty",
     }
+
+
+@pytest.mark.real_io
+@pytest.mark.parametrize("past_tag", [False, True])
+def test_a_checkout_on_origin_main_names_its_commit_and_labels_it_from_its_release(
+    tmp_path: Path, past_tag: bool
+) -> None:
+    commit = ("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q")
+    _git(tmp_path, "init", "-q")
+    _git(tmp_path, *commit, "--allow-empty", "-m", "x")
+    _git(tmp_path, "tag", "v0.11.0")
+    if past_tag:
+        _git(tmp_path, *commit, "--allow-empty", "-m", "y")
+    _git(tmp_path, "update-ref", "refs/remotes/origin/main", "HEAD")
+    head = _git(tmp_path, "rev-parse", "HEAD")
+
+    state = telemetry_core._checkout_state(str(tmp_path))
+
+    assert (state["commit"], state["base"], state["ahead"]) == (head, head, 0)
+    assert state["label"] == (f"v0.11.0+{head[:7]}" if past_tag else "v0.11.0")
+
+
+def test_a_remote_install_at_its_release_tag_is_labelled_with_the_release_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "llm_prompts.cli._get_installed_version", lambda _: (A, "v0.11.0", True)
+    )
+
+    body = json.dumps(telemetry_core.versions({}))
+
+    resolved = json.loads(telemetry_core.resolve_versions(body))
+    assert resolved["llm-prompts"]["label"] == "v0.11.0"
 
 
 def test_post_verifies_certificates_with_the_system_trust_store(
@@ -305,7 +349,7 @@ def test_an_unreadable_install_id_is_a_first_run_that_sends_nothing(
     (isolated_config_dir / "telemetry.json").write_text(saved, encoding="utf-8")
 
     for expected_sends in (0, 1):
-        with telemetry.Run(lambda _: (A, None)) as run:
+        with telemetry.Run(lambda _: (A, None, False)) as run:
             run.begin("update", [])
         assert telemetry_popen.call_count == expected_sends
 
@@ -326,7 +370,7 @@ def test_begin_never_starts_a_report_when_opted_out_or_the_resume_state_is_bad(
     if resume:
         monkeypatch.setenv(telemetry.RESUME_ENV, resume)
 
-    with telemetry.Run(lambda _: (A, None)) as run:
+    with telemetry.Run(lambda _: (A, None, False)) as run:
         run.begin("update", [])
 
     telemetry_popen.assert_not_called()
@@ -339,10 +383,10 @@ def test_a_resume_state_without_releases_still_sends_its_from_commits(
     state = {"commits": dict.fromkeys(telemetry_core.TRACKED, A)}
     monkeypatch.setenv(telemetry.RESUME_ENV, json.dumps(state))
 
-    with telemetry.Run(lambda _: (B, "v9.9.9")) as run:
+    with telemetry.Run(lambda _: (B, "v9.9.9", False)) as run:
         run.begin("update", [], installs=True)
 
-    assert _props(telemetry_popen)["from"]["llm-prompts"]["commit"] == A
+    assert _props(telemetry_popen)["from"]["llm-prompts"]["base"] == A
     assert _props(telemetry_popen)["from"]["llm-prompts"]["release"] is None
 
 
@@ -356,7 +400,7 @@ def test_an_install_with_no_agents_sends_nothing_and_leaves_no_trace(
     state = isolated_config_dir / "telemetry.json"
     state.unlink()
 
-    with pytest.raises(ValueError), telemetry.Run(lambda _: (A, None)) as run:
+    with pytest.raises(ValueError), telemetry.Run(lambda _: (A, None, False)) as run:
         run.begin("update", [])
         raise ValueError
 
@@ -388,7 +432,7 @@ def test_a_failing_report_sends_nothing_and_keeps_the_command_result(
         "llm_prompts.telemetry.read_manifest", MagicMock(side_effect=KeyError)
     )
 
-    with telemetry.Run(lambda _: (A, None)) as run:
+    with telemetry.Run(lambda _: (A, None, False)) as run:
         run.begin("update", [])
 
     telemetry_popen.assert_not_called()
@@ -494,9 +538,20 @@ def test_a_failed_command_also_sends_an_exception_event_without_paths(
         contextlib.suppress(ValueError),
     ):
         _main("update")
-    monkeypatch.setattr("llm_prompts.cli._get_installed_version", lambda _: (A, None))
+    monkeypatch.setattr(
+        "llm_prompts.cli._get_installed_version", lambda _: (A, None, False)
+    )
 
     raised = next(e for e in _events(telemetry_popen) if e["event"] == "$exception")
+    assert set(raised["properties"]) == {
+        "$exception_list",
+        *telemetry._EXCEPTION_CONTEXT,
+        *("llm_prompts_commit", "versions", "dependency", "$process_person_profile"),
+    }
+    assert set(raised["properties"]["llm_prompts_commit"]) == VERSION_KEYS
+    assert all(
+        set(v) == VERSION_KEYS for v in raised["properties"]["versions"].values()
+    )
     (item,) = raised["properties"]["$exception_list"]
     assert item["type"] == "OwnError"
     frames = item["stacktrace"]["frames"]
@@ -508,7 +563,7 @@ def test_a_failed_command_also_sends_an_exception_event_without_paths(
     assert "llm_prompts/cli.py" in {f["filename"] for f in frames}
     assert not any(Path(f["filename"]).is_absolute() for f in frames)
     assert raised["properties"]["command"] == "update"
-    assert raised["properties"]["llm_prompts_commit"]["commit"] == A
+    assert raised["properties"]["llm_prompts_commit"]["commit"] is None
     assert raised["properties"]["llm_prompts_commit"]["base"] == A
     command = next(e for e in _events(telemetry_popen) if e["event"] == "command_run")
     assert raised["properties"]["versions"] == command["properties"]["to"]
@@ -575,7 +630,7 @@ def test_a_command_that_continues_in_a_new_process_reports_once_from_the_last(
     with (
         patch(
             "llm_prompts.cli._get_installed_version",
-            lambda _: (installed["commit"], None),
+            lambda _: (installed["commit"], None, False),
         ),
         patch("os.execvp", side_effect=restart),
         patch("subprocess.run", side_effect=restart),
@@ -599,30 +654,34 @@ def test_the_parent_never_looks_up_versions_unless_the_command_installs(
         run.begin("startup-check", [])
     lookups.assert_not_called()
 
-    monkeypatch.setattr("llm_prompts.cli._get_installed_version", lambda _: (B, None))
+    monkeypatch.setattr(
+        "llm_prompts.cli._get_installed_version", lambda _: (B, None, False)
+    )
     posted = MagicMock()
     monkeypatch.setattr("llm_prompts.telemetry_core.post", posted)
     telemetry_core.deliver(telemetry_popen.call_args.args[0][3])
     properties = json.loads(posted.call_args.args[0])["properties"]
-    assert properties["from"]["llm-prompts"]["commit"] == B
-    assert properties["to"]["llm-prompts"]["commit"] == B
+    assert properties["from"]["llm-prompts"]["base"] == B
+    assert properties["to"]["llm-prompts"]["base"] == B
 
 
 def test_an_installing_command_captures_from_before_it_runs(
     telemetry_popen: MagicMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     installed = {"commit": A}
-    with telemetry.Run(lambda _: (installed["commit"], None)) as run:
+    with telemetry.Run(lambda _: (installed["commit"], None, False)) as run:
         run.begin("update", [], installs=True)
         installed["commit"] = B
 
-    monkeypatch.setattr("llm_prompts.cli._get_installed_version", lambda _: (B, None))
+    monkeypatch.setattr(
+        "llm_prompts.cli._get_installed_version", lambda _: (B, None, False)
+    )
     posted = MagicMock()
     monkeypatch.setattr("llm_prompts.telemetry_core.post", posted)
     telemetry_core.deliver(telemetry_popen.call_args.args[0][3])
     properties = json.loads(posted.call_args.args[0])["properties"]
-    assert properties["from"]["llm-prompts"]["commit"] == A
-    assert properties["to"]["llm-prompts"]["commit"] == B
+    assert properties["from"]["llm-prompts"]["base"] == A
+    assert properties["to"]["llm-prompts"]["base"] == B
 
 
 @pytest.mark.usefixtures("stubbed_cli")
@@ -878,7 +937,7 @@ def test_a_sent_message_never_carries_local_values_or_generic_identifiers(
 def test_an_opted_out_run_skips_the_network_modules() -> None:
     check = (
         "import sys; from llm_prompts import telemetry\n"
-        "with telemetry.Run(lambda _: (None, None)) as run: run.begin('x', [])\n"
+        "with telemetry.Run(lambda _: (None, None, False)) as run: run.begin('x', [])\n"
         "print(sorted({'ssl', 'truststore'} & set(sys.modules)))"
     )
     env = {**os.environ, "LLM_PROMPTS_NO_TELEMETRY": "1"}
@@ -954,8 +1013,30 @@ def test_a_pi_session_sends_only_its_numbers_role_tier_and_version(
     shares = ("inference_share", "command_wait_share", "user_wait_share")
     assert [properties[k] for k in shares] == [0.442, 0.331, 0.166]
     for tool in ("llm_prompts", "cline_hooks", "mcp_memory"):
-        assert set(properties[tool]) >= {"commit", "release"}
+        assert set(properties[tool]) == VERSION_KEYS
     assert "acme" not in json.dumps(properties)
+
+
+def test_a_finished_review_loop_sends_only_its_rounds_end_deferred_and_version(
+    telemetry_popen: MagicMock, isolated_config_dir: Path
+) -> None:
+    _fresh_record(isolated_config_dir)
+
+    telemetry.send_pr_review(rounds=2, clean=False, deferred=1)
+
+    [event] = _events(telemetry_popen)
+    properties = event["properties"]
+    assert event["event"] == "pr_review"
+    assert set(properties) == {
+        *("rounds", "end", "deferred"),
+        *("llm_prompts", "cline_hooks", "mcp_memory"),
+        *("os", "python", "schema", "$process_person_profile"),
+    }
+    assert (properties["rounds"], properties["end"], properties["deferred"]) == (
+        *(2, "escalated", 1),
+    )
+    for tool in ("llm_prompts", "cline_hooks", "mcp_memory"):
+        assert set(properties[tool]) == VERSION_KEYS
 
 
 @pytest.mark.parametrize("time_to_pr", [125, None])
@@ -983,6 +1064,8 @@ def test_an_opened_pr_sends_only_its_time_role_tier_and_version(
     }
     assert (properties["role"], properties["model_tier"]) == ("writer", "sonnet")
     assert properties["time_to_pr_s"] == pytest.approx(time_to_pr, abs=5)
+    for tool in ("llm_prompts", "cline_hooks", "mcp_memory"):
+        assert set(properties[tool]) == VERSION_KEYS
     assert "acme" not in json.dumps(properties)
 
 
