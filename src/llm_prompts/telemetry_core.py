@@ -341,14 +341,19 @@ def versions(
     }
 
 
-def overlay_versions(config: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """Return the version entry of every overlay whose source the last install or update found public."""
+def public_overlays(config: dict[str, Any]) -> list[str]:
+    """Return the name of every overlay whose source the last install or update found public."""
     public = read_state().get("public_sources", [])
-    return {
-        n: _installed(n)
+    return [
+        n
         for t in config.get("tools", [])
         if (n := t.get("name")) not in TRACKED and str(t.get("source")) in public
-    }
+    ]
+
+
+def overlay_versions(config: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Return the version entry of every overlay whose source the last install or update found public."""
+    return {n: _installed(n) for n in public_overlays(config)}
 
 
 def resolve_versions(body: str) -> str:

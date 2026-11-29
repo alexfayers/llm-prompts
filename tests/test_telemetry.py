@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import http.client
+import importlib.metadata
 import json
 import os
 import platform
@@ -14,6 +15,7 @@ import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, patch
 from urllib.error import URLError
@@ -1131,6 +1133,98 @@ def test_a_finished_review_loop_sends_only_its_rounds_end_deferred_and_version(
     )
     for tool in ("llm_prompts", "cline_hooks", "mcp_memory"):
         assert set(properties[tool]) == VERSION_KEYS
+
+
+@pytest.mark.real_prompts
+def test_a_session_end_names_only_public_prompts_and_plugins(
+    telemetry_popen: MagicMock, isolated_config_dir: Path
+) -> None:
+    _fresh_record(isolated_config_dir)
+
+    telemetry.send_session_end(
+        {
+            "agents": {"reasoner": 2, "Explore": 1, "secret-agent": 3},
+            "skills": {"tdd": 1, "secretplugin:tdd": 1, "secret-skill": 2},
+            "commands": {"skill:git-usage": 1, "simplify": 1, "secret": 4},
+            "blocks": {"ShellRules": 1, "SecretGuard": 1},
+            "plugins": {"ShellRules:PreToolUse": 5, "SecretGuard:Stop": 2},
+        }
+    )
+
+    [event] = _events(telemetry_popen)
+    properties = event["properties"]
+    assert event["event"] == "session_end"
+    assert set(properties) == {
+        *("agents", "skills", "commands", "blocks", "plugins"),
+        *("llm_prompts", "cline_hooks", "mcp_memory"),
+        *("os", "python", "schema", "$process_person_profile"),
+    }
+    assert {k: properties[k] for k in telemetry.COUNT_KINDS} == {
+        "agents": {"reasoner": 2, "Explore": 1, "other": 3},
+        "skills": {"tdd": 2, "other": 2},
+        "commands": {"git-usage": 1, "simplify": 1, "other": 4},
+        "blocks": {"ShellRules": 1, "other": 1},
+        "plugins": {"ShellRules:PreToolUse": 5, "other": 2},
+    }
+
+
+def test_a_session_end_names_only_public_overlay_skills(
+    telemetry_popen: MagicMock,
+    isolated_config_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    _fresh_record(isolated_config_dir)
+    public = "https://github.com/acme/pub.git"
+    tools = [
+        {"name": "pub-overlay", "source": public},
+        {"name": "secret-overlay", "source": "git@github.com:acme/private.git"},
+    ]
+    telemetry_core.update_state(public_sources=[public])
+    monkeypatch.setattr("llm_prompts.telemetry.read_config", lambda: {"tools": tools})
+    for module, skill in (
+        ("pub_overlay", "pub-skill"),
+        ("secret_overlay", "secret-skill"),
+    ):
+        (tmp_path / module / "shared" / "skills" / skill).mkdir(parents=True)
+    monkeypatch.setattr(
+        "llm_prompts.install.prompts_dir", lambda module: tmp_path / module
+    )
+    real_entry_points = importlib.metadata.entry_points
+    monkeypatch.setattr(
+        "importlib.metadata.entry_points",
+        lambda group: (
+            [
+                SimpleNamespace(
+                    value=module, dist=SimpleNamespace(name=module.replace("_", "-"))
+                )
+                for module in ("pub_overlay", "secret_overlay")
+            ]
+            if group == "llm_prompts"
+            else real_entry_points(group=group)
+        ),
+    )
+
+    telemetry.send_session_end({"skills": {"pub-skill": 1, "secret-skill": 2}})
+
+    [event] = _events(telemetry_popen)
+    assert event["properties"]["skills"] == {"pub-skill": 1, "other": 2}
+
+
+def test_an_opted_out_session_end_skips_the_name_lookup(
+    telemetry_popen: MagicMock,
+    isolated_config_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _fresh_record(isolated_config_dir)
+    monkeypatch.setenv("DO_NOT_TRACK", "1")
+    lookup = MagicMock()
+    monkeypatch.setattr("llm_prompts.telemetry._public_names", lookup)
+
+    telemetry.send_session_end({"skills": {"tdd": 1}})
+
+    lookup.assert_not_called()
+    assert not telemetry_popen.called
 
 
 @pytest.mark.parametrize("time_to_pr", [125, None])
