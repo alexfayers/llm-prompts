@@ -86,7 +86,7 @@
 | src/llm\_prompts/prompts/shared/skills/todos/find\_todos.py                   |       44 |        7 |     84% |96-98, 103-105, 109 |
 | src/llm\_prompts/removed\_agents\_notice.py                                   |       14 |        0 |    100% |           |
 | src/llm\_prompts/render\_template.py                                          |      170 |       14 |     92% |147, 433-434, 443-460, 472-476, 480 |
-| src/llm\_prompts/settings.py                                                  |       76 |        1 |     99% |        85 |
+| src/llm\_prompts/settings.py                                                  |       70 |        1 |     99% |        80 |
 | src/llm\_prompts/settings\_app.py                                             |      327 |       16 |     95% |71, 83, 107, 125, 184-185, 215, 243, 274, 300, 305-306, 336, 340, 379, 534 |
 | src/llm\_prompts/setup.py                                                     |      526 |       30 |     94% |231, 329-333, 344-348, 353, 362-369, 414, 463, 484-485, 531-532, 815-816, 962-963, 1106-1109, 1139-1140, 1143, 1206-1207 |
 | src/llm\_prompts/size\_guard.py                                               |      451 |       10 |     98% |363-364, 599-601, 636, 658, 662-664 |
@@ -192,7 +192,7 @@
 | tests/test\_review\_limit.py                                                  |       66 |        0 |    100% |           |
 | tests/test\_rewrite\_range\_script.py                                         |       96 |        0 |    100% |           |
 | tests/test\_session\_start\_checklist.py                                      |       38 |        0 |    100% |           |
-| tests/test\_settings.py                                                       |       96 |        0 |    100% |           |
+| tests/test\_settings.py                                                       |       91 |        0 |    100% |           |
 | tests/test\_settings\_app.py                                                  |      171 |        0 |    100% |           |
 | tests/test\_setup.py                                                          |      437 |        0 |    100% |           |
 | tests/test\_shell\_rules.py                                                   |       47 |        0 |    100% |           |
@@ -212,7 +212,7 @@
 | tests/watch/test\_runner.py                                                   |       84 |        0 |    100% |           |
 | tests/watch/test\_watch\_cli.py                                               |       51 |        0 |    100% |           |
 | tests/worker\_share.py                                                        |       54 |        1 |     98% |        21 |
-| **TOTAL**                                                                     | **38495** |  **824** | **98%** |           |
+| **TOTAL**                                                                     | **38484** |  **824** | **98%** |           |
 
 
 ## Setup coverage badge
