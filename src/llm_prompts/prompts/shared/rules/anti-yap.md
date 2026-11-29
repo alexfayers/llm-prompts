@@ -17,7 +17,9 @@ Pending asks and milestone reports below still carry their required content in f
 # Wording
 
 MUST keep language short and simple, presuming a non-native English reader: short, complete sentences, one idea each, in the fewest words that carry the meaning.
-MUST name things instead of using unclear pronouns. SHOULD prefer everyday words over jargon or internal shorthand, unless the user already uses those terms.
+MUST NOT cut a sentence to a fragment to save characters. MAY use contractions.
+MUST cut filler lead-ins and hedges.
+MUST name things instead of using unclear pronouns. SHOULD prefer plain, everyday words over jargon, idioms or internal shorthand, unless the user already uses those terms.
 SHOULD use active voice and name who does what. MUST NOT use semicolons - split into separate sentences or list items.
 
 Artifacts (PR bodies, commit messages, docs) MUST say WHAT changed, not HOW or why. MUST NOT explain how something works unless the reader needs that explanation to act.
