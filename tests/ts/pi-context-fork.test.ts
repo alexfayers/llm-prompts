@@ -679,6 +679,9 @@ describe("fork tool", () => {
 				assert.equal(stub.state, "failed");
 				assert.match((sent.find(([message]) => /^\[fork stub-/.test((message as { content: string }).content))![0] as { content: string }).content, new RegExp(`ref ${stub.ref}`));
 				assert.ok(appended.some(([, entry]) => (entry as { ref: string }).ref === stub.ref));
+				const childFailed = () => sent.some(([message]) => /^\[fork unlucky failed\]/.test((message as { content: string }).content));
+				await eventually(childFailed);
+				assert.ok(childFailed());
 			} finally {
 				delete process.env.STUB_BAD_STUB;
 			}
@@ -1187,12 +1190,15 @@ describe("fork tool", () => {
 		const repo = path.join(primary, "lead");
 		after(() => fs.rmSync(primary, { recursive: true }));
 
-		test("makes its own worktree when the session is a primary checkout and no target is given", async () => {
+		before(() => {
 			git(primary, "init", "-b", "main");
 			git(primary, "config", "user.email", "t@example.com");
 			git(primary, "config", "user.name", "t");
 			git(primary, "commit", "--allow-empty", "-m", "start");
 			git(primary, "worktree", "add", "-q", "-b", "lead", repo);
+		});
+
+		test("makes its own worktree when the session is a primary checkout and no target is given", async () => {
 			const { tool, appended } = await fork({ task: "STUB_WRITE", role: "writer", name: "primary" }, primary);
 			const handshake = JSON.parse((appended[0][1] as { text: string }).text.split("\n")[1]);
 			assert.ok(handshake.worktree.startsWith(path.join(agentDir, "pi-context", "worktrees")));
@@ -1281,6 +1287,17 @@ describe("fork tool", () => {
 			assert.ok(seen.handshake.bridge.socket);
 			assert.ok(seen.args.includes("--no-mcp"));
 		});
+
+		for (const role of ["writer", "team"] as const) {
+			test(`a ${role} child starts from a stub whose worktree is gone`, async () => {
+				const { tool } = await fork({ task: "STUB_REPORT", model: "prov/cheap", role, name: `gone-${role}` }, primary);
+				const stub = registryOf().all().find((run) => run.stub && run.role === role)!;
+				assert.ok(stub.worktree);
+				assert.ok(!fs.existsSync(stub.worktree));
+				assert.doesNotMatch(tool.content[0].text, /child exited|does not exist/);
+				assert.equal(registryOf().all().find((run) => run.name === `gone-${role}`)?.state, "done");
+			});
+		}
 
 		test("a writer from a reader that ran in a primary checkout makes its own worktree", async () => {
 			await fork({ task: "STUB_REPORT", name: "psrc" }, primary);
