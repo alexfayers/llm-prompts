@@ -4,7 +4,7 @@
 
 - Only rewrite unpushed commits - `git -P log --oneline @{u}..HEAD` MUST include every commit touched. With no upstream, the gate treats every commit as unpushed. Its `commits` lists them.
 - MUST NOT use `--no-verify`, MUST NOT `git rebase --skip` on conflict - resolve properly or `git rebase --abort`.
-- MUST NOT auto-push. Pushing is a separate, explicitly confirmed step (`confirm-push` skill) - out of scope here.
+- MUST NOT push - a rewritten history needs a force-push, out of scope here.
 - MUST present the planned end-state and get explicit confirmation before any rewrite.
 
 ## Workflow
@@ -48,7 +48,7 @@
 
 4. **Verify.** Build/test the project (follow `pre-implementation` and the project's build skill) before declaring done.
 
-5. **Stop and report** the new commit history to the user. MUST NOT push - separate, explicitly confirmed step.
+5. **Stop and report** the new commit history to the user. MUST NOT push.
 
 ## Anti-patterns
 

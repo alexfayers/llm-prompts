@@ -34,15 +34,15 @@ description: Coding guidelines to follow when generating, reviewing, or modifyin
 - Before adding a parameter to a signature, MUST verify the body uses it.
 - Before declaring code dead, MUST search the WHOLE workspace.
 - After fixing an error you wrote, MUST record the mistake and fix in memory - a delegate reports it instead.
-- MUST NOT use non-ascii characters (e.g. emdash).
+- MUST NOT use non-ascii (e.g. emdash).
 - In committed files, MUST NOT name collaborators or hardcode user-specific values (aliases, account IDs, stack names) - use a placeholder (`<account-id>`).
 - In a globally-distributed instruction or doc, MUST state the action. MUST NOT state behaviour that depends on the reader's local config ("this command is auto-approved").
 - Before writing a checking tool, MUST check whether one exists.
-- SHOULD NOT cap parallelism in code for hardware. The OS or runtime scheduler caps it.
+- SHOULD NOT cap parallelism in code for hardware - the OS or runtime caps it.
 
 # Testing guidelines
 
-- Before EVERY commit, push, CR or task completion, MUST build and run the full suite to a pass. An earlier run does NOT count.
+- Before EVERY commit, push, PR or review submission, or task completion, MUST build and run the full suite to a pass. An earlier run does NOT count.
   MUST run the test command alone in its own shell call, no heredoc, and wait for it to end before the next step.
 - MUST verify through the project's standard build/test command, with its real CI config and flags. MUST NOT use a bespoke script or a stricter config you chose.
   MUST compare against the committed baseline before calling something a regression.
