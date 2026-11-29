@@ -9,6 +9,7 @@ import time
 from collections.abc import Mapping, Sequence
 from typing import Any, ClassVar, Self
 
+from ...telemetry_core import read_config
 from ..core.source import Fields, WatchError
 from .rest import conditional_get
 
@@ -17,6 +18,7 @@ FAILED_CONCLUSIONS = frozenset(
 )
 ADVISORY_CHECK = "automate / rebase-queue"
 ADVISORY_WORKFLOW = ".github/workflows/project-automation.yml"
+DEFAULT_IGNORED_STATUSES = ("codeowner-review",)
 PAGE = "?per_page=100"
 BOOLEAN = ["true", "false"]
 
@@ -55,19 +57,31 @@ def _current(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
-def _ci(runs: list[dict[str, Any]], status: dict[str, Any]) -> str:
-    state = status["state"] if status["total_count"] else None
+def _ignored_statuses() -> set[str]:
+    """The commit status contexts that wait on a person, from `ignore_statuses` under `[watch]`."""
+    watch = read_config().get("watch")
+    names = watch.get("ignore_statuses") if isinstance(watch, dict) else None
+    if names is None:
+        return set(DEFAULT_IGNORED_STATUSES)
+    if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
+        raise WatchError("`ignore_statuses` under `[watch]` must be a list of strings.")
+    return set(names)
+
+
+def _ci(runs: list[dict[str, Any]], statuses: list[dict[str, Any]]) -> str:
     current = _current(runs)
-    if state in {"failure", "error"} or any(
+    if any(item["state"] in {"failure", "error"} for item in statuses) or any(
         run["conclusion"] in FAILED_CONCLUSIONS for run in current
     ):
         return "fail"
-    if (state == "pending" and not runs) or any(
+    ignored = _ignored_statuses()
+    machine = [item for item in statuses if item["context"] not in ignored]
+    if any(
         run["status"] != "completed" or run["conclusion"] == "cancelled"
         for run in current
-    ):
+    ) or any(item["state"] == "pending" for item in machine):
         return "pending"
-    return "pass" if runs or state else "none"
+    return "pass" if runs or machine else "none"
 
 
 def _approved(reviews: list[dict[str, Any]]) -> bool:
@@ -318,8 +332,12 @@ class GithubPrSource:
                     if not self._is_advisory(run)
                 ]
             )
-            status, _ = self._get(f"repos/{self._repo}/commits/{sha}/status")
-            ci = _ci(runs, status)
+            ci = _ci(
+                runs,
+                self._get_all(
+                    f"repos/{self._repo}/commits/{sha}/status{PAGE}", "statuses"
+                ),
+            )
         return {
             "state": pull["state"].upper(),
             "merged": str(pull["merged"]).lower(),
