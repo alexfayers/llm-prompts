@@ -1,36 +1,9 @@
 # Reference
 
-`llm-prompts <command> --help` lists every flag.
-
-## Commands
-
-```bash
-llm-prompts install <agent>                    # install for kiro, claude-code, codex, antigravity, opencode, pi or all
-llm-prompts install kiro --agent-config PATH   # also patch a Kiro agent JSON
-llm-prompts install <agent> --root DIR         # use DIR as the home directory
-llm-prompts update                             # pull sources, copy ready worktrees into local main, reinstall installed agents
-llm-prompts update --check                     # list updates only
-llm-prompts update --verbose                   # also list every file changed
-llm-prompts update --only PATH                 # reinstall only what this edited file builds
-llm-prompts uninstall <agent>                  # remove installed files, hooks and config patches
-llm-prompts source <agent>                     # show the source paths
-llm-prompts setup [--dry-run]                  # install the tools in config.toml
-llm-prompts setup <tool>                       # rebuild that tool's environment from scratch
-llm-prompts setup --init                       # create the starter config
-llm-prompts settings                           # edit config.toml in a terminal UI
-llm-prompts settings --check                   # print the config with defaults, exit 1 on errors
-llm-prompts check                              # check prompt sizes and pi extension headers
-llm-prompts size-report --base-root DIR        # markdown report of prompt size changes
-llm-prompts benchmark                          # see benchmark.md
-llm-prompts watch gh-pr|gh-triage|cmd TARGET --until COND   # wait for a PR, a ready-PR list or a command
-llm-prompts pr N --tool NAME                   # review and fix PR N until clean, then mark it ready
-llm-prompts contribute list|sync|update|ready  # keep worktree branches in sync with local main and their PRs
-```
+`llm-prompts --help` lists every command, and `llm-prompts <command> --help` lists its flags and defaults.
 
 - `install` runs `setup` first. `--no-update` skips it.
-- `watch` exits 0 on a match, 124 on `--timeout` and 1 on an error. `--all` waits for every target. `--follow` keeps watching.
-- `watch gh-pr` also takes `--until label=GLOB`, `--until conflicts`, and `--author USER|@me --repo OWNER/REPO` to follow new PRs. A value the field never takes exits 1. Each source's `--help` lists its fields.
-- `pr` reviews with pi, or claude when pi is not on PATH, for at most 5 fix rounds.
+- `watch` exits 0 on a match, 124 on `--timeout` and 1 on an error.
 - `update`, `install`, `setup`, `contribute sync --apply` and the automatic update share one lock. A second run refuses to start.
 - `update` stops before it installs when a pull or copy fails. A conflict in a copy leaves `main` as it is and prints the worktree to resolve it in.
 - `uninstall` also removes the cline-hooks hooks and the mcp-memory server it added. It keeps the memory service unless `install` created it and no other agent uses it.
@@ -68,7 +41,8 @@ test = "just test"  # optional, local checkouts: run after update rebases local 
 - `setup` and `update` clone a `git+` source without a `ref` into `~/.llm-prompts/<name>` and point `source` at the clone.
 - A local path is installed as a copy. `update` keeps its local commits on top of the newest release.
 - `setup` and `update` stop while an installed copy has edits a reinstall would lose.
-- `test` runs after `update` changes a local main. A failure, or a timeout after 10 minutes, only prints a warning with how to undo it.
+- `test` runs after `update` changes a local main. A failure or a timeout only prints a warning with how to undo it.
+- `llm-prompts settings --check` prints every key with its default.
 
 ### Automatic updates
 
@@ -81,7 +55,7 @@ auto = false
 
 ### Review limit
 
-`gh pr create` is blocked once you have this many open PRs in a repo (default 5):
+`gh pr create` is blocked once you have this many open PRs in a repo:
 
 ```toml
 [reviews]
