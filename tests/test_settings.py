@@ -101,21 +101,6 @@ def test_without_a_terminal_it_prints_the_report(
     assert capsys.readouterr().out.startswith("Config: ")
 
 
-def test_interactive_without_the_extra_says_how_to_install_it(
-    isolated_config_dir: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr("llm_prompts.settings._has_terminal", lambda: True)
-    monkeypatch.setitem(sys.modules, "textual", None)
-
-    result = _run(monkeypatch)
-
-    assert result == (
-        "The settings editor needs the llm-prompts[tui] extra, which adds textual. "
-        "Run `llm-prompts settings --check` to print the config instead."
-    )
-
-
 def test_check_redacts_credentials_in_sources_and_errors(
     isolated_config_dir: Path,
     monkeypatch: pytest.MonkeyPatch,

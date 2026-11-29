@@ -9,6 +9,7 @@ dependencies = [
     "jinja2>=3.1.6",
     "platformdirs>=4.11.7",
     "rich>=15.0.0",
+    "textual>=8.2.8",
     "tomlkit>=0.15.3",
     "truststore>=0.10.5",
 ]
@@ -32,11 +33,6 @@ llm-prompts-commit-guard = "llm_prompts.guards.commit_guard:CommitGuard"
 llm-prompts-primary-checkout-guard = "llm_prompts.guards.commit_guard:PrimaryCheckoutGuard"
 llm-prompts-shell-rules = "llm_prompts.guards.shell_rules:ShellRules"
 llm-prompts-review-limit = "llm_prompts.guards.review_limit:ReviewLimitGuard"
-
-[project.optional-dependencies]
-tui = [
-    "textual>=8.2.8",
-]
 
 [tool.ruff.lint]
 ignore = [
@@ -73,7 +69,6 @@ dev = [
     "pytest-xdist>=3.8.0",
     "pyyaml>=6.0.2",
     "ruff>=0.11.0",
-    "textual>=8.2.8",
     "types-pyyaml>=6.0.12",
 ]
 
