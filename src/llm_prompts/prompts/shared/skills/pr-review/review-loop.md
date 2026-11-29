@@ -31,6 +31,7 @@ Pass this to the reviewer with the content to review.
 - With no findings, the report body MUST be only `CLEAN`, plus any `DEFERRED:` line.
 - A report MAY end with one `DEFERRED:` line listing deferred findings, after `CLEAN` or after the numbered findings.
 - A caller that needs its own reply format (e.g. an OUTCOME line) MUST wrap that body, not replace it.
+- Where that format has verdict and findings fields, MUST put the verdict and each finding there, and keep the free text to a short summary.
 
 ## Stop rule
 
