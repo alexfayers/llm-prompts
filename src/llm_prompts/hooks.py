@@ -371,16 +371,28 @@ def refresh_update_check(stamp: str) -> None:
             failures = [m for m in messages if isinstance(m, UpdateCheckFailure)]
             if fetch:
                 debouncer.mark_run(bool(failures))
+            updates = [
+                m
+                for m in messages
+                if not isinstance(m, UpdateCheckFailure) and m != _UPDATE_INSTRUCTION
+            ]
             if failures:
-                run.auto_update = "check-failed"
                 run.check_failed_source = _reported_source(failures[0].source)
+            if failures and (not updates or not all(f.source for f in failures)):
+                run.auto_update = "check-failed"
             else:
+                held = sorted({_hold_name(f.source) for f in failures})
                 run.auto_update = (
-                    _start_auto_update(fingerprint) if messages else "no-update"
+                    _start_auto_update(fingerprint, held) if messages else "no-update"
                 )
                 if run.auto_update == "started":
                     messages = [*messages, _AUTO_UPDATE_STARTED]
             debouncer.store_notice(messages, fingerprint)
+
+
+def _hold_name(identity: list[str]) -> str:
+    """Return the ``update --hold`` value for a source, with a ``plugin:`` prefix for a plugin."""
+    return f"plugin:{identity[0]}" if identity[-1:] == ["plugin"] else identity[0]
 
 
 def _reported_source(identity: list[str]) -> str:
@@ -392,12 +404,15 @@ def _reported_source(identity: list[str]) -> str:
     return identity[0] if identity and identity[0] in TRACKED else "overlay"
 
 
-def _start_auto_update(fingerprint: str) -> str:
-    """Start the automatic update, and return ``started`` or what blocked it, logging instead of raising."""
+def _start_auto_update(fingerprint: str, held: list[str]) -> str:
+    """Start the automatic update, holding the ``held`` sources at their installed versions.
+
+    Returns ``started`` or what blocked it, logging instead of raising.
+    """
     from . import auto_update
 
     try:
-        return auto_update.start(fingerprint)
+        return auto_update.start(fingerprint, held)
     except (Exception, SystemExit):
         logger.warning("Failed to start the automatic llm-prompts update")
         return "error"

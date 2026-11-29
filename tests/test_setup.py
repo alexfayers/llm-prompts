@@ -12,7 +12,9 @@ from unittest.mock import MagicMock, patch
 import pytest
 from conftest import FakeSubprocess
 
-from llm_prompts import setup
+from llm_prompts import cli, setup
+
+SHA = "0123456789abcdef0123456789abcdef01234567"
 
 
 @pytest.fixture(autouse=True)
@@ -210,6 +212,21 @@ class TestUvCommands:
             "--reinstall-package",
             "cli",
         ]
+
+    def test_upgrade_does_not_reinstall_a_held_git_dependency(
+        self, tmp_path: Path
+    ) -> None:
+        (tmp_path / "pyproject.toml").write_text(
+            '[project]\nname = "core"\n'
+            '[tool.uv.sources]\ndep = { git = "https://example.com/dep.git" }\n',
+            encoding="utf-8",
+        )
+        tools: list[dict[str, Any]] = [{"name": "core", "source": str(tmp_path)}]
+
+        assert "dep" in setup._build_commands(tools, set()).upgrade_cmd
+        assert (
+            "dep" not in setup._build_commands(tools, set(), hold={"dep"}).upgrade_cmd
+        )
 
     def test_setup_without_uv_exits_with_message(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -435,6 +452,22 @@ class TestInstallPins:
             setup._install_pins([{"name": "a", "source": "git+https://x/a.git"}])
         assert getattr(raised.value, "reason", None) == "tool_release_lookup_failed"
 
+    @pytest.mark.parametrize(
+        ("commit", "expected"), [("abc123", "abc123"), (None, "main")]
+    )
+    def test_a_held_tool_stays_at_its_installed_commit_without_a_lookup(
+        self,
+        fake_subprocess: FakeSubprocess,
+        monkeypatch: pytest.MonkeyPatch,
+        commit: str | None,
+        expected: str,
+    ) -> None:
+        fake_subprocess.on("ls-remote", returncode=128)
+        monkeypatch.setattr("llm_prompts.cli._get_installed_commit", lambda _: commit)
+        monkeypatch.setattr("llm_prompts.cli._get_installed_revision", lambda _: "main")
+        tools = [{"name": "a", "source": "git+https://x/a.git", "ref": "main"}]
+        assert setup._install_pins(tools, hold={"a"}) == {"a": expected}
+
     def test_install_command_pins_the_tool_source(self) -> None:
         tools = [{"name": "a", "source": "git+https://x/a.git"}]
         env = setup._build_commands(tools, set(), {"a": "v0.2.0"})
@@ -619,7 +652,7 @@ class TestRunSetup:
         installed: str,
         installs: int,
     ) -> None:
-        monkeypatch.setattr(setup, "_install_pins", lambda tools: {"core": "v2"})
+        monkeypatch.setattr(setup, "_install_pins", lambda tools, hold: {"core": "v2"})
         monkeypatch.setattr(
             "llm_prompts.cli._get_installed_revision", lambda name: installed
         )
@@ -665,7 +698,7 @@ class TestRunSetup:
             {"name": "cli", "source": str(tmp_path / "cli")},
         ]
         monkeypatch.setattr(setup, "_load_config", lambda: tools)
-        monkeypatch.setattr(setup, "_install_pins", lambda tools: {})
+        monkeypatch.setattr(setup, "_install_pins", lambda tools, hold: {})
         monkeypatch.setattr(setup, "_read_pyproject", lambda tool: None)
         self.write_origin(tools_dir, installed_from.format(core=core), revision)
 
@@ -679,6 +712,71 @@ class TestRunSetup:
         fake_subprocess.on("uv", "tool", "upgrade", stderr="Nothing to upgrade\n")
 
         assert setup.run_setup() is True
+
+    @pytest.mark.parametrize(
+        ("installed_at", "upgrades", "installs"), [("v1", 0, 1), (SHA, 1, 0)]
+    )
+    def test_a_held_remote_tool_at_a_tag_installs_pinned_at_its_commit(
+        self,
+        tools_dir: Path,
+        fake_subprocess: FakeSubprocess,
+        monkeypatch: pytest.MonkeyPatch,
+        installed_at: str,
+        upgrades: int,
+        installs: int,
+    ) -> None:
+        monkeypatch.setattr(setup, "_install_pins", lambda tools, hold: {"cli": SHA})
+        monkeypatch.setattr(cli, "_get_installed_revision", lambda name: installed_at)
+
+        setup.run_setup(hold={"cli"})
+
+        assert len(fake_subprocess.matching("uv", "tool", "upgrade")) == upgrades
+        installed = fake_subprocess.matching("uv", "tool", "install")
+        assert len(installed) == installs
+        assert all(any(arg.endswith(f"cli@{SHA}") for arg in c) for c in installed)
+
+    def test_a_held_tool_that_is_also_a_git_dependency_installs_at_its_commit(
+        self,
+        tools_dir: Path,
+        fake_subprocess: FakeSubprocess,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(setup, "_git_dependencies", lambda tools: ["cli"])
+        monkeypatch.setattr(setup, "_install_pins", lambda tools, hold: {"cli": SHA})
+
+        setup.run_setup("cli", hold={"cli"})
+
+        assert len(fake_subprocess.matching("uv", "tool", "install")) == 1
+
+    def test_a_held_tool_with_no_installed_commit_stops_before_any_fetch(
+        self,
+        tools_dir: Path,
+        fake_subprocess: FakeSubprocess,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(setup, "_install_pins", lambda tools, hold: {"cli": "v1"})
+        monkeypatch.setattr(cli, "_get_installed_revision", lambda name: "v1")
+
+        with pytest.raises(SystemExit) as raised:
+            setup.run_setup(hold={"cli"})
+
+        assert getattr(raised.value, "reason", None) == "held_source_needs_install"
+        assert not fake_subprocess.matching("uv", "tool", "upgrade")
+        assert not fake_subprocess.matching("uv", "tool", "install")
+
+    def test_a_held_git_dependency_stops_a_full_install(
+        self,
+        tools_dir: Path,
+        fake_subprocess: FakeSubprocess,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(setup, "_git_dependencies", lambda tools: ["dep"])
+
+        with pytest.raises(SystemExit) as raised:
+            setup.run_setup("cli", hold={"dep"})
+
+        assert getattr(raised.value, "reason", None) == "held_source_needs_install"
+        assert not fake_subprocess.matching("uv", "tool", "install")
 
     def test_named_tool_forces_a_full_reinstall_of_the_shared_env(
         self, tools_dir: Path, fake_subprocess: FakeSubprocess

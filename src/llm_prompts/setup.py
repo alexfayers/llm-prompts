@@ -12,7 +12,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from importlib import metadata
 from pathlib import Path
@@ -626,6 +626,7 @@ def _build_commands(
     tools: list[dict[str, Any]],
     changed_local: set[str],
     pins: Mapping[str, str] | None = None,
+    hold: Collection[str] = (),
 ) -> SharedEnv:
     """Build the commands for the uv tool env owned by the first tool.
 
@@ -634,6 +635,7 @@ def _build_commands(
             members installed alongside it.
         changed_local: Names of local tools whose upgrade must rebuild them.
         pins: Tool names mapped to the ref their install source is pinned to.
+        hold: Names of sources the upgrade must not reinstall.
 
     Returns:
         The install and upgrade commands, the member names and the script names
@@ -652,7 +654,11 @@ def _build_commands(
             name,
             member_names,
             {package_name(t) for t in tools if str(t["name"]) in changed_local},
-            _git_dependencies(tools),
+            [
+                dependency
+                for dependency in _git_dependencies(tools)
+                if dependency not in {_canonical_name(n) for n in hold}
+            ],
         ),
         member_names,
         [script for names in scripts.values() for script in names],
@@ -750,22 +756,34 @@ def source_state(source: str) -> str:
     return _checkout_state(_expand(source), include_prompts=True) or "unreadable"
 
 
-def _install_pins(tools: list[dict[str, Any]]) -> dict[str, str]:
+def _install_pins(
+    tools: list[dict[str, Any]], hold: Collection[str] = ()
+) -> dict[str, str]:
     """Return the ref each remote tool installs at: its configured ref, else its latest release tag.
 
     Tools without a ref and without release tags install the remote's HEAD, and
     are left out. So are local tools and sources that already name a ref.
+    A held tool stays at its installed commit, else its installed ref.
 
     Args:
         tools: The configured tools.
+        hold: Names of tools to keep at their installed commits.
 
     Returns:
         Tool names mapped to the ref to pin their install source to.
     """
+    from .cli import _get_installed_commit, _get_installed_revision
+
     pins: dict[str, str] = {}
     for tool in tools:
         git_url = _extract_git_url(str(tool.get("source", "")))
         if not git_url or "@" in urlparse(git_url).path:
+            continue
+        if tool["name"] in hold and (
+            installed := _get_installed_commit(tool["name"])
+            or _get_installed_revision(tool["name"])
+        ):
+            pins[str(tool["name"])] = installed
             continue
         if ref := tool.get("ref"):
             pins[str(tool["name"])] = str(ref)
@@ -1152,6 +1170,7 @@ def run_setup(
     *,
     dry_run: bool = False,
     force_reinstall: set[str] | None = None,
+    hold: Collection[str] = (),
 ) -> bool:
     """Install all configured tools into one shared uv tool env.
 
@@ -1161,6 +1180,11 @@ def run_setup(
         dry_run: Print commands without running them.
         force_reinstall: Names of tools whose change must skip the upgrade path
             and run a full reinstall.
+        hold: Names of remote sources to keep at their installed commits. A held
+            tool installed at a tag or branch gets a full install pinned at its
+            commit, since uv cannot upgrade it offline. A run that needs a full
+            install stops instead when it would fetch a held git dependency
+            that is not a configured tool, or a held tool with no installed commit.
 
     Returns:
         True if any packages were upgraded or installed.
@@ -1189,16 +1213,23 @@ def run_setup(
     force_reinstall = {package_names.get(n, n) for n in force_reinstall}
 
     changed_local = detect_changed_local_tools(tools)
-    pins = _install_pins(tools)
-    env = _build_commands(tools, changed_local, pins)
+    pins = _install_pins(tools, hold)
+    env = _build_commands(tools, changed_local, pins, hold)
     name = env.name
+    unheld = [tool for tool in tools if tool["name"] not in hold]
+    held_unpinned = {
+        n
+        for n, pin in pins.items()
+        if n in hold and not re.fullmatch(r"[0-9a-f]{40}", pin)
+    }
 
     changed = False
     needs_install = (
         name in force_reinstall
         or any(member in force_reinstall for member in env.members)
+        or bool(held_unpinned)
         or _pins_drifted(pins)
-        or _sources_drifted(name, tools, pins)
+        or _sources_drifted(name, unheld, pins)
     )
     if not needs_install:
         print(f"\n[{name}] {' '.join(env.upgrade_cmd)}")
@@ -1219,6 +1250,20 @@ def run_setup(
             print(result.stdout, end="")
             print(f"[{name}] Upgrade failed, falling back to full install...")
             needs_install = True
+
+    held: list[str] = []
+    if needs_install and hold:
+        git_dependencies = set(_git_dependencies(tools)) - set(package_names.values())
+        held = sorted(
+            {n for n in hold if _canonical_name(n) in git_dependencies} | held_unpinned
+        )
+    if held:
+        print(
+            f"[{name}] A full install would fetch {', '.join(held)}, whose update "
+            "check failed. Run `llm-prompts update` once they are reachable.",
+            file=sys.stderr,
+        )
+        raise ExitReason("held_source_needs_install")
 
     if needs_install:
         print(f"\n[{name}] {' '.join(env.install_cmd)}")

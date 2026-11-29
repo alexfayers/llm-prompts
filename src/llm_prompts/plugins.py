@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from pathlib import Path
 from typing import Any
 
@@ -254,8 +254,8 @@ def _pull_one_plugin_source(plugin: dict[str, Any]) -> list[str]:
     return []
 
 
-def pull_plugin_sources() -> None:
-    """Refresh every cloned plugin checkout to its upstream tip, in parallel.
+def pull_plugin_sources(hold: Collection[str] = ()) -> None:
+    """Refresh every cloned plugin checkout, except those named in ``hold``, to its upstream tip, in parallel.
 
     All git failures are non-fatal: a note is printed and the other plugins are
     still processed. See :func:`_pull_one_plugin_source` for the per-checkout
@@ -264,7 +264,9 @@ def pull_plugin_sources() -> None:
     from functools import partial
 
     pulls: list[Callable[[], list[str]]] = [
-        partial(_pull_one_plugin_source, plugin) for plugin in _load_plugins()
+        partial(_pull_one_plugin_source, plugin)
+        for plugin in _load_plugins()
+        if plugin.get("name") not in hold
     ]
     for result in _run_parallel_ordered(pulls):
         for line in result:
