@@ -4,7 +4,7 @@ import { Type } from "typebox";
 
 const PARAMETERS = Type.Object({
 	instructions: Type.String({
-		description: "Summary the compacted context is replaced by. Name the open tasks, asks and decisions.",
+		description: "Summary the compacted context is replaced by. Name the open tasks, asks and decisions. Give each PR, issue, CI or merge state with the UTC time it was read, or leave it out.",
 	}),
 });
 
@@ -67,7 +67,7 @@ export default function (pi: ExtensionAPI) {
 		name: "compact_now",
 		label: "Compact now",
 		description:
-			"Compact this session's context. It ends the turn at once. `instructions` is the summary that replaces the old context. It MUST name the open tasks, asks and decisions. Messages that arrive later stay in context. The session continues automatically after compaction.",
+			"Compact this session's context. It ends the turn at once. `instructions` is the summary that replaces the old context. It MUST name the open tasks, asks and decisions, and give each PR, issue, CI or merge state with the UTC time it was read, or leave it out. Messages that arrive later stay in context. The session continues automatically after compaction.",
 		promptSnippet: "Compact the session context with a model-written summary",
 		parameters: PARAMETERS,
 		async execute(_toolCallId, params) {
