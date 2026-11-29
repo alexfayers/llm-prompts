@@ -20,12 +20,12 @@
 | src/llm\_prompts/benchmark/cell/prepare.py                                    |      117 |        4 |     97% |     77-80 |
 | src/llm\_prompts/benchmark/cell/shared.py                                     |       94 |        5 |     95% |64-65, 128-130 |
 | src/llm\_prompts/benchmark/cell/variants.py                                   |      272 |       14 |     95% |62-63, 176, 202-203, 232, 386-387, 430, 467-470, 472 |
-| src/llm\_prompts/benchmark/command.py                                         |      222 |        1 |     99% |        94 |
+| src/llm\_prompts/benchmark/command.py                                         |      221 |        1 |     99% |        94 |
 | src/llm\_prompts/benchmark/fail\_fast.py                                      |       54 |        0 |    100% |           |
 | src/llm\_prompts/benchmark/guard/\_\_init\_\_.py                              |        0 |        0 |    100% |           |
 | src/llm\_prompts/benchmark/guard/claude.py                                    |       26 |        1 |     96% |        64 |
 | src/llm\_prompts/benchmark/live\_view.py                                      |      114 |        1 |     99% |       176 |
-| src/llm\_prompts/benchmark/paths.py                                           |       52 |        1 |     98% |        69 |
+| src/llm\_prompts/benchmark/paths.py                                           |       62 |        1 |     98% |        84 |
 | src/llm\_prompts/benchmark/report/\_\_init\_\_.py                             |        0 |        0 |    100% |           |
 | src/llm\_prompts/benchmark/report/compare.py                                  |      363 |        3 |     99% |146, 359, 716 |
 | src/llm\_prompts/benchmark/report/render.py                                   |       98 |        0 |    100% |           |
@@ -117,7 +117,7 @@
 | tests/benchmark/test\_bench\_cell.py                                          |      243 |        4 |     98% |195, 318, 323, 435 |
 | tests/benchmark/test\_bench\_check\_sandbox.py                                |       59 |        0 |    100% |           |
 | tests/benchmark/test\_bench\_checks.py                                        |      204 |        0 |    100% |           |
-| tests/benchmark/test\_bench\_command.py                                       |      452 |        1 |     99% |       747 |
+| tests/benchmark/test\_bench\_command.py                                       |      459 |        1 |     99% |       764 |
 | tests/benchmark/test\_bench\_e2e.py                                           |       56 |       32 |     43% |38-40, 51-57, 61, 69-115 |
 | tests/benchmark/test\_bench\_env.py                                           |       58 |        0 |    100% |           |
 | tests/benchmark/test\_bench\_fail\_fast.py                                    |       42 |        0 |    100% |           |
@@ -128,7 +128,7 @@
 | tests/benchmark/test\_bench\_memory\_entry.py                                 |       43 |        0 |    100% |           |
 | tests/benchmark/test\_bench\_memory\_metrics.py                               |       31 |        0 |    100% |           |
 | tests/benchmark/test\_bench\_memory\_server.py                                |       87 |        1 |     99% |        86 |
-| tests/benchmark/test\_bench\_paths.py                                         |       13 |        0 |    100% |           |
+| tests/benchmark/test\_bench\_paths.py                                         |       18 |        0 |    100% |           |
 | tests/benchmark/test\_bench\_process.py                                       |      226 |        0 |    100% |           |
 | tests/benchmark/test\_bench\_real\_sandbox.py                                 |       59 |       36 |     39% |40, 72, 75-76, 79, 84-91, 97-111, 117-135 |
 | tests/benchmark/test\_bench\_repo\_checks.py                                  |      112 |        0 |    100% |           |
@@ -212,7 +212,7 @@
 | tests/watch/test\_runner.py                                                   |       84 |        0 |    100% |           |
 | tests/watch/test\_watch\_cli.py                                               |       51 |        0 |    100% |           |
 | tests/worker\_share.py                                                        |       54 |        1 |     98% |        21 |
-| **TOTAL**                                                                     | **38616** |  **824** | **98%** |           |
+| **TOTAL**                                                                     | **38637** |  **824** | **98%** |           |
 
 
 ## Setup coverage badge
