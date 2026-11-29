@@ -37,6 +37,27 @@ test("a session sends its totals once at its end, across a reload, and a session
 	assert.ok(wallMs >= inferenceMs + commandMs + userMs);
 });
 
+test("a reload keeps totals that an older version stored without the PR call set", async () => {
+	spawned.length = 0;
+	await ext.fire("session_start", { reason: "startup" });
+	await ext.fire("message_end", reply(usage(1000, 0, 0, 0.1)));
+	const stored = (globalThis as Record<symbol, { userMs?: number; clock: { prCalls?: Set<string>; idleSince?: number } }>)[Symbol.for("llm-prompts.session-telemetry")];
+	delete stored.userMs;
+	delete stored.clock.prCalls;
+	delete stored.clock.idleSince;
+	const reloaded = await load();
+	await reloaded.fire("session_start", { reason: "reload" });
+	const kept = (globalThis as Record<symbol, typeof stored>)[Symbol.for("llm-prompts.session-telemetry")];
+	assert.equal(kept.clock.idleSince, undefined);
+	await reloaded.fire("tool_execution_start", { toolCallId: "a", toolName: "bash", args: { command: "gh pr create" } });
+	await reloaded.fire("tool_execution_end", { toolCallId: "a", toolName: "bash", isError: false, result: { content: [{ type: "text", text: "https://github.com/octo/widgets/pull/1" }] } });
+	await reloaded.fire("session_shutdown", { reason: "quit" });
+
+	assert.deepEqual(JSON.parse(spawned[0].args[1]), { event: "pr_opened" });
+	const { calls, userMs } = JSON.parse(spawned[1].args[1]);
+	assert.deepEqual({ calls, userMs }, { calls: 1, userMs: 0 });
+});
+
 test("a session splits its wall time into model calls, tool calls and user waits, and reports each opened PR", async (t) => {
 	spawned.length = 0;
 	let now = 1_000_000;
