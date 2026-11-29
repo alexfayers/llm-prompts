@@ -36,7 +36,7 @@ Rules, skills, workflows and agents live under `src/llm_prompts/prompts/`.
 
 ## Pull requests
 
-- `main` is protected and merges by squash only.
+- `main` is protected and merges by squash only. A PR that changes `src/llm_prompts/prompts/` or the size limit code must be up to date with `main`. The rebase queue merges those PRs one at a time, and only with auto-merge on.
 - Work on your own branch in a `git worktree`. For a change under `src/llm_prompts/prompts/`, record the branch with `llm-prompts contribute` instead of pushing it:
 
 ```sh
