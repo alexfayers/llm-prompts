@@ -88,14 +88,14 @@
 | src/llm\_prompts/render\_template.py                                          |      170 |       14 |     92% |147, 433-434, 443-460, 472-476, 480 |
 | src/llm\_prompts/settings.py                                                  |       76 |        1 |     99% |        85 |
 | src/llm\_prompts/settings\_app.py                                             |      327 |       16 |     95% |71, 83, 107, 125, 184-185, 215, 243, 274, 300, 305-306, 336, 340, 379, 534 |
-| src/llm\_prompts/setup.py                                                     |      525 |       30 |     94% |231, 329-333, 344-348, 353, 362-369, 414, 463, 484-485, 531-532, 815-816, 962-963, 1106-1109, 1139-1140, 1143, 1206-1207 |
+| src/llm\_prompts/setup.py                                                     |      526 |       30 |     94% |231, 329-333, 344-348, 353, 362-369, 414, 463, 484-485, 531-532, 815-816, 962-963, 1106-1109, 1139-1140, 1143, 1206-1207 |
 | src/llm\_prompts/size\_guard.py                                               |      451 |       10 |     98% |363-364, 599-601, 636, 658, 662-664 |
 | src/llm\_prompts/size\_limits.py                                              |       67 |        1 |     99% |       155 |
 | src/llm\_prompts/size\_report.py                                              |      207 |        2 |     99% |  207, 209 |
 | src/llm\_prompts/skill\_injection.py                                          |       37 |        2 |     95% |    33, 36 |
 | src/llm\_prompts/squash\_subject.py                                           |        6 |        0 |    100% |           |
 | src/llm\_prompts/telemetry.py                                                 |      116 |        2 |     98% |   273-274 |
-| src/llm\_prompts/telemetry\_core.py                                           |      224 |        5 |     98% |72-73, 186-187, 423 |
+| src/llm\_prompts/telemetry\_core.py                                           |      242 |        6 |     98% |74-75, 173, 225-226, 461 |
 | src/llm\_prompts/tool\_paths.py                                               |       14 |        0 |    100% |           |
 | src/llm\_prompts/watch/\_\_init\_\_.py                                        |        0 |        0 |    100% |           |
 | src/llm\_prompts/watch/core/\_\_init\_\_.py                                   |        0 |        0 |    100% |           |
@@ -194,14 +194,14 @@
 | tests/test\_session\_start\_checklist.py                                      |       38 |        0 |    100% |           |
 | tests/test\_settings.py                                                       |       96 |        0 |    100% |           |
 | tests/test\_settings\_app.py                                                  |      171 |        0 |    100% |           |
-| tests/test\_setup.py                                                          |      432 |        0 |    100% |           |
+| tests/test\_setup.py                                                          |      437 |        0 |    100% |           |
 | tests/test\_shell\_rules.py                                                   |       47 |        0 |    100% |           |
 | tests/test\_size\_guard.py                                                    |      168 |        0 |    100% |           |
 | tests/test\_size\_report.py                                                   |      254 |        0 |    100% |           |
 | tests/test\_skill\_injection.py                                               |       36 |        0 |    100% |           |
 | tests/test\_squash\_subject.py                                                |        7 |        0 |    100% |           |
-| tests/test\_telemetry.py                                                      |      457 |        0 |    100% |           |
-| tests/test\_telemetry\_core.py                                                |      164 |        1 |     99% |       126 |
+| tests/test\_telemetry.py                                                      |      460 |        0 |    100% |           |
+| tests/test\_telemetry\_core.py                                                |      195 |        1 |     99% |       126 |
 | tests/test\_todos\_script.py                                                  |       88 |        0 |    100% |           |
 | tests/test\_tool\_paths.py                                                    |       27 |        0 |    100% |           |
 | tests/test\_uninstall.py                                                      |      186 |        0 |    100% |           |
@@ -212,7 +212,7 @@
 | tests/watch/test\_runner.py                                                   |       84 |        0 |    100% |           |
 | tests/watch/test\_watch\_cli.py                                               |       51 |        0 |    100% |           |
 | tests/worker\_share.py                                                        |       54 |        1 |     98% |        21 |
-| **TOTAL**                                                                     | **38343** |  **823** | **98%** |           |
+| **TOTAL**                                                                     | **38401** |  **824** | **98%** |           |
 
 
 ## Setup coverage badge

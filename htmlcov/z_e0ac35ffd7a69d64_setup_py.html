@@ -54,8 +54,8 @@
             </div>
         </aside>
         <h2>
-            <span class="text">525 statements &nbsp;</span>
-            <button type="button" class="run button_toggle_run" value="run" data-shortcut="r" title="Toggle lines run">495<span class="text"> run</span></button>
+            <span class="text">526 statements &nbsp;</span>
+            <button type="button" class="run button_toggle_run" value="run" data-shortcut="r" title="Toggle lines run">496<span class="text"> run</span></button>
             <button type="button" class="mis show_mis button_toggle_mis" value="mis" data-shortcut="m" title="Toggle lines missing">30<span class="text"> missing</span></button>
             <button type="button" class="exc show_exc button_toggle_exc" value="exc" data-shortcut="x" title="Toggle lines excluded">0<span class="text"> excluded</span></button>
         </h2>
@@ -65,7 +65,7 @@
             <a id="nextFileLink" class="nav" href="z_e0ac35ffd7a69d64_size_guard_py.html">&#xbb; next</a>
             &nbsp; &nbsp; &nbsp;
             <a class="nav" href="https://coverage.readthedocs.io/en/7.17.5">coverage.py v7.17.5</a>,
-            created at 2026-11-29 06:34 +0000
+            created at 2026-11-29 11:57 +0000
         </p>
         <aside class="hidden">
             <button type="button" class="button_next_chunk" data-shortcut="j"></button>
@@ -101,7 +101,7 @@
     <p class="run"><span class="n"><a id="t19" href="#t19">19</a></span><span class="t"><span class="key">from</span> <span class="nam">typing</span> <span class="key">import</span> <span class="nam">Any</span><span class="op">,</span> <span class="nam">NamedTuple</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t20" href="#t20">20</a></span><span class="t"><span class="key">from</span> <span class="nam">urllib</span><span class="op">.</span><span class="nam">parse</span> <span class="key">import</span> <span class="nam">unquote</span><span class="op">,</span> <span class="nam">urlparse</span>&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t21" href="#t21">21</a></span><span class="t">&nbsp;</span><span class="r"></span></p>
-    <p class="run"><span class="n"><a id="t22" href="#t22">22</a></span><span class="t"><span class="key">from</span> <span class="op">.</span> <span class="key">import</span> <span class="nam">home</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run"><span class="n"><a id="t22" href="#t22">22</a></span><span class="t"><span class="key">from</span> <span class="op">.</span> <span class="key">import</span> <span class="nam">home</span><span class="op">,</span> <span class="nam">telemetry_core</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t23" href="#t23">23</a></span><span class="t"><span class="key">from</span> <span class="op">.</span><span class="nam">exit_reason</span> <span class="key">import</span> <span class="nam">ExitReason</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t24" href="#t24">24</a></span><span class="t"><span class="key">from</span> <span class="op">.</span><span class="nam">network</span> <span class="key">import</span> <span class="nam">run_with_retries</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t25" href="#t25">25</a></span><span class="t"><span class="key">from</span> <span class="op">.</span><span class="nam">squash_subject</span> <span class="key">import</span> <span class="nam">squash_pr_number</span>&nbsp;</span><span class="r"></span></p>
@@ -1316,7 +1316,8 @@
     <p class="run"><span class="n"><a id="t1234" href="#t1234">1234</a></span><span class="t">        <span class="nam">print</span><span class="op">(</span><span class="str">&quot;\nAll tools installed successfully.&quot;</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t1235" href="#t1235">1235</a></span><span class="t">        <span class="nam">write_pyproject_stamp</span><span class="op">(</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t1236" href="#t1236">1236</a></span><span class="t">        <span class="nam">write_checkout_stamp</span><span class="op">(</span><span class="nam">tools</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
-    <p class="run"><span class="n"><a id="t1237" href="#t1237">1237</a></span><span class="t">    <span class="key">return</span> <span class="nam">changed</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run"><span class="n"><a id="t1237" href="#t1237">1237</a></span><span class="t">        <span class="nam">telemetry_core</span><span class="op">.</span><span class="nam">record_public_sources</span><span class="op">(</span><span class="nam">tools</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run"><span class="n"><a id="t1238" href="#t1238">1238</a></span><span class="t">    <span class="key">return</span> <span class="nam">changed</span>&nbsp;</span><span class="r"></span></p>
 </main>
 <footer>
     <div class="content">
@@ -1326,7 +1327,7 @@
             <a class="nav" href="z_e0ac35ffd7a69d64_size_guard_py.html">&#xbb; next</a>
             &nbsp; &nbsp; &nbsp;
             <a class="nav" href="https://coverage.readthedocs.io/en/7.17.5">coverage.py v7.17.5</a>,
-            created at 2026-11-29 06:34 +0000
+            created at 2026-11-29 11:57 +0000
         </p>
     </div>
 </footer>
