@@ -11,6 +11,7 @@ Decision order for touching this repo's own rule/skill/workflow/agent sources.
 ## 2. Scope
 
 - Generic across every project and person -> rule/skill. Specific to one person/repo/task -> memory, not here.
+- Every line MUST hold for any repo, tool and user.
 - A hook enforces with certainty; a rule/skill only requests compliance.
   Anything that genuinely must not happen, or any behaviour checkable at a tool call or lifecycle event, belongs in a hook, not a MUST/NEVER rule.
 - A behaviour a hook can only partly catch deterministically MUST stay a SHOULD rule, with the hook as a note.
