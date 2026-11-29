@@ -45,7 +45,7 @@
 | src/llm\_prompts/benchmark/transient.py                                       |       41 |        0 |    100% |           |
 | src/llm\_prompts/benchmark/types.py                                           |      236 |        0 |    100% |           |
 | src/llm\_prompts/claude\_models.py                                            |       23 |        0 |    100% |           |
-| src/llm\_prompts/cli.py                                                       |      950 |       65 |     93% |108-109, 135-136, 143-156, 262-263, 278-283, 425, 725, 728, 753, 780, 818, 857, 994, 1201-1203, 1216-1219, 1290-1299, 1872-1874, 1877-1883, 1895-1897, 1908-1914, 1924, 1929, 1941, 2111, 2141-2142, 2147 |
+| src/llm\_prompts/cli.py                                                       |      953 |       65 |     93% |108-109, 135-136, 143-156, 262-263, 283-288, 430, 730, 733, 758, 785, 823, 862, 999, 1206-1208, 1221-1224, 1295-1304, 1877-1879, 1882-1888, 1900-1902, 1913-1919, 1929, 1934, 1946, 2116, 2146-2147, 2152 |
 | src/llm\_prompts/clones.py                                                    |      145 |       12 |     92% |75, 93-94, 127-129, 182-184, 248, 266-267 |
 | src/llm\_prompts/collection\_size.py                                          |      133 |        3 |     98% |295-296, 500 |
 | src/llm\_prompts/colors.py                                                    |        6 |        0 |    100% |           |
@@ -94,8 +94,8 @@
 | src/llm\_prompts/size\_report.py                                              |      207 |        2 |     99% |  207, 209 |
 | src/llm\_prompts/skill\_injection.py                                          |       37 |        2 |     95% |    33, 36 |
 | src/llm\_prompts/squash\_subject.py                                           |        6 |        0 |    100% |           |
-| src/llm\_prompts/telemetry.py                                                 |      116 |        2 |     98% |   273-274 |
-| src/llm\_prompts/telemetry\_core.py                                           |      242 |        6 |     98% |74-75, 173, 225-226, 461 |
+| src/llm\_prompts/telemetry.py                                                 |      116 |        2 |     98% |   274-275 |
+| src/llm\_prompts/telemetry\_core.py                                           |      249 |        6 |     98% |74-75, 173, 254-255, 494 |
 | src/llm\_prompts/tool\_paths.py                                               |       14 |        0 |    100% |           |
 | src/llm\_prompts/watch/\_\_init\_\_.py                                        |        0 |        0 |    100% |           |
 | src/llm\_prompts/watch/core/\_\_init\_\_.py                                   |        0 |        0 |    100% |           |
@@ -141,7 +141,7 @@
 | tests/benchmark/test\_bench\_types.py                                         |       21 |        0 |    100% |           |
 | tests/benchmark/test\_bench\_variant.py                                       |      301 |        1 |     99% |       541 |
 | tests/benchmark/traces.py                                                     |        3 |        0 |    100% |           |
-| tests/conftest.py                                                             |      499 |       26 |     95% |176, 310-311, 314, 317, 320, 325, 381, 464-475, 480-482, 500-501, 515, 592-596, 688, 891, 931, 939, 1104, 1112 |
+| tests/conftest.py                                                             |      500 |       26 |     95% |178, 312-313, 316, 319, 322, 327, 383, 466-477, 482-484, 502-503, 517, 594-598, 690, 893, 933, 941, 1106, 1114 |
 | tests/test\_auto\_update.py                                                   |      216 |        0 |    100% |           |
 | tests/test\_build\_wave.py                                                    |      282 |        1 |     99% |       112 |
 | tests/test\_check\_reduction\_script.py                                       |       61 |        0 |    100% |           |
@@ -163,7 +163,7 @@
 | tests/test\_github\_api.py                                                    |      133 |        0 |    100% |           |
 | tests/test\_handoff\_block.py                                                 |       14 |        0 |    100% |           |
 | tests/test\_home.py                                                           |      163 |        0 |    100% |           |
-| tests/test\_hooks.py                                                          |      769 |        0 |    100% |           |
+| tests/test\_hooks.py                                                          |      771 |        0 |    100% |           |
 | tests/test\_inspect\_range\_script.py                                         |       89 |        0 |    100% |           |
 | tests/test\_install.py                                                        |     1748 |        0 |    100% |           |
 | tests/test\_install\_agents.py                                                |      668 |        0 |    100% |           |
@@ -200,7 +200,7 @@
 | tests/test\_size\_report.py                                                   |      254 |        0 |    100% |           |
 | tests/test\_skill\_injection.py                                               |       36 |        0 |    100% |           |
 | tests/test\_squash\_subject.py                                                |        7 |        0 |    100% |           |
-| tests/test\_telemetry.py                                                      |      460 |        0 |    100% |           |
+| tests/test\_telemetry.py                                                      |      497 |        0 |    100% |           |
 | tests/test\_telemetry\_core.py                                                |      195 |        1 |     99% |       126 |
 | tests/test\_todos\_script.py                                                  |       88 |        0 |    100% |           |
 | tests/test\_tool\_paths.py                                                    |       27 |        0 |    100% |           |
@@ -212,7 +212,7 @@
 | tests/watch/test\_runner.py                                                   |       84 |        0 |    100% |           |
 | tests/watch/test\_watch\_cli.py                                               |       51 |        0 |    100% |           |
 | tests/worker\_share.py                                                        |       54 |        1 |     98% |        21 |
-| **TOTAL**                                                                     | **38566** |  **824** | **98%** |           |
+| **TOTAL**                                                                     | **38616** |  **824** | **98%** |           |
 
 
 ## Setup coverage badge
