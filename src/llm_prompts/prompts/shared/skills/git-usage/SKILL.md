@@ -18,7 +18,7 @@ These rules MUST override others.
 - SHOULD commit early and often, right after each change; rule/skill/workflow/agent source edits MUST commit same-turn.
 - MUST run `git add` and `git commit` in one command via `&&`.
 - After staging explicit paths (not `git add -A`) and committing, MUST re-check `git -P status --short`. Anything still modified/untracked was missed - MUST `--fixup=<sha>` it in.
-- Before staging an edited file, MUST run `git -P diff <path>` for foreign unstaged hunks - `git add <path>` stages the WHOLE file (tell-tale: extra insertions).
+- Before staging an edited file, MUST run `git -P diff <path>` for foreign unstaged hunks - `git add <path>` stages the WHOLE file.
   MUST stage only your hunks with `git add -p <path>`, confirm with `git -P diff --cached <path>`.
   If a foreign hunk already reached an unpushed commit, MUST `git reset --soft HEAD~1` then re-stage with `-p`.
 - An unpushed commit (`git -P log --oneline @{u}..HEAD`) is not final - MAY amend, reword, squash, reorder, or drop.
@@ -26,7 +26,7 @@ These rules MUST override others.
   never `--amend`; autosquash only if every commit above the target is yours. Exception: the overlap is coincidental.
 - Same logical change also covers same-topic-different-angle, not just a bug fix - MUST fold it immediately: `--squash=<target>` when directly correcting (keeps both messages),
   `--fixup=<target>` for another angle (keeps the better message).
-- Before amending, MUST check `git -P log --oneline @{u}..HEAD`. Empty output means HEAD is already pushed - MUST NOT amend; make a new commit instead.
+- Before amending, MUST check `git -P log --oneline @{u}..HEAD`. Empty output means HEAD is pushed - MUST NOT amend. MUST make a new commit instead.
 - If using a focus chain, the last task MUST be committing the changes.
 - MUST work in a worktree, never the primary checkout or a fresh clone: `git worktree add -b <login>/<slug> ../<repo>-worktrees/<slug> origin/main`.
   Land: rebase onto `main`, `git merge --ff-only` on main, then drop the worktree and branch. llm-prompts, cline-hooks, mcp-memory: land via `llm-prompts contribute sync`.
