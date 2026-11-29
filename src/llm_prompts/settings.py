@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib
 import subprocess
 import sys
 from typing import Any, NamedTuple
@@ -26,10 +25,6 @@ SETTINGS = (
     Setting("telemetry", "enabled", True),
     Setting("reviews", "max_in_flight", DEFAULT_LIMIT),
     Setting("benchmark", "jobs", DEFAULT_JOBS),
-)
-_MISSING_EXTRA = (
-    "The settings editor needs the llm-prompts[tui] extra, which adds textual. "
-    "Run `llm-prompts settings --check` to print the config instead."
 )
 
 
@@ -122,13 +117,9 @@ def run(*, check: bool) -> None:
 
     Raises:
         ExitReason: ``config_invalid`` when the config has errors or is not
-            valid TOML, or ``other`` when the editor's extra is not installed.
+            valid TOML.
     """
     if not check and _has_terminal():
-        try:
-            importlib.import_module("textual")
-        except ImportError:
-            raise ExitReason("other", _MISSING_EXTRA) from None
         from .config_edit import load_doc
         from .settings_app import SettingsApp
 

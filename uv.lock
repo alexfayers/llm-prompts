@@ -396,13 +396,9 @@ dependencies = [
     { name = "jinja2" },
     { name = "platformdirs" },
     { name = "rich" },
+    { name = "textual" },
     { name = "tomlkit" },
     { name = "truststore" },
-]
-
-[package.optional-dependencies]
-tui = [
-    { name = "textual" },
 ]
 
 [package.dev-dependencies]
@@ -413,7 +409,6 @@ dev = [
     { name = "pytest-xdist" },
     { name = "pyyaml" },
     { name = "ruff" },
-    { name = "textual" },
     { name = "types-pyyaml" },
 ]
 
@@ -423,11 +418,10 @@ requires-dist = [
     { name = "jinja2", specifier = ">=3.1.6" },
     { name = "platformdirs", specifier = ">=4.11.7" },
     { name = "rich", specifier = ">=15.0.0" },
-    { name = "textual", marker = "extra == 'tui'", specifier = ">=8.2.8" },
+    { name = "textual", specifier = ">=8.2.8" },
     { name = "tomlkit", specifier = ">=0.15.3" },
     { name = "truststore", specifier = ">=0.10.5" },
 ]
-provides-extras = ["tui"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -437,7 +431,6 @@ dev = [
     { name = "pytest-xdist", specifier = ">=3.8.0" },
     { name = "pyyaml", specifier = ">=6.0.2" },
     { name = "ruff", specifier = ">=0.11.0" },
-    { name = "textual", specifier = ">=8.2.8" },
     { name = "types-pyyaml", specifier = ">=6.0.12" },
 ]
 

@@ -1460,7 +1460,7 @@ def _run_command(
     settings_parser.add_argument(
         "--check",
         action="store_true",
-        help="Print the config even in a terminal, without the tui extra.",
+        help="Print the config even in a terminal instead of opening the editor.",
     )
     update_parser = subparsers.add_parser(
         "update",
