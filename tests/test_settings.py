@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from conftest import FakeSubprocess, run_capturing_exit
 
+from llm_prompts import telemetry_core
 from llm_prompts.cli import main
 
 
@@ -47,6 +48,23 @@ def test_check_prints_values_with_defaults(
         "reviews.max_in_flight = 5 (default)\n"
         "reviews.repos.example/a = 2\n"
         "benchmark.jobs = 4 (default)\n"
+        "\n"
+        "Telemetry install id: none\n"
+    )
+
+
+def test_check_prints_the_telemetry_install_id(
+    isolated_config_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _write_config(isolated_config_dir, "[update]\nauto = true\n")
+    telemetry_core.update_state(install_id="example-install-id")
+
+    _run(monkeypatch, "--check")
+
+    assert capsys.readouterr().out.endswith(
+        "\nTelemetry install id: example-install-id\n"
     )
 
 

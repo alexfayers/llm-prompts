@@ -6,6 +6,7 @@ import subprocess
 import sys
 from typing import Any, NamedTuple
 
+from . import telemetry_core
 from .benchmark.command import DEFAULT_JOBS, at_least_one
 from .exit_reason import ExitReason
 from .guards.review_limit import DEFAULT_LIMIT
@@ -46,7 +47,7 @@ def _entries(title: str, entries: Any) -> list[str]:
 
 
 def report(config: dict[str, Any]) -> list[str]:
-    """Return the lines that show a parsed config's tools, plugins and settings."""
+    """Return the lines that show a parsed config's tools, plugins and settings, and the telemetry install id."""
     lines = [
         f"Config: {config_path()}",
         "",
@@ -67,7 +68,11 @@ def report(config: dict[str, Any]) -> list[str]:
                 f"reviews.repos.{scope} = {_toml_value(limit)}"
                 for scope, limit in table["repos"].items()
             )
-    return lines
+    return [
+        *lines,
+        "",
+        f"Telemetry install id: {telemetry_core.install_id() or 'none'}",
+    ]
 
 
 def _benchmark_errors(config: dict[str, Any]) -> list[str]:
