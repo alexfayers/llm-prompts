@@ -13,4 +13,6 @@
 - MUST NOT rewind over raw detail that later steps still need
 - The rewind summary MUST keep every finding, decision, open ask and unanswered fork `ASK:` line from the folded region,
   and MUST end by saying to keep using checkpoints (mark before a detour, rewind after it)
+- A rewind or `compact_now` summary MUST give each PR, issue, CI or merge state with the UTC time it was read (e.g. "PR #123 open at 14:02 UTC"), or leave it out.
+  Later steps MUST re-check a timed state live before acting on it
 {% endif %}

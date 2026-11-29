@@ -60,7 +60,7 @@ then {% if AGENT == "pi" %}present the plan{% else %}`EnterPlanMode`{% endif %}.
   or a task the approval wouldn't cover.
 {% if AGENT == "pi" %}
 - Past the context threshold, MUST first `checkpoint rewind` finished detours, then compact with `compact_now` and an `instructions` summary naming the open tasks, asks,
-  unanswered fork `ASK:` lines and decisions, only if that isn't enough.
+  unanswered fork `ASK:` lines and decisions, with each PR, issue, CI or merge state timed or left out, only if that isn't enough.
 - At a clean point - work small, committed, verified, nothing mid-flight - SHOULD run `compact_now` or persist the plan and TODOs as memory `task/` entities rather than asking the user to pick.
 {% else %}
 - At a clean handoff point - work small, committed, verified, nothing mid-flight - SHOULD run `handoff` or persist the plan and TODOs as memory `task/` entities rather than asking the user to pick.
