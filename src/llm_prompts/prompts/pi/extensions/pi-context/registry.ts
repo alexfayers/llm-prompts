@@ -112,10 +112,20 @@ export function mainToolsContext(): Promise<MainTools | undefined> {
 
 const REGISTRY_VERSION = 1;
 
+/** The file in a team's run dir where the team writes its members' state, for its lead's widget. */
+export const MEMBERS_FILE = "members.json";
+
 export class Registry {
 	readonly version = REGISTRY_VERSION;
 	private runs = new Map<string, Run>();
 	private listeners = new Set<(run: Run) => void>();
+
+	/** `membersFile` is where every change writes the runs, for the process that started this one. */
+	private membersFile: string | undefined;
+
+	constructor(membersFile = process.env.PI_CONTEXT_MEMBERS_FILE) {
+		this.membersFile = membersFile;
+	}
 
 	start(run: Run): Run {
 		if (process.env.PI_CONTEXT_RUN_ID) run.owner = process.env.PI_CONTEXT_RUN_ID;
@@ -160,6 +170,16 @@ export class Registry {
 	}
 
 	private notify(run: Run) {
+		if (this.membersFile) {
+			try {
+				const temp = `${this.membersFile}.tmp`;
+				fs.writeFileSync(temp, JSON.stringify(this.all()));
+				fs.renameSync(temp, this.membersFile);
+			} catch (error) {
+				// shortcut: a missing run dir drops the update, since the team's lead removed it, so upgrade if the lead's widget must never lag
+				if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+			}
+		}
 		for (const listener of this.listeners) listener(run);
 	}
 }
