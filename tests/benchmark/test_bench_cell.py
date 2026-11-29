@@ -191,6 +191,8 @@ def test_fork_audit_skips_the_session_transcripts_but_not_the_workspace(
             "f/seed.jsonl",
             "f/session/s.jsonl",
             "f/stub-prefix.json",
+            "f/lead-prefix.json",
+            "f/queued-entries.json",
             "kept/k.jsonl",
             "stubs/h/session/s.jsonl",
             "stubs/h/stub-prefix.json",

@@ -28,6 +28,8 @@ FORK_SESSIONS = (
     ".pi/agent/pi-context/*/seed.jsonl",
     ".pi/agent/pi-context/*/session",
     ".pi/agent/pi-context/*/stub-prefix.json",
+    ".pi/agent/pi-context/*/lead-prefix.json",
+    ".pi/agent/pi-context/*/queued-entries.json",
     ".pi/agent/pi-context/stubs/*/session",
     ".pi/agent/pi-context/stubs/*/stub-prefix.json",
     ".pi/agent/pi-context/kept",
@@ -35,7 +37,7 @@ FORK_SESSIONS = (
 
 
 def session_dirs(home: Path) -> list[Path]:
-    """Return the session transcripts under ``home``, with each fork's seed, session, stub prefix and kept copy."""
+    """Return the session transcripts under ``home``, with the files of each fork that copy its conversation."""
     forks = sorted(path for pattern in FORK_SESSIONS for path in home.glob(pattern))
     return [home / folder for folder in SESSION_DIRS] + forks
 
