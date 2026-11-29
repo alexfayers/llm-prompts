@@ -13,7 +13,7 @@
 | src/llm\_prompts/benchmark/agents/files.py                                    |       53 |        1 |     98% |        32 |
 | src/llm\_prompts/benchmark/agents/pi.py                                       |      264 |        2 |     99% |  270, 355 |
 | src/llm\_prompts/benchmark/cell/\_\_init\_\_.py                               |        0 |        0 |    100% |           |
-| src/llm\_prompts/benchmark/cell/audit.py                                      |      104 |        3 |     97% |     71-73 |
+| src/llm\_prompts/benchmark/cell/audit.py                                      |      104 |        3 |     97% |     80-82 |
 | src/llm\_prompts/benchmark/cell/env.py                                        |       26 |        0 |    100% |           |
 | src/llm\_prompts/benchmark/cell/home\_dirs.py                                 |       81 |        6 |     93% |60-63, 95, 105 |
 | src/llm\_prompts/benchmark/cell/memory.py                                     |      123 |        3 |     98% |   151-153 |
@@ -115,7 +115,7 @@
 | tests/benchmark/conftest.py                                                   |      192 |        0 |    100% |           |
 | tests/benchmark/test\_bench\_agents.py                                        |       69 |        0 |    100% |           |
 | tests/benchmark/test\_bench\_audit.py                                         |       80 |        0 |    100% |           |
-| tests/benchmark/test\_bench\_cell.py                                          |      247 |        4 |     98% |207, 331, 336, 448 |
+| tests/benchmark/test\_bench\_cell.py                                          |      247 |        4 |     98% |216, 340, 345, 457 |
 | tests/benchmark/test\_bench\_check\_sandbox.py                                |       59 |        0 |    100% |           |
 | tests/benchmark/test\_bench\_checks.py                                        |      204 |        0 |    100% |           |
 | tests/benchmark/test\_bench\_command.py                                       |      459 |        1 |     99% |       764 |
