@@ -4,7 +4,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
-import { copySession, coldArgs } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/fork.ts";
+import { copySession, coldArgs, rehomeSession } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/fork.ts";
 import { coldCard, ROLES } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/roles.ts";
 import { sessionFileOf } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/registry.ts";
 import { RpcChild } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/runner.ts";
@@ -28,7 +28,8 @@ after(() => server.close());
 
 const prefixOf = ({ messages, tools }: Request) => ({ system: messages.filter(({ role }) => role === "system" || role === "developer"), tools });
 
-test("a stub and a child that continues its session send the same system prompt and tools, also when the agent dir gains an entry between them", { timeout: 120_000 }, async () => {
+/** A temp agent dir on the stub provider, and a runner that starts a cold reader on `files` in `cwd` and sends it one message. */
+function coldHarness() {
 	const work = fs.mkdtempSync(path.join(os.tmpdir(), "stub-prompt-"));
 	const agentDir = path.join(work, "agent");
 	fs.mkdirSync(agentDir);
@@ -39,20 +40,25 @@ test("a stub and a child that continues its session send the same system prompt 
 	const cwd = path.join(work, "cwd");
 	fs.mkdirSync(cwd);
 	const role = ROLES.reader;
-	const run = async (files: string, session: string | undefined, message: string) => {
+	const run = async (files: string, session: string | undefined, message: string, at = cwd) => {
 		fs.mkdirSync(files, { recursive: true });
 		fs.writeFileSync(path.join(files, "card.md"), coldCard(role));
 		const handshake = path.join(files, "handshake.json");
 		if (!fs.existsSync(handshake)) fs.writeFileSync(handshake, JSON.stringify({ role: role.name }));
 		const child = RpcChild.start({
 			command: [PI],
-			cwd,
+			cwd: at,
 			args: [...coldArgs(role, { model: "stub/m", sessionDir: path.join(files, "session"), cardFile: path.join(files, "card.md"), skillsDir: path.join(agentDir, "skills"), session }), "-e", EXTENSION],
 			env: { ...process.env, PI_CODING_AGENT_DIR: agentDir, PI_CONTEXT_CHILD: handshake, PI_CONTEXT_ROLE: role.name, PI_SKIP_VERSION_CHECK: "1", PI_OFFLINE: "1" },
 		});
 		try { await child.prompt(message); } finally { await child.close(); }
 	};
+	return { work, agentDir, cwd, run };
+}
 
+test("a stub and a child that continues its session send the same system prompt and tools, also when the agent dir gains an entry between them", { timeout: 120_000 }, async () => {
+	requests.length = 0;
+	const { work, agentDir, run } = coldHarness();
 	const stubFiles = path.join(work, "stub");
 	await run(stubFiles, undefined, "shared text");
 	fs.mkdirSync(path.join(agentDir, "sessions", "pi-context"), { recursive: true });
@@ -64,4 +70,22 @@ test("a stub and a child that continues its session send the same system prompt 
 	assert.equal(requests.length, 2);
 	assert.match(JSON.stringify(prefixOf(requests[0])), /delegate rules[\s\S]*"reply"/);
 	assert.deepEqual(prefixOf(requests[1]), prefixOf(requests[0]));
+});
+
+test("a child continues a stub's session in its own directory after the stub's directory is removed", { timeout: 120_000 }, async () => {
+	requests.length = 0;
+	const { work, cwd, run } = coldHarness();
+	const stubDir = path.join(work, "stub-worktree");
+	fs.mkdirSync(stubDir);
+	const stubFiles = path.join(work, "stub");
+	await run(stubFiles, undefined, "shared text", stubDir);
+	fs.rmSync(stubDir, { recursive: true });
+	const childFiles = path.join(work, "child");
+	copySession(stubFiles, childFiles, true);
+	const session = sessionFileOf(childFiles, true)!;
+	rehomeSession(session, cwd);
+	assert.equal(JSON.parse(fs.readFileSync(session, "utf8").split("\n")[0]).cwd, cwd);
+	await run(childFiles, session, "Task: go");
+
+	assert.equal(requests.length, 2);
 });
