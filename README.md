@@ -95,7 +95,7 @@
 | src/llm\_prompts/size\_report.py                                              |      207 |        2 |     99% |  207, 209 |
 | src/llm\_prompts/skill\_injection.py                                          |       37 |        2 |     95% |    33, 36 |
 | src/llm\_prompts/squash\_subject.py                                           |        6 |        0 |    100% |           |
-| src/llm\_prompts/telemetry.py                                                 |      158 |        2 |     99% |   365-366 |
+| src/llm\_prompts/telemetry.py                                                 |      158 |        2 |     99% |   369-370 |
 | src/llm\_prompts/telemetry\_core.py                                           |      310 |       11 |     96% |79-80, 180, 261-262, 449-450, 488-490, 573 |
 | src/llm\_prompts/tool\_paths.py                                               |       14 |        0 |    100% |           |
 | src/llm\_prompts/watch/\_\_init\_\_.py                                        |        0 |        0 |    100% |           |
