@@ -40,6 +40,23 @@ export function seedEntries(branch: SessionEntry[], toolCallId: string): Session
 	return chained.map((entry, index) => ({ ...entry, parentId: chained[index - 1]?.id ?? null }));
 }
 
+type CappedEntry = SessionEntry & { type: "custom"; customType: string; data?: { ref: string; text: string } };
+const cappedText = (entries: SessionEntry[], ref: string) => (entries as CappedEntry[]).filter((entry) => entry.type === "custom" && entry.customType === "result-cap" && entry.data?.ref === ref).at(-1)?.data?.text;
+
+export const NAMED_REF_MAX_CHARS = 20_000;
+
+/** `text` with the text of each of the lead's result refs it names appended, up to `NAMED_REF_MAX_CHARS` each, so the fork can read them. Refs the fork's copied session `seen` already holds stay out. */
+export function withNamedRefs(branch: SessionEntry[], text: string, seen: SessionEntry[] = []): string {
+	const named = [...new Set(text.match(/\b(?:rc|fold)-[\w-]+(?:\/\d+)?/g) ?? [])];
+	const appended = named.flatMap((ref) => {
+		const full = cappedText(seen, ref) === undefined ? cappedText(branch, ref) : undefined;
+		if (full === undefined) return [];
+		const cut = full.length > NAMED_REF_MAX_CHARS ? `\n[cut at ${NAMED_REF_MAX_CHARS} of ${full.length} chars]` : "";
+		return [`Text of ref ${ref}:\n${full.slice(0, NAMED_REF_MAX_CHARS)}${cut}`];
+	});
+	return [text, ...appended].join("\n\n");
+}
+
 /** The model a fork's `model` names: a provider/id as given, or a tier alias from the installed `pi-context/models.json`. */
 export function resolveModel(model: string, agentDir = getAgentDir()): string {
 	if (model.includes("/")) return model;
@@ -743,7 +760,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 				const placed = { worktree: tree?.path, branch: tree?.branch, tree };
 				if (tooLarge) registry.update(runId, placed);
 				else registry.start({ id: runId, name, role: role.name, ...(source && { from: source.from ?? source.name, cacheKey: cacheKeyOf(files) }), ...((params as { [STUB_BUILD]?: true })[STUB_BUILD] && { stub: true }), model, state: "running", task: params.task!, ...placed, target, cwd: ctx.cwd, startedAt: Date.now() });
-				const message = `${worktreeLine(tree, role.writes ? home : undefined)}${summary ? `Summary of the session you fork from:\n${summary}\n\n` : ""}Task: ${params.task}`;
+				const message = `${worktreeLine(tree, role.writes ? home : undefined)}${summary ? `Summary of the session you fork from:\n${summary}\n\n` : ""}Task: ${withNamedRefs(ctx.sessionManager.getBranch(), params.task!, source || tooLarge || params.model ? [] : entries)}`;
 				const immediate = skipsQueue(source?.id);
 				const queued = slots.full && !immediate;
 				startRun(ctx, { id: runId, name, ref, role, tree, target, model, files }, { entries, message, resume: Boolean(source) }, immediate);
@@ -838,7 +855,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 		});
 		registry.update(run.id, { state: "running", task, tree, worktree: tree?.path, branch: tree?.branch, startedAt: Date.now(), endedAt: undefined, endedBy: undefined, outcome: undefined, notify: undefined, next: undefined });
 		const rewind = context > RESUME_REWIND_TOKENS ? `Your context is ~${thousands(context)} tokens. Before this task, checkpoint rewind the finished work of earlier tasks into a summary.\n` : "";
-		const message = `${worktreeLine(tree)}${rewind}Task: ${task}`;
+		const message = `${worktreeLine(tree)}${rewind}Task: ${withNamedRefs(ctx.sessionManager.getBranch(), task)}`;
 		startRun(ctx, { id: run.id, name: run.name, ref: `rc-fork-${run.name}-${toolCallId}`, role: ROLES[run.role as keyof typeof ROLES], tree, target: run.target ?? run.cwd, model: run.model, files: run.files }, { message, resume: true });
 		return { content: [{ type: "text" as const, text: `continued fork ${run.name} (background)` }], details: { name: run.name, runId: run.id } };
 	}
@@ -904,7 +921,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 			assertMayFork();
 			const isLiveFork = registry.live().some((run) => !run.stub && run.name === params.name);
 			if (!isLiveFork && registry.all().some((run) => run.name === params.name && canContinue(run))) return continueRun(ctx, params.name, params.message, toolCallId);
-			await background.steer(params.name, params.message);
+			await background.steer(params.name, isLiveFork ? withNamedRefs(ctx.sessionManager.getBranch(), params.message) : params.message);
 			return { content: [{ type: "text", text: `steered fork ${params.name}` }], details: { name: params.name } };
 		},
 	});
