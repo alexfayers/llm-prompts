@@ -103,6 +103,46 @@ describe("cwd move", () => {
 	});
 });
 
+describe("cwd change", () => {
+	const toolResult = { role: "toolResult", content: "ok", timestamp: 5 };
+	const textOf = (message: any) => JSON.stringify(message.content);
+
+	test("the changed cwd stays in the first message after the change across later turns", async () => {
+		const history = [...withCwd("/work/main"), system(3, { cwd: cwdSection("/work/other") }), user(4)];
+		const turnOne = (await handle(MID_CONVO_MODEL, history, true)).messages;
+		const turnTwo = (await handle(MID_CONVO_MODEL, [...history, toolResult, user(6)], true)).messages;
+		assert.deepEqual(turnOne.find((m: any) => m.role === "user").content[0], { type: "text", text: cwdSection("/work/main") });
+		assert.equal(textOf(turnOne.at(-1)), JSON.stringify([{ type: "text", text: "hi" }, { type: "text", text: cwdSection("/work/other") }]));
+		assert.equal(textOf(turnTwo[turnOne.length - 1]), textOf(turnOne.at(-1)));
+	});
+
+	test("a changed cwd with no later user message is added to the first message after the change", async () => {
+		const history = [...withCwd("/work/main"), system(3, { cwd: cwdSection("/work/other") }), toolResult];
+		const out = (await handle(MID_CONVO_MODEL, history, true)).messages;
+		assert.ok(textOf(out.at(-1)).includes(JSON.stringify(cwdSection("/work/other")).slice(1, -1)));
+	});
+
+	test("a changed cwd stays in the same message across tool loop requests", async () => {
+		const history = [...withCwd("/work/main"), system(3, { cwd: cwdSection("/work/other") }), toolResult];
+		const first = (await handle(MID_CONVO_MODEL, history, true)).messages;
+		const second = (await handle(MID_CONVO_MODEL, [...history, { role: "assistant", content: "x", timestamp: 6 }, { ...toolResult, timestamp: 7 }], true)).messages;
+		assert.equal(textOf(second[2]), textOf(first[2]));
+		assert.ok(textOf(second.at(-1)) === JSON.stringify("ok"));
+	});
+
+	test("a changed cwd adds no user message when the last message is a tool result", async () => {
+		const history = [...withCwd("/work/main"), system(3, { cwd: cwdSection("/work/other") }), toolResult];
+		const out = (await handle(MID_CONVO_MODEL, history, true)).messages;
+		assert.deepEqual(out.map((m: any) => m.role), ["system", "user", "toolResult"]);
+	});
+
+	test("a cwd that returns after a removal is added to the first message after the change", async () => {
+		const history = [...withCwd("/work/main"), system(3, { cwd: null }), user(4), system(5, { cwd: cwdSection("/work/main") }), user(6)];
+		const out = (await handle(MID_CONVO_MODEL, history, true)).messages;
+		assert.equal(textOf(out.at(-1)), JSON.stringify([{ type: "text", text: "hi" }, { type: "text", text: cwdSection("/work/main") }]));
+	});
+});
+
 describe("prefix drift alarm", () => {
 	const payload = (system: string, tools: string[]) => ({ system: [{ text: system }], toolConfig: { tools: tools.map((name) => ({ toolSpec: { name } })) } });
 
