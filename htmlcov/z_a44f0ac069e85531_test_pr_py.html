@@ -65,7 +65,7 @@
             <a id="nextFileLink" class="nav" href="z_a44f0ac069e85531_test_prompt_checks_entry_points_py.html">&#xbb; next</a>
             &nbsp; &nbsp; &nbsp;
             <a class="nav" href="https://coverage.readthedocs.io/en/7.17.5">coverage.py v7.17.5</a>,
-            created at 2026-11-29 14:34 +0000
+            created at 2026-11-29 14:43 +0000
         </p>
         <aside class="hidden">
             <button type="button" class="button_next_chunk" data-shortcut="j"></button>
@@ -91,7 +91,7 @@
     <p class="run"><span class="n"><a id="t9" href="#t9">9</a></span><span class="t"><span class="key">from</span> <span class="nam">unittest</span><span class="op">.</span><span class="nam">mock</span> <span class="key">import</span> <span class="nam">MagicMock</span><span class="op">,</span> <span class="nam">patch</span>&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t10" href="#t10">10</a></span><span class="t">&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t11" href="#t11">11</a></span><span class="t"><span class="key">import</span> <span class="nam">pytest</span>&nbsp;</span><span class="r"></span></p>
-    <p class="run"><span class="n"><a id="t12" href="#t12">12</a></span><span class="t"><span class="key">from</span> <span class="nam">conftest</span> <span class="key">import</span> <span class="nam">FakeSubprocess</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run"><span class="n"><a id="t12" href="#t12">12</a></span><span class="t"><span class="key">from</span> <span class="nam">conftest</span> <span class="key">import</span> <span class="nam">FakeSubprocess</span><span class="op">,</span> <span class="nam">spooled_events</span>&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t13" href="#t13">13</a></span><span class="t">&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t14" href="#t14">14</a></span><span class="t"><span class="key">from</span> <span class="nam">llm_prompts</span> <span class="key">import</span> <span class="nam">pr</span><span class="op">,</span> <span class="nam">telemetry_core</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t15" href="#t15">15</a></span><span class="t"><span class="key">from</span> <span class="nam">llm_prompts</span><span class="op">.</span><span class="nam">benchmark</span><span class="op">.</span><span class="nam">scenarios</span><span class="op">.</span><span class="nam">checks</span><span class="op">.</span><span class="nam">judge</span> <span class="key">import</span> <span class="nam">JudgeMissing</span>&nbsp;</span><span class="r"></span></p>
@@ -454,8 +454,8 @@
     <p class="pln"><span class="n"><a id="t372" href="#t372">372</a></span><span class="t">&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t373" href="#t373">373</a></span><span class="t">    <span class="nam">_review</span><span class="op">(</span><span class="nam">replies</span><span class="op">,</span> <span class="nam">after_fix</span><span class="op">=</span><span class="nam">after_fix</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t374" href="#t374">374</a></span><span class="t">&nbsp;</span><span class="r"></span></p>
-    <p class="run"><span class="n"><a id="t375" href="#t375">375</a></span><span class="t">    <span class="op">[</span><span class="nam">call</span><span class="op">]</span> <span class="op">=</span> <span class="nam">telemetry_popen</span><span class="op">.</span><span class="nam">call_args_list</span>&nbsp;</span><span class="r"></span></p>
-    <p class="run"><span class="n"><a id="t376" href="#t376">376</a></span><span class="t">    <span class="nam">event</span> <span class="op">=</span> <span class="nam">json</span><span class="op">.</span><span class="nam">loads</span><span class="op">(</span><span class="nam">telemetry_core</span><span class="op">.</span><span class="nam">resolve_versions</span><span class="op">(</span><span class="nam">call</span><span class="op">.</span><span class="nam">args</span><span class="op">[</span><span class="num">0</span><span class="op">]</span><span class="op">[</span><span class="num">3</span><span class="op">]</span><span class="op">)</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run"><span class="n"><a id="t375" href="#t375">375</a></span><span class="t">    <span class="op">[</span><span class="nam">spooled</span><span class="op">]</span> <span class="op">=</span> <span class="nam">spooled_events</span><span class="op">(</span><span class="nam">telemetry_popen</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run"><span class="n"><a id="t376" href="#t376">376</a></span><span class="t">    <span class="nam">event</span> <span class="op">=</span> <span class="nam">json</span><span class="op">.</span><span class="nam">loads</span><span class="op">(</span><span class="nam">telemetry_core</span><span class="op">.</span><span class="nam">resolve_versions</span><span class="op">(</span><span class="nam">json</span><span class="op">.</span><span class="nam">dumps</span><span class="op">(</span><span class="nam">spooled</span><span class="op">)</span><span class="op">)</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t377" href="#t377">377</a></span><span class="t">    <span class="nam">properties</span> <span class="op">=</span> <span class="nam">event</span><span class="op">[</span><span class="str">&quot;properties&quot;</span><span class="op">]</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t378" href="#t378">378</a></span><span class="t">    <span class="key">assert</span> <span class="nam">event</span><span class="op">[</span><span class="str">&quot;event&quot;</span><span class="op">]</span> <span class="op">==</span> <span class="str">&quot;pr_review&quot;</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t379" href="#t379">379</a></span><span class="t">    <span class="key">assert</span> <span class="op">{</span><span class="nam">k</span><span class="op">:</span> <span class="nam">properties</span><span class="op">[</span><span class="nam">k</span><span class="op">]</span> <span class="key">for</span> <span class="nam">k</span> <span class="key">in</span> <span class="nam">expected</span><span class="op">}</span> <span class="op">==</span> <span class="nam">expected</span>&nbsp;</span><span class="r"></span></p>
@@ -477,7 +477,7 @@
             <a class="nav" href="z_a44f0ac069e85531_test_prompt_checks_entry_points_py.html">&#xbb; next</a>
             &nbsp; &nbsp; &nbsp;
             <a class="nav" href="https://coverage.readthedocs.io/en/7.17.5">coverage.py v7.17.5</a>,
-            created at 2026-11-29 14:34 +0000
+            created at 2026-11-29 14:43 +0000
         </p>
     </div>
 </footer>
