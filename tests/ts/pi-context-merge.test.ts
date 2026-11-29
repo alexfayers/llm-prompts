@@ -231,6 +231,35 @@ describe("landing", () => {
 			assert.equal(git(repo, "rev-parse", "HEAD"), before);
 		});
 
+		async function stacked(name: string) {
+			const repo = originRepo(name);
+			git(repo, "push", "-q", "origin", "main:stack");
+			git(repo, "fetch", "-q", "origin");
+			const tree = await createWorktree(repo, path.join(scratch, "worktrees"), `own-${name}`, { base: "origin/stack", branch: "feature/own" });
+			commit(tree.path, "a.txt", "1", "pr work");
+			return { repo, tree };
+		}
+
+		test("lands by the branch push when a merge deleted the base branch on the remote", async () => {
+			const { repo, tree } = await stacked("base-gone");
+			git(tree.path, "push", "-q", "origin", "HEAD");
+			git(repo, "push", "-q", "origin", "--delete", "stack");
+			const landing = await land({ tree, first: done });
+			assert.equal(landing.state, "landed", landing.reason);
+			assert.match(landing.note ?? "", /landed on origin\/feature\/own by push/);
+		});
+
+		test("escalates and keeps the work when the base branch was deleted on the remote and the branch was not pushed", async () => {
+			const { repo, tree } = await stacked("base-gone-unpushed");
+			git(repo, "push", "-q", "origin", "--delete", "stack");
+			const landing = await land({ tree, first: done });
+			assert.equal(landing.state, "escalated");
+			assert.match(landing.reason ?? "", /feature\/own was not pushed/);
+			assert.equal(landing.removed, false);
+			assert.ok(fs.existsSync(tree.path));
+			assert.equal(git(repo, "rev-parse", "--verify", "--quiet", "refs/heads/feature/own"), git(tree.path, "rev-parse", "HEAD"));
+		});
+
 		test("escalates and keeps the work when the branch was not pushed", async () => {
 			const repo = originRepo("unpushed");
 			const tree = await own(repo, "own-unpushed");
