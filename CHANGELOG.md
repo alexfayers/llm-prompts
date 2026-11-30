@@ -1,5 +1,86 @@
 # Changelog
 
+## [0.13.0](https://github.com/alexfayers/llm-prompts/compare/v0.12.0...v0.13.0) (2026-11-30)
+
+
+### ⚠ BREAKING CHANGES
+
+* **contribute:** add review tiers to contribute ready ([#1026](https://github.com/alexfayers/llm-prompts/issues/1026))
+
+### Features
+
+* add an absolute bench gate that runs only ref B ([#1074](https://github.com/alexfayers/llm-prompts/issues/1074)) ([78b660f](https://github.com/alexfayers/llm-prompts/commit/78b660f3c32ad46040508f0ecb66091d14ae2a07))
+* add max_turns, max_tokens and max_cost bench checks ([#1071](https://github.com/alexfayers/llm-prompts/issues/1071)) ([5aa4da5](https://github.com/alexfayers/llm-prompts/commit/5aa4da50f0e3f203c9b9288af289025389879727))
+* **benchmark:** add pi feature scenarios with budgets ([#1077](https://github.com/alexfayers/llm-prompts/issues/1077)) ([24df4f6](https://github.com/alexfayers/llm-prompts/commit/24df4f62234b7b110f422f424ef250c94f6dbee3))
+* **benchmark:** measure warm and cold fork cost per main context size ([#987](https://github.com/alexfayers/llm-prompts/issues/987)) ([5d8e4bb](https://github.com/alexfayers/llm-prompts/commit/5d8e4bb2995ffd32b45f2941eb7c34ec6fdf666f))
+* **contribute:** add review tiers to contribute ready ([#1026](https://github.com/alexfayers/llm-prompts/issues/1026)) ([2f9c5cb](https://github.com/alexfayers/llm-prompts/commit/2f9c5cbad0aeed848e237e784aa5a804cab63104))
+* **contribute:** report blocked labels on a ready PR ([#992](https://github.com/alexfayers/llm-prompts/issues/992)) ([ea8542c](https://github.com/alexfayers/llm-prompts/commit/ea8542c785315a7810cf302905b966d39afb23ce))
+* **fork:** remove the shared tasks stub ([#983](https://github.com/alexfayers/llm-prompts/issues/983)) ([b5ed066](https://github.com/alexfayers/llm-prompts/commit/b5ed066570121db7452d3e09b28d5da5abe355c7))
+* **fork:** start a fork cold with a summary when its mode is cold ([#1073](https://github.com/alexfayers/llm-prompts/issues/1073)) ([cdf20ff](https://github.com/alexfayers/llm-prompts/commit/cdf20ff2d05f9bed9ef70bad2fb4e59627c2e379))
+* **git-usage:** commit from the repo directory instead of git -C ([#1041](https://github.com/alexfayers/llm-prompts/issues/1041)) ([58972e1](https://github.com/alexfayers/llm-prompts/commit/58972e175f11608f27c090ca2e40fa4762b2d457))
+* **pi-context:** show warm or cold and the fork tree in the fork widget ([#1039](https://github.com/alexfayers/llm-prompts/issues/1039)) ([bc286c9](https://github.com/alexfayers/llm-prompts/commit/bc286c9983a4eda56011ff7c49e13984bf37cdb5))
+* **pi:** add an --orchestrate flag that limits the top-level session to coordination ([#948](https://github.com/alexfayers/llm-prompts/issues/948)) ([550d197](https://github.com/alexfayers/llm-prompts/commit/550d197dfa6e98828198e1bba70dd0529de86af7))
+* **pi:** let writer forks call every MCP tool, and reader forks call read-named ones ([#950](https://github.com/alexfayers/llm-prompts/issues/950)) ([e8c35d4](https://github.com/alexfayers/llm-prompts/commit/e8c35d47ff0c6411f98d8c35bd46a57e68db32d7))
+* **pi:** show the Herdr pane as working while forks run ([#956](https://github.com/alexfayers/llm-prompts/issues/956)) ([ae9490c](https://github.com/alexfayers/llm-prompts/commit/ae9490c403cf26509def0fc4a5d64c4a360aeadc))
+* **rules:** give PR and issue states in summaries with the time they were read ([#980](https://github.com/alexfayers/llm-prompts/issues/980)) ([bb3776e](https://github.com/alexfayers/llm-prompts/commit/bb3776e29da2146448f2a588268154b194b0fdd7))
+* **rules:** give warm forks a one-line task instead of the full spawn contract ([#963](https://github.com/alexfayers/llm-prompts/issues/963)) ([9ab9622](https://github.com/alexfayers/llm-prompts/commit/9ab9622c84b4824725e14ebc6ad8582d5a73582e))
+* **rules:** restore three rules from local-only branches ([#943](https://github.com/alexfayers/llm-prompts/issues/943)) ([aab1e21](https://github.com/alexfayers/llm-prompts/commit/aab1e2118da84dbba107c8eb41fd2ee16b180ce4))
+* **settings:** install textual by default so the settings editor always works ([#958](https://github.com/alexfayers/llm-prompts/issues/958)) ([1c609e9](https://github.com/alexfayers/llm-prompts/commit/1c609e96fb393b3ad5680bbd6cc1853af98b7bc2))
+* **settings:** print the telemetry install id in settings --check ([#1031](https://github.com/alexfayers/llm-prompts/issues/1031)) ([8a15055](https://github.com/alexfayers/llm-prompts/commit/8a15055f46a9c8b56bf1fc334b6f4cd52787b054))
+* **telemetry:** give every tool version one shape with a label ([#942](https://github.com/alexfayers/llm-prompts/issues/942)) ([a038de1](https://github.com/alexfayers/llm-prompts/commit/a038de1b9a0ccc3ede4f7099abe70030599d522f))
+* **telemetry:** send a session_end event with the session's usage counts ([#984](https://github.com/alexfayers/llm-prompts/issues/984)) ([349aee3](https://github.com/alexfayers/llm-prompts/commit/349aee300f9cfe5f136badb601d7f73167986053))
+* **telemetry:** send each pi session's fork mode ([#962](https://github.com/alexfayers/llm-prompts/issues/962)) ([7dd4664](https://github.com/alexfayers/llm-prompts/commit/7dd466410129ea89034489a7bfce912fbf91b20f))
+* **update:** keep updating the other sources when one source's check fails ([#986](https://github.com/alexfayers/llm-prompts/issues/986)) ([96a5759](https://github.com/alexfayers/llm-prompts/commit/96a5759d37ce09be5bfcd57f5fb0953308c90bac))
+* **update:** warn about unrecorded branches with work not on origin/main ([#941](https://github.com/alexfayers/llm-prompts/issues/941)) ([f778454](https://github.com/alexfayers/llm-prompts/commit/f778454bde33a38cfe05f92c01f9c3b1d30dde0c))
+
+
+### Bug Fixes
+
+* **benchmark:** drop removed features and default side B to HEAD ([#1069](https://github.com/alexfayers/llm-prompts/issues/1069)) ([dedc261](https://github.com/alexfayers/llm-prompts/commit/dedc261c9410fc8b7b3ee75accd740e981cd858e))
+* **benchmark:** pick a new run id when the id is already taken ([#977](https://github.com/alexfayers/llm-prompts/issues/977)) ([727ee79](https://github.com/alexfayers/llm-prompts/commit/727ee794b4335aa080f210847ef83669cfd59854))
+* **benchmark:** skip fork stub prefixes and kept sessions in the isolation audit ([#999](https://github.com/alexfayers/llm-prompts/issues/999)) ([bc2d5cb](https://github.com/alexfayers/llm-prompts/commit/bc2d5cb6a011b25414e35cb5762d55bd6a8b30f5))
+* **contribute:** list exits cleanly with no local checkouts ([#1040](https://github.com/alexfayers/llm-prompts/issues/1040)) ([4c23c79](https://github.com/alexfayers/llm-prompts/commit/4c23c79d3e77f12aaa873f0eb7e793703358c6de))
+* **fork:** send the stub's system prompt from a cold worker ([#982](https://github.com/alexfayers/llm-prompts/issues/982)) ([e2e8b24](https://github.com/alexfayers/llm-prompts/commit/e2e8b2479ad4b30aba30967a14831547fe59d67a))
+* **guards:** block a git push while a rebase is in progress or the branch holds nothing new ([#993](https://github.com/alexfayers/llm-prompts/issues/993)) ([9baec8a](https://github.com/alexfayers/llm-prompts/commit/9baec8adfcf389abd38fb22c2d167a7b81db82f5))
+* hide asks tools in non-interactive pi sessions ([#1066](https://github.com/alexfayers/llm-prompts/issues/1066)) ([02318fc](https://github.com/alexfayers/llm-prompts/commit/02318fc9445b2d7038ea63d73dec1a0423d81ada))
+* keep a resumed fork's prompt cache and name rewind misses ([#1057](https://github.com/alexfayers/llm-prompts/issues/1057)) ([4138768](https://github.com/alexfayers/llm-prompts/commit/41387682432db26e4a20808d982d9e8d8146c5f4))
+* name the signal and skip startup warnings in a benchmark failure reason ([#1072](https://github.com/alexfayers/llm-prompts/issues/1072)) ([ada6ae7](https://github.com/alexfayers/llm-prompts/commit/ada6ae7c7fe875e36e5fe9ea517a359d59cb1ea4))
+* **pi-context:** cut warm fork cache misses and cache write cost ([#1056](https://github.com/alexfayers/llm-prompts/issues/1056)) ([9ef91ca](https://github.com/alexfayers/llm-prompts/commit/9ef91ca19d8e7a3e80857ac3416721524360dec1))
+* **pi:** append the text of the lead's result refs a fork's task names ([#969](https://github.com/alexfayers/llm-prompts/issues/969)) ([68d498f](https://github.com/alexfayers/llm-prompts/commit/68d498fb3a8411b6a78ab64f7ab4de2af3ec9efd))
+* **pi:** drop the yoloMode key that pi-permission-system no longer reads ([#973](https://github.com/alexfayers/llm-prompts/issues/973)) ([2d143ed](https://github.com/alexfayers/llm-prompts/commit/2d143ede19a54cf92618fabdecbf91de3f1a8cbb))
+* **pi:** keep session telemetry working after a reload from an older version ([#967](https://github.com/alexfayers/llm-prompts/issues/967)) ([33f6e41](https://github.com/alexfayers/llm-prompts/commit/33f6e41bb0da56aa9d1f6d3f3b661afde0147704))
+* **pi:** keep the first cwd in the first user message so warm forks hit the prompt cache ([#1037](https://github.com/alexfayers/llm-prompts/issues/1037)) ([f8ed369](https://github.com/alexfayers/llm-prompts/commit/f8ed36948a0ee8833174645b268cd3656404ab79))
+* **pi:** land a writer fork by push when its base branch was deleted on the remote ([#971](https://github.com/alexfayers/llm-prompts/issues/971)) ([5aa2434](https://github.com/alexfayers/llm-prompts/commit/5aa2434463a48e3cf0f3c665d2c54ee33ea62f8b))
+* **pi:** let a team's writer take a branch and work in another checkout ([#981](https://github.com/alexfayers/llm-prompts/issues/981)) ([37970c3](https://github.com/alexfayers/llm-prompts/commit/37970c3fd607ed1a9cafb4f9c1ec41dcef393e2d))
+* **pi:** send fork permission asks to the lead session ([#976](https://github.com/alexfayers/llm-prompts/issues/976)) ([48ba53b](https://github.com/alexfayers/llm-prompts/commit/48ba53b303124ebc8d1e9a2831f2f9335091c56f))
+* **pi:** start a cold child in its own directory when the stub's worktree is gone ([#988](https://github.com/alexfayers/llm-prompts/issues/988)) ([d4a79f5](https://github.com/alexfayers/llm-prompts/commit/d4a79f59b5fd979316effc4d9801e178f1762786))
+* **pi:** stop asking for permission on git commit messages that hold push or -f ([#995](https://github.com/alexfayers/llm-prompts/issues/995)) ([475f707](https://github.com/alexfayers/llm-prompts/commit/475f70710746f0eca7aba85adb8a26b230fcb1af))
+* **pi:** tell delegates to put review findings in the reply's findings field ([#1028](https://github.com/alexfayers/llm-prompts/issues/1028)) ([59b7c49](https://github.com/alexfayers/llm-prompts/commit/59b7c4940035b6dc806e01cbbd51f579d9e10b4d))
+* **prompts:** push only when the user or the task says to ([#1004](https://github.com/alexfayers/llm-prompts/issues/1004)) ([4cf2a77](https://github.com/alexfayers/llm-prompts/commit/4cf2a77ecc4542fced02e6a1a8daa8a1a1d924ff))
+* quality-second-feature check and reworded directives in the edit skill ([#1068](https://github.com/alexfayers/llm-prompts/issues/1068)) ([ca14987](https://github.com/alexfayers/llm-prompts/commit/ca149871d02de10a5352529dae13628875da29d3))
+* **refine-plan:** have the lead validate evidence when a delegate cannot ([#952](https://github.com/alexfayers/llm-prompts/issues/952)) ([71e039a](https://github.com/alexfayers/llm-prompts/commit/71e039aa3c86e9cb7ed396856d5ab0f271f41280))
+* **rules:** trust the commit guard's tests-already-passed skip ([#1035](https://github.com/alexfayers/llm-prompts/issues/1035)) ([2abafca](https://github.com/alexfayers/llm-prompts/commit/2abafca9ada762f72d37927a6bea828e2c3cf0df))
+* **telemetry:** count fresh session starts as fresh ([#1032](https://github.com/alexfayers/llm-prompts/issues/1032)) ([4bfe9d0](https://github.com/alexfayers/llm-prompts/commit/4bfe9d0982751ed35c366fd330e037478d56d9bf))
+* **telemetry:** name only overlays from public GitHub repos ([#940](https://github.com/alexfayers/llm-prompts/issues/940)) ([59d0b3d](https://github.com/alexfayers/llm-prompts/commit/59d0b3dbe322caef5e3af96b967bbc21250b80c3))
+* **telemetry:** send nothing from dev runs ([#1003](https://github.com/alexfayers/llm-prompts/issues/1003)) ([a588c6c](https://github.com/alexfayers/llm-prompts/commit/a588c6cc3bdb78d2133fc11dac436775f86e4c79))
+* **telemetry:** spool events so a killed sender loses none ([#939](https://github.com/alexfayers/llm-prompts/issues/939)) ([2fc2c32](https://github.com/alexfayers/llm-prompts/commit/2fc2c327debf2f3c38ebdebb64e20659d1487f51))
+* **tests:** fail the Pi role size test with the install failure ([#1043](https://github.com/alexfayers/llm-prompts/issues/1043)) ([2d6e96a](https://github.com/alexfayers/llm-prompts/commit/2d6e96adb32d2dc848a72eff948200b755f44190))
+* **update:** list commit subjects without fetching trees one by one ([#1050](https://github.com/alexfayers/llm-prompts/issues/1050)) ([4f75a03](https://github.com/alexfayers/llm-prompts/commit/4f75a03af32671170ba952abd39cd2bac74317b2))
+* **update:** update pi when it is behind the pinned version ([#1044](https://github.com/alexfayers/llm-prompts/issues/1044)) ([9b02a55](https://github.com/alexfayers/llm-prompts/commit/9b02a55de3e713b7be09922ad506a557d5819804))
+* **watch:** keep ci pending while a machine commit status is pending ([#1000](https://github.com/alexfayers/llm-prompts/issues/1000)) ([b7ce8ad](https://github.com/alexfayers/llm-prompts/commit/b7ce8ad87216c7f8b7eb18b5f102a0955d2d0341))
+
+
+### Miscellaneous Chores
+
+* **deps:** lock file maintenance ([#1042](https://github.com/alexfayers/llm-prompts/issues/1042)) ([a1d96f1](https://github.com/alexfayers/llm-prompts/commit/a1d96f1da0168eea3e407103aca48e887bc88fc3))
+* **deps:** lock file maintenance ([#1046](https://github.com/alexfayers/llm-prompts/issues/1046)) ([35e3bac](https://github.com/alexfayers/llm-prompts/commit/35e3bac5dd8f31b32efb95686cae993491ac25a7))
+* **deps:** lock file maintenance ([#1049](https://github.com/alexfayers/llm-prompts/issues/1049)) ([3a545e0](https://github.com/alexfayers/llm-prompts/commit/3a545e0d0af394fac98fd1170286d6aaa54da194))
+* **deps:** update pi extensions ([#1022](https://github.com/alexfayers/llm-prompts/issues/1022)) ([49adff6](https://github.com/alexfayers/llm-prompts/commit/49adff624b4521774f71a4e82fed1d959b696140))
+* **deps:** update pi extensions ([#1038](https://github.com/alexfayers/llm-prompts/issues/1038)) ([4c331e7](https://github.com/alexfayers/llm-prompts/commit/4c331e7148efdd1427029d045104eae0a6babc8a))
+* sync shared files from llm-prompts-ci ([#1021](https://github.com/alexfayers/llm-prompts/issues/1021)) ([118dd33](https://github.com/alexfayers/llm-prompts/commit/118dd33383dc9cffb7a97212e48df9c5f5fa8343))
+* sync shared files from llm-prompts-ci ([#1047](https://github.com/alexfayers/llm-prompts/issues/1047)) ([44250b5](https://github.com/alexfayers/llm-prompts/commit/44250b53e1cd30f225d0f4470e0732d95af5848b))
+* sync shared files from llm-prompts-ci ([#949](https://github.com/alexfayers/llm-prompts/issues/949)) ([2df35cd](https://github.com/alexfayers/llm-prompts/commit/2df35cd5cf118f503306fce71e2c6f3029407f69))
+
 ## [0.12.0](https://github.com/alexfayers/llm-prompts/compare/v0.11.0...v0.12.0) (2026-11-29)
 
 
