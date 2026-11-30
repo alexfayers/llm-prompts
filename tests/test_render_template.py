@@ -9,6 +9,7 @@ from typing import ClassVar
 from unittest.mock import patch
 
 import pytest
+from cline_hooks.plugins.file_structure import MAX_FILES_PER_FOLDER
 from jinja2 import TemplateSyntaxError
 
 from llm_prompts.render_template import (
@@ -61,6 +62,24 @@ class TestSubstituteVariables:
         assert (
             substitute_variables('{% if has_command("tool") %}\nyes\n{% endif %}\n', {})
             == expected
+        )
+
+    def test_max_files_per_folder_reads_the_file_structure_limit(self) -> None:
+        assert substitute_variables("{{ max_files_per_folder }}", {}) == str(
+            MAX_FILES_PER_FOLDER
+        )
+
+    def test_review_instructions_copy_states_the_file_structure_limit(self) -> None:
+        instructions = (
+            Path(__file__).resolve().parents[1]
+            / ".github/instructions/review.instructions.md"
+        ).read_text(encoding="utf-8")
+
+        assert (
+            f"folder from {MAX_FILES_PER_FOLDER - 1} to {MAX_FILES_PER_FOLDER} files"
+            in instructions
+        ), (
+            "Update .github/instructions/review.instructions.md in alexfayers/llm-prompts-ci."
         )
 
     @pytest.mark.parametrize(

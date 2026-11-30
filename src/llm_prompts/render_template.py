@@ -13,6 +13,7 @@ from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from cline_hooks.plugins.file_structure import MAX_FILES_PER_FOLDER
 from jinja2 import Environment, Template, Undefined
 
 if TYPE_CHECKING:
@@ -240,6 +241,7 @@ def _setting(name: str) -> bool | int:
 
 _JINJA_ENV.globals["has_command"] = _has_command
 _JINJA_ENV.globals["setting"] = _setting
+_JINJA_ENV.globals["max_files_per_folder"] = MAX_FILES_PER_FOLDER
 
 
 def substitute_variables(content: str, variables: dict[str, str]) -> str:
