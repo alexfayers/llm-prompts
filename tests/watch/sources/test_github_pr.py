@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import subprocess
 from pathlib import Path
@@ -756,6 +757,66 @@ def test_gh_pr_comments_skip_a_bot_comment(github: FakeGithub) -> None:
     pull["comments"] = 2
     github.bodies[issue] += [{"id": 3, "user": None, "body": "why?"}]  # type: ignore[operator]
     assert source.poll()["comments"] == "i3"
+
+
+OWNER = {"login": "O", "type": "User"}
+REVIEW_CONFIG = "repos/o/r/contents/.github/review.json"
+
+
+def _approval_comments(github: FakeGithub) -> tuple[GithubPrSource, list[Any]]:
+    github.pr()
+    comments: list[Any] = []
+    github.bodies["repos/o/r/issues/7/comments?per_page=100"] = comments
+    return GithubPrSource("o/r", 7, None), comments
+
+
+def _comment(pull: Any, comments: list[Any], user: Any, body: str) -> None:
+    comments.append({"id": len(comments) + 1, "user": user, "body": body})
+    pull["comments"] = len(comments)
+
+
+def test_gh_pr_comments_skip_the_owner_approval_comment(github: FakeGithub) -> None:
+    config = base64.b64encode(json.dumps({"approvalComment": "approved"}).encode())
+    github.bodies[REVIEW_CONFIG] = {"content": config.decode()}
+    source, comments = _approval_comments(github)
+    pull = github.bodies["repos/o/r/pulls/7"]
+    first = source.poll()["comments"]
+
+    _comment(pull, comments, OWNER, " Approved\n")
+    assert source.poll()["comments"] == first
+
+    _comment(pull, comments, OWNER, "approved, but rename it")
+    assert source.poll()["comments"] == "i2"
+
+    _comment(pull, comments, HUMAN, "approved")
+    assert source.poll()["comments"] == "i2,i3"
+
+
+def test_gh_pr_comments_count_an_approval_without_a_review_config(
+    github: FakeGithub,
+) -> None:
+    source, comments = _approval_comments(github)
+    pull = github.bodies["repos/o/r/pulls/7"]
+    source.poll()
+
+    _comment(pull, comments, {"login": "bot", "type": "Bot"}, "report")
+    _comment(pull, comments, OWNER, "[LLM] fixed")
+    _comment(pull, comments, OWNER, "approved")
+    assert source.poll()["comments"] == "i3"
+
+
+def test_gh_pr_requests_a_missing_review_config_once_per_run(
+    github: FakeGithub,
+) -> None:
+    source, comments = _approval_comments(github)
+    pull = github.bodies["repos/o/r/pulls/7"]
+    _comment(pull, comments, HUMAN, "please rename")
+    source.poll()
+
+    _comment(pull, comments, HUMAN, "and retest")
+    source.poll()
+
+    assert [argv[3] for argv in github.requests].count(REVIEW_CONFIG) == 1
 
 
 def test_gh_pr_reads_comments_again_only_when_the_pr_count_changes(

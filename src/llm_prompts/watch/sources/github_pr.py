@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import re
 import time
@@ -11,7 +12,7 @@ from typing import Any, ClassVar, Self
 
 from ...telemetry_core import read_config
 from ..core.source import Fields, WatchError
-from .github_triage import is_bot, is_llm
+from .github_triage import is_expected
 from .rest import conditional_get
 
 FAILED_CONCLUSIONS = frozenset(
@@ -21,6 +22,7 @@ ADVISORY_CHECK = "automate / rebase-queue"
 ADVISORY_WORKFLOW = ".github/workflows/project-automation.yml"
 DEFAULT_IGNORED_STATUSES = ("codeowner-review",)
 PAGE = "?per_page=100"
+REVIEW_CONFIG = ".github/review.json"
 BOOLEAN = ["true", "false"]
 
 
@@ -185,6 +187,7 @@ class GithubPrSource:
         self._head = head
         self._cache: dict[str, tuple[str, Any, str | None]] = {}
         self._used: set[str] = set()
+        self._missing: set[str] = set()
 
     @classmethod
     def add_arguments(cls, parser: argparse.ArgumentParser) -> None:
@@ -247,12 +250,17 @@ class GithubPrSource:
         """Return the cached responses this run used."""
         return {path: self._cache[path] for path in self._used if path in self._cache}
 
-    def _get(self, path: str) -> tuple[Any, str | None]:
+    def _get(self, path: str, optional: bool = False) -> tuple[Any, str | None]:
         self._used.add(path)
+        if path in self._missing:
+            return None, None
         cached = self._cache.get(path)
         response = conditional_get(path, cached[0] if cached else None)
         if response.code == 304 and cached:
             return cached[1], cached[2]
+        if response.code == 404 and optional:
+            self._missing.add(path)
+            return None, None
         if response.code != 200:
             raise WatchError(f"GitHub request failed for {self.describe()}.")
         data = json.loads(response.body)
@@ -292,6 +300,15 @@ class GithubPrSource:
             if cached is not None and len(cached) == count
             else self._get_all(path)
         )
+
+    def _approval_comment(self) -> str | None:
+        """The approval comment text from the repo's review config, or None without one."""
+        data, _ = self._get(
+            f"repos/{self._repo}/contents/{REVIEW_CONFIG}", optional=True
+        )
+        if data is None:
+            return None
+        return str(json.loads(base64.b64decode(data["content"]))["approvalComment"])
 
     def _is_advisory(self, run: dict[str, Any]) -> bool:
         """Whether run is the rebase-queue job of the project automation workflow."""
@@ -345,6 +362,8 @@ class GithubPrSource:
         pull, _ = self._get(pulls)
         sha = pull["head"]["sha"]
         reviews = self._get_all(f"{pulls}/reviews{PAGE}")
+        approval = self._approval_comment() if pull.get("comments") else None
+        owner = self._repo.partition("/")[0]
         comments = [
             f"{kind}{comment['id']}"
             for kind, path, count in (
@@ -356,7 +375,7 @@ class GithubPrSource:
                 ("r", f"{pulls}/comments{PAGE}", pull.get("review_comments")),
             )
             for comment in self._comments(path, count or 0)
-            if not is_llm(comment) and not is_bot(comment)
+            if not is_expected(comment, owner, approval)
         ]
         if self._head and not sha.startswith(self._head):
             ci = "pending"
