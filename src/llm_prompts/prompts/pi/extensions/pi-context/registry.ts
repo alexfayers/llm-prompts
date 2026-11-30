@@ -36,6 +36,8 @@ export type Run = {
 	cacheKey?: string;
 	/** An automatic cold stub, which no `from`, `fork_resume` or `fork_steer` can continue. */
 	stub?: boolean;
+	/** The PI_CACHE_RETENTION the delegate runs with, which sets its prompt cache's lifetime. */
+	cacheRetention?: string;
 	/** The model of a cold worker. */
 	model?: string;
 	startedAt: number;
@@ -63,8 +65,11 @@ export const isLive = (run: Run): boolean => LIVE.includes(run.state);
 
 export const FINISHED: RunState[] = ["done", "found-it", "blocked", "failed"];
 
+/** The PI_CACHE_RETENTION a delegate of `role` runs with: main's for a team, short for every other role. */
+export const cacheRetentionOf = (role: string): string | undefined => (role === "team" ? process.env.PI_CACHE_RETENTION : "short");
+
 /** The milliseconds a finished run's prompt cache has left, 0 once expired, or undefined without a recorded request. */
-export const cacheLeftMs = (run: Run, now = Date.now()): number | undefined => (run.lastRequestAt === undefined ? undefined : Math.max(0, run.lastRequestAt + cacheLifetimeMs() - now));
+export const cacheLeftMs = (run: Run, now = Date.now()): number | undefined => (run.lastRequestAt === undefined ? undefined : Math.max(0, run.lastRequestAt + cacheLifetimeMs(run.cacheRetention ?? cacheRetentionOf(run.role)) - now));
 
 export const cacheText = (left: number): string => (left > 0 ? `cache ${Math.ceil(left / 60_000)}m` : "cache expired");
 
