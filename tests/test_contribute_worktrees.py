@@ -75,7 +75,7 @@ class Project:
         )
         subprocess.run(["git", "init", "-q", "-b", "main", str(self.repo)], check=True)
         git(self.repo, "remote", "add", "origin", str(self.origin))
-        self.commit(self.repo, "base.txt", "base\n", "chore: base")
+        self.commit_base(self.repo)
         git(self.repo, "push", "-q", "-u", "origin", "main")
         bin_dir = root / "bin"
         bin_dir.mkdir()
@@ -105,7 +105,7 @@ class Project:
         )
         subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
         git(repo, "remote", "add", "origin", str(origin))
-        self.commit(repo, "base.txt", "base\n", "chore: base")
+        self.commit_base(repo)
         git(repo, "push", "-q", "-u", "origin", "main")
         self.extra.append((name, repo, "src/prompts/"))
         return repo
@@ -133,6 +133,14 @@ class Project:
         }
         self.state = state
         self.save_state()
+
+    def commit_base(self, repo: Path) -> None:
+        """Commit the base file with the PR template, its checker and its limits."""
+        for path in contribute.PR_BODY_FILES:
+            (repo / path).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(Path(__file__).resolve().parents[1] / path, repo / path)
+        git(repo, "add", *contribute.PR_BODY_FILES)
+        self.commit(repo, "base.txt", "base\n", "chore: base")
 
     def commit(
         self, repo: Path, name: str, content: str, message: str, encoding: str = "utf-8"
@@ -2345,6 +2353,67 @@ def test_list_shows_each_entry_offline(
         in out
     )
     assert project.gh_calls() == []
+
+
+def test_list_names_a_base_without_the_limits_file_and_lists_the_other_tools(
+    project: Project, capsys: pytest.CaptureFixture[str]
+) -> None:
+    other = project.add_tool("other")
+    project.worktree("feat/a", "feat: a")
+    project.worktree("feat/b", "feat: b", repo=other)
+    project.run(branch="feat/a")
+    project.run("other", branch="feat/b")
+    git(project.repo, "rm", "-q", ".github/pr-body.json")
+    git(project.repo, "commit", "-q", "-m", "chore: drop limits")
+    git(project.repo, "push", "-q", "origin", "main")
+    capsys.readouterr()
+
+    assert contribute.list_targets(project.targets) == 1
+
+    out = capsys.readouterr().out
+    assert (
+        "tool: base has no .github/pr-body.json, wait for the llm-prompts-ci sync PR"
+        in out
+    )
+    assert "feat/b  local only  no PR  1 lines" in out
+
+
+def test_sync_names_a_base_without_the_pr_template(
+    project: Project, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project.worktree("feat/a", "feat: a")
+    project.run(branch="feat/a")
+    project.run(ready="feat/a")
+    git(project.repo, "rm", "-q", ".github/PULL_REQUEST_TEMPLATE.md")
+    git(project.repo, "commit", "-q", "-m", "chore: drop template")
+    git(project.repo, "push", "-q", "origin", "main")
+
+    assert project.run(apply=True) == 1
+
+    assert project.gh_calls("pr", "create") == []
+    assert (
+        "feat/a: base has no .github/PULL_REQUEST_TEMPLATE.md,"
+        " wait for the llm-prompts-ci sync PR"
+    ) in capsys.readouterr().out
+
+
+def test_sync_names_a_missing_node_instead_of_a_push_failure(
+    project: Project,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    project.worktree("feat/a", "feat: a")
+    project.run(branch="feat/a")
+    project.run(ready="feat/a")
+    which = shutil.which
+    monkeypatch.setattr(
+        shutil, "which", lambda name: None if name == "node" else which(name)
+    )
+
+    assert project.run(apply=True) == 1
+
+    assert project.gh_calls("pr", "create") == []
+    assert "feat/a: PR body check needs node on PATH" in capsys.readouterr().out
 
 
 def test_list_skips_an_entry_whose_branch_was_deleted_outside_sync(
