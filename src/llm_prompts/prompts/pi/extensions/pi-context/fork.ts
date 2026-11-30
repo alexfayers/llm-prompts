@@ -460,7 +460,7 @@ export function rehomeSession(session: string, cwd: string): void {
 const PER_MILLION_TOKENS = 1_000_000;
 const CHARS_PER_TOKEN = 4;
 
-type Price = { input: number; cacheRead: number };
+type Price = { input: number; cacheRead: number; cacheWrite: number };
 /** The prices of a cold worker's model, or of the session's model for a warm fork. Undefined where the registry does not know them. */
 const priceOf = (ctx: ExtensionContext, model?: string): Price | undefined => (model ? findModel(model, ctx.modelRegistry)?.cost : ctx.model?.cost);
 
@@ -470,12 +470,38 @@ const savedPrice = (ctx: ExtensionContext, run: Run): Price | undefined => {
 	return model ? priceOf(ctx, model) : undefined;
 };
 
-/** What a fresh fork on `model` would pay for its starting context, in dollars: a warm fork reads main's cached context, a cold worker writes its card and task uncached. Undefined without the model's prices. */
+/** Dollars per million tokens of a cache read. A cache read price of 0 means reads bill at the input price. */
+const readPrice = (price: Price) => price.cacheRead || price.input;
+/** Dollars per million tokens of a cache write. A cache write price of 0 means writes bill at the input price. */
+const writePrice = (price: Price) => price.cacheWrite || price.input;
+
+/** Tokens a cold fork starts with, measured: its prompt, the summary and the task. */
+const COLD_START_TOKENS = 35_000;
+/** Follow-up calls a fork makes after its start, measured per role. */
+const FOLLOW_UP_CALLS = { reader: 1, writer: 5 };
+
+/** What a fork of `role` costs in dollars over its life, warm on a `context` copy or cold with a summary: the cold side pays a summary call over `context`, then each follow-up call reads the side's context from the cache. Undefined without prices.
+ * shortcut: warm assumes main's cache is warm, so a lapsed cache favours cold more than this prices, upgrade when the cache time left is known here. */
+export function startCosts(price: Price | undefined, context: number, writes: boolean): { warm: number; cold: number } | undefined {
+	if (!price) return undefined;
+	const calls = FOLLOW_UP_CALLS[writes ? "writer" : "reader"];
+	const [read, write] = [readPrice(price), writePrice(price)];
+	const millionTokensCost = (tokensTimesPrice: number) => tokensTimesPrice / PER_MILLION_TOKENS;
+	return {
+		warm: millionTokensCost(context * read * (1 + calls)),
+		cold: millionTokensCost(context * write + COLD_START_TOKENS * (write + calls * read)),
+	};
+}
+
+/** What a fresh fork on `model` would pay to start, in dollars. Without `model`, the cheaper of reading a warm copy and writing a cold summary's start; with one, a cold worker writes its card and task uncached. Undefined without the model's prices. */
 function freshStartCost(ctx: ExtensionContext, role: Role, task: string, model?: string): number | undefined {
 	const price = priceOf(ctx, model);
 	if (!price) return undefined;
-	const tokensRead = model ? Math.ceil((coldCard(role).length + task.length) / CHARS_PER_TOKEN) : (ctx.getContextUsage()?.tokens ?? 0);
-	return (tokensRead * (model ? price.input : price.cacheRead)) / PER_MILLION_TOKENS;
+	if (!model) {
+		const context = ctx.getContextUsage()?.tokens ?? 0;
+		return (Math.min(context * readPrice(price), (context + COLD_START_TOKENS) * writePrice(price))) / PER_MILLION_TOKENS;
+	}
+	return (Math.ceil((coldCard(role).length + task.length) / CHARS_PER_TOKEN) * price.input) / PER_MILLION_TOKENS;
 }
 
 /** Lines naming every finished fork `fork_resume` would pick by name, of `role` in `dir`, with at most `WARM_FORK_MAX_TOKENS` of context, whose prompt cache is still warm and whose context costs less to read from the cache, at its own model's price, than `freshCost`, newest first, each with its context size and cache time left, or undefined. */
@@ -484,7 +510,7 @@ function cachedHint(runs: Run[], role: string, dir: string, priceOfRun: (run: Ru
 	const picked = new Map(runs.filter(canContinue).map((run) => [run.name, run]));
 	const cached = [...picked.values()].filter((run) => {
 		const price = priceOfRun(run);
-		return run.role === role && (run.target ?? run.cwd) === dir && (run.context ?? 0) <= WARM_FORK_MAX_TOKENS && (cacheLeftMs(run, now) ?? 0) > 0 && price !== undefined && ((run.context ?? 0) * price.cacheRead) / PER_MILLION_TOKENS < freshCost;
+		return run.role === role && (run.target ?? run.cwd) === dir && (run.context ?? 0) <= WARM_FORK_MAX_TOKENS && (cacheLeftMs(run, now) ?? 0) > 0 && price !== undefined && ((run.context ?? 0) * readPrice(price)) / PER_MILLION_TOKENS < freshCost;
 	});
 	if (!cached.length) return undefined;
 	const lines = cached.sort((a, b) => (b.lastRequestAt ?? 0) - (a.lastRequestAt ?? 0)).map((run) => `fork ${run.name}: ${tokens(run.context ?? 0)} ctx, ${cacheText(cacheLeftMs(run, now) ?? 0)} left`);
@@ -686,11 +712,13 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 			if (isTeam() && role.writes && params.branch === undefined) assertInside(base, home);
 			const target = sameDir(home, ctx.cwd) ? undefined : home;
 			const entries = seedEntries(ctx.sessionManager.getBranch(), toolCallId);
-			const tooLarge = !source && !params.model && (params.mode === "cold" || (ctx.getContextUsage()?.tokens ?? 0) > WARM_FORK_MAX_TOKENS);
+			const mainTokens = ctx.getContextUsage()?.tokens ?? 0;
+			const costs = !source && !params.model && params.mode === undefined ? startCosts(priceOf(ctx), mainTokens, role.writes) : undefined;
+			const tooLarge = !source && !params.model && (params.mode === "cold" || mainTokens > WARM_FORK_MAX_TOKENS || (costs !== undefined && costs.cold < costs.warm));
 			const model = source ? source.model : tooLarge ? `${ctx.model.provider}/${ctx.model.id}:${pi.getThinkingLevel()}` : params.model && resolveModel(params.model);
 			const runId = newRunId();
 			const ref = `rc-fork-${name}-${toolCallId}`;
-			const cold = tooLarge ? `fork ${name} cold on ${model} with a summary${params.mode === "cold" ? "" : `: context over ${WARM_FORK_MAX_TOKENS} tokens`}` : params.model && model ? coldLabel(name, params.model, model) : undefined;
+			const cold = tooLarge ? `fork ${name} cold on ${model} with a summary${params.mode === "cold" ? "" : mainTokens > WARM_FORK_MAX_TOKENS ? `: context over ${WARM_FORK_MAX_TOKENS} tokens` : ": cheaper than a copy"}` : params.model && model ? coldLabel(name, params.model, model) : undefined;
 			const hint = source ? undefined : cachedHint(registry.all(), role.name, target ?? ctx.cwd, (run) => savedPrice(ctx, run), freshStartCost(ctx, role, params.task, model));
 			const withHint = (text: string) => (hint ? `${text}\n${hint}` : text);
 			let queued = false;
