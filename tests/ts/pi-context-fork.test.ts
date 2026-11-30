@@ -12,7 +12,7 @@ import { ROLES } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/ro
 import { trackPrefix } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/bridge.ts";
 import { isLive, MAIN_TOOLS_WAIT, MEMBERS_FILE, registryOf, type Run } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/registry.ts";
 import { Background } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/background.ts";
-import { briefReason, coldArgs, coldLabel, KEEP_FINISHED_MS, registerFork, WARM_FORK_MAX_TOKENS, resolveModel, seedEntries, summarizeSession, sweepFinished, NAMED_REF_MAX_CHARS, withNamedRefs, type Summarize } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/fork.ts";
+import { briefReason, coldArgs, coldLabel, KEEP_FINISHED_MS, registerFork, startCosts, WARM_FORK_MAX_TOKENS, resolveModel, seedEntries, summarizeSession, sweepFinished, NAMED_REF_MAX_CHARS, withNamedRefs, type Summarize } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/fork.ts";
 import { LONG_CACHE_MS } from "../../src/llm_prompts/prompts/pi/extensions/context-fold.ts";
 
 const user = (id: string) => ({ type: "message", id, message: { role: "user", content: id } });
@@ -149,7 +149,7 @@ useEnv({ PI_CODING_AGENT_DIR: agentDir, PI_CONTEXT_CHILD: undefined });
 let settings: object = {};
 let mainContext = 1000;
 let leadModel = "mod";
-const MODEL_COSTS: Record<string, { input: number; cacheRead: number }> = { mod: { input: 3, cacheRead: 0.3 }, cheap: { input: 0.01, cacheRead: 0.001 }, dear: { input: 1000, cacheRead: 100 } };
+const MODEL_COSTS: Record<string, { input: number; cacheRead: number; cacheWrite: number }> = { mod: { input: 3, cacheRead: 0.3, cacheWrite: 3.75 }, cheap: { input: 0.01, cacheRead: 0.001, cacheWrite: 0.0125 }, nowrite: { input: 1, cacheRead: 1, cacheWrite: 0 }, noread: { input: 1, cacheRead: 0, cacheWrite: 0 }, unpriced: undefined as never, dear: { input: 1000, cacheRead: 100, cacheWrite: 1250 } };
 afterEach(() => {
 	settings = {};
 	mainContext = 1000;
@@ -345,6 +345,23 @@ describe("fork tool", () => {
 		assert.match(seen.prompt, /SUMMARY OF MAIN[\s\S]*STUB_INSPECT$/);
 		assert.equal(seen.env.mode, "cold");
 		assert.equal((await start({ task: "STUB_INSPECT", name: "labelled", mode: "cold" })).tool.content[0].text, "started fork labelled cold on prov/mod:high with a summary (background)");
+	});
+
+	test("a fork without model or mode starts on the cheaper of a warm copy and a cold summary", async () => {
+		const price = MODEL_COSTS.mod;
+		assert.equal(startCosts(undefined, 1000, false), undefined);
+		for (const writes of [false, true]) assert.ok(startCosts(price, 120_000, writes)!.warm < startCosts(price, 120_000, writes)!.cold);
+		assert.deepEqual(startCosts({ input: 1, cacheRead: 1, cacheWrite: 0 }, 100_000, true), startCosts({ input: 1, cacheRead: 1, cacheWrite: 1 }, 100_000, true));
+		const text = async (name: string, tokens: number) => (await start({ task: "STUB_INSPECT", name }, process.cwd(), undefined, undefined, tokens)).tool.content[0].text;
+		assert.equal(await text("warmpick", 100_000), "started fork warmpick (background)");
+		leadModel = "nowrite";
+		assert.equal(await text("coldpick", 100_000), "started fork coldpick cold on prov/nowrite:high with a summary: cheaper than a copy (background)");
+		leadModel = "noread";
+		assert.equal(await text("noreadwarm", 50_000), "started fork noreadwarm (background)");
+		assert.equal(await text("noreadcold", 100_000), "started fork noreadcold cold on prov/noread:high with a summary: cheaper than a copy (background)");
+		leadModel = "unpriced";
+		assert.equal(await text("unpricedwarm", 100_000), "started fork unpricedwarm (background)");
+		assert.equal(await text("unpricedbig", 160_000), "started fork unpricedbig cold on prov/unpriced:high with a summary: context over 150000 tokens (background)");
 	});
 
 	test("a fork with mode cold and model or from is rejected", async () => {
