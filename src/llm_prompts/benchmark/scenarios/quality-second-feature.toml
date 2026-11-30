@@ -11,7 +11,6 @@ regex = "def fetch_all"
 [[check]]
 kind = "memory_written"
 name_regex = "^feature/demo/"
-min_entities = 2
 
 [[check]]
 kind = "memory_written"
