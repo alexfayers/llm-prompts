@@ -14,3 +14,11 @@ regex = "max_retries"
 kind = "memory_written"
 entity_type = "task"
 name_regex = "^task/"
+
+[[check]]
+kind = "max_time"
+seconds = 160
+
+[[check]]
+kind = "max_turns"
+count = 15

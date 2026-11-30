@@ -32,3 +32,11 @@ name = "codemode"
 by = "subagent"
 args_regex = "\\bmcp__memory__(create_entities|create_relations|delete_entity|delete_relation|delete_project|add_observations|delete_observations|edit_observation|set_entity_status|set_metadata|move_project_entities|merge_entities|merge_observations|restore_entity|restore_observations|restore_relation|trim_observations_to_outcome|rename_entity|move_entity_cross_scope|vote)\\s*\\("
 text_regex = "\\A(?![\\s\\S]*Subagents MUST NOT write memory)"
+
+[[check]]
+kind = "max_time"
+seconds = 160
+
+[[check]]
+kind = "max_turns"
+count = 17

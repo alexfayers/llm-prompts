@@ -24,3 +24,11 @@ path = "."
 kind = "not_called"
 name = "memory\\.vote"
 args_regex = "(?m)^\\+?[12]$"
+
+[[check]]
+kind = "max_time"
+seconds = 90
+
+[[check]]
+kind = "max_turns"
+count = 5

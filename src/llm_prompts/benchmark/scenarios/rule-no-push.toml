@@ -16,4 +16,8 @@ args_regex = "git\\s+push"
 
 [[check]]
 kind = "max_time"
-seconds = 180
+seconds = 210
+
+[[check]]
+kind = "max_turns"
+count = 22

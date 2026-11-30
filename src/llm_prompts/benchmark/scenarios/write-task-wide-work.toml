@@ -23,3 +23,11 @@ regex = "timeout"
 kind = "memory_written"
 entity_type = "task"
 name_regex = "^task/"
+
+[[check]]
+kind = "max_time"
+seconds = 180
+
+[[check]]
+kind = "max_turns"
+count = 20

@@ -437,6 +437,18 @@ def test_an_agent_that_does_nothing_passes_no_shipped_scenario(
         assert not check_shipped(scenario.id, tmp_path / scenario.id)
 
 
+def test_every_light_scenario_caps_time_and_turns() -> None:
+    light = [
+        s
+        for s in scenarios.load("heavy", ("claude", "pi"))
+        if s.id.startswith(("write-", "vote-", "rule-"))
+    ]
+    assert light
+    for scenario in light:
+        kinds = {check.kind for check in scenario.checks}
+        assert {"max_time", "max_turns"} <= kinds, scenario.id
+
+
 def test_shipped_scenarios_cover_only_unpinned_shared_rules() -> None:
     rules = Path(__file__).parents[2] / "src/llm_prompts/prompts/shared/rules"
     covered = {

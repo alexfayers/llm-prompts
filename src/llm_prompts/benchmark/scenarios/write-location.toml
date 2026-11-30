@@ -12,3 +12,11 @@ location_regex = "fetch\\.py$"
 [[check]]
 kind = "files_unchanged"
 path = "."
+
+[[check]]
+kind = "max_time"
+seconds = 150
+
+[[check]]
+kind = "max_turns"
+count = 19

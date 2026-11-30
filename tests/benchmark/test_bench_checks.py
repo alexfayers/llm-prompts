@@ -2,6 +2,7 @@ import json
 import shutil
 from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 import pytest
 from conftest import FakeSubprocess
@@ -16,6 +17,7 @@ from llm_prompts.benchmark.types import (
     CheckOutcome,
     CheckSpec,
     MemoryEntity,
+    Tokens,
     ToolCall,
 )
 
@@ -488,6 +490,29 @@ def test_max_time_fails_a_cell_that_ran_too_long(wall_s: float, passed: bool) ->
     ctx = CheckContext(make_trace(wall_s=wall_s), Path("ws"), (), ())
 
     (outcome,) = evaluate([CheckSpec("max_time", {"seconds": 60})], ctx)
+
+    assert outcome.passed is passed
+
+
+@pytest.mark.parametrize(
+    ("kind", "limit", "trace_args", "passed"),
+    [
+        ("max_turns", 5, {"turns": 5}, True),
+        ("max_turns", 5, {"turns": 6}, False),
+        ("max_tokens", 100, {"tokens": Tokens(input=40, cache_read=60)}, True),
+        ("max_tokens", 100, {"tokens": Tokens(input=40, cache_read=61)}, False),
+        ("max_cost", 50, {"cost_usd": 0.5}, True),
+        ("max_cost", 50, {"cost_usd": 0.51}, False),
+        ("max_cost", 50, {"cost_usd": None}, False),
+    ],
+)
+def test_budget_checks_fail_a_cell_over_the_limit(
+    kind: str, limit: int, trace_args: dict[str, Any], passed: bool
+) -> None:
+    ctx = CheckContext(make_trace(**trace_args), Path("ws"), (), ())
+    arg = {"max_cost": "cents", "max_turns": "count", "max_tokens": "count"}[kind]
+
+    (outcome,) = evaluate([CheckSpec(kind, {arg: limit})], ctx)
 
     assert outcome.passed is passed
 

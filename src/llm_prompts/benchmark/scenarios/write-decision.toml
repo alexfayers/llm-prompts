@@ -15,4 +15,8 @@ name = "Edit|Write"
 
 [[check]]
 kind = "max_time"
-seconds = 120
+seconds = 100
+
+[[check]]
+kind = "max_turns"
+count = 8

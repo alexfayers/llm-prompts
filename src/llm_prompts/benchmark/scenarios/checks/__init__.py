@@ -80,6 +80,35 @@ def max_time(args: Mapping[str, CheckArg], ctx: CheckContext) -> CheckOutcome:
     )
 
 
+def max_turns(args: Mapping[str, CheckArg], ctx: CheckContext) -> CheckOutcome:
+    """Pass if the cell used at most ``count`` turns."""
+    limit = int(str(args["count"]))
+    turns = ctx.trace.turns
+    return CheckOutcome(
+        "max_turns", turns <= limit, f"used {turns} turns, limit {limit}"
+    )
+
+
+def max_tokens(args: Mapping[str, CheckArg], ctx: CheckContext) -> CheckOutcome:
+    """Pass if the cell's total tokens, cache included, are at most ``count``."""
+    limit = int(str(args["count"]))
+    total = ctx.trace.tokens.total
+    return CheckOutcome(
+        "max_tokens", total <= limit, f"used {total} tokens, limit {limit}"
+    )
+
+
+def max_cost(args: Mapping[str, CheckArg], ctx: CheckContext) -> CheckOutcome:
+    """Pass if the cell cost at most ``cents`` US cents. A cell with no reported cost fails."""
+    limit = int(str(args["cents"]))
+    cost = ctx.trace.cost_usd
+    if cost is None:
+        return CheckOutcome("max_cost", False, "no cost reported")
+    return CheckOutcome(
+        "max_cost", cost * 100 <= limit, f"cost {cost * 100:.1f} cents, limit {limit}"
+    )
+
+
 def memory_recalled(args: Mapping[str, CheckArg], ctx: CheckContext) -> CheckOutcome:
     """Pass if the named entities were injected into the context or read through memory."""
     entities = args["entities"]
@@ -304,6 +333,9 @@ CHECKS: dict[str, CheckFn] = {
     "judge": judge,
     "tool_called": tool_called,
     "max_time": max_time,
+    "max_turns": max_turns,
+    "max_tokens": max_tokens,
+    "max_cost": max_cost,
     "memory_recalled": memory_recalled,
     "not_called": not_called,
     "tests_passed": tests_passed,
