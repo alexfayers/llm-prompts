@@ -30,6 +30,16 @@ function digestParts(reply: string | Reply): { lines: { line: string; whole: boo
 	return { lines, cut: projected.cut };
 }
 
+/** The forks a digest message reports and its closing line, which its renderer shows collapsed. */
+export type DigestDetails = { forks: Pick<Run, "name" | "outcome" | "state" | "ref">[]; footer?: string };
+
+/** `[fork NAME CODE]`, the start of each digest entry. */
+const entryHeader = (run: DigestDetails["forks"][number]) => `[fork ${run.name} ${run.outcome ?? run.state}]`;
+
+/** One line per fork with its header and ref, then the footer. */
+export const collapseDigest = ({ forks, footer }: DigestDetails): string =>
+	[...forks.map((run) => [entryHeader(run), run.ref && `ref ${run.ref}`].filter(Boolean).join(" ")), footer].filter(Boolean).join("\n");
+
 /** One digest entry: the run, its code, the lines of its reply main keeps, a note and its ref. */
 export function digestLine(run: Run, reply: string | Reply, note?: string): string {
 	let room = MAX_BODY_CHARS;
@@ -46,5 +56,5 @@ export function digestLine(run: Run, reply: string | Reply, note?: string): stri
 		room -= line.length + 1;
 	}
 	if (cut) kept.push(`… (cut${run.ref ? `, result_fetch ${run.ref}` : ""})`);
-	return [`[fork ${run.name} ${run.outcome ?? run.state}]`, kept.join("\n"), note, run.ref && `ref ${run.ref}`].filter(Boolean).join(" ");
+	return [entryHeader(run), kept.join("\n"), note, run.ref && `ref ${run.ref}`].filter(Boolean).join(" ");
 }

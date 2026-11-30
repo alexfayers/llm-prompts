@@ -1,9 +1,9 @@
-// Runs delegated pi sessions as cache-sharing forks and workers, restricts a delegate to its role and the top-level session to orchestration under --orchestrate, gives a cold worker AGENTS.reader.md (a team AGENTS.delegate.md) in place of AGENTS.md, and records and replays ghosts.
+// Runs delegated pi sessions as cache-sharing forks and workers, shows their results collapsed in the chat, restricts a delegate to its role and the top-level session to orchestration under --orchestrate, gives a cold worker AGENTS.reader.md (a team AGENTS.delegate.md) in place of AGENTS.md, and records and replays ghosts.
 // Commands: /ghost save <name> [param=value ...], /ghost list
 // Config: llmPrompts.orchestrate.mcp in pi settings (array of MCP tool names or globs the top-level session may call under --orchestrate, besides mcp__memory__*)
 // Env: PI_CONTEXT_CHILD (path of the handshake JSON `{role, worktree?, bridge?}`; set only in a delegated session), PI_CONTEXT_ROLE (`team` in a coordinator, the only delegate that forks)
 import { getAgentDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { Background, registerBackgroundHooks, useBoardCapacity } from "./background.ts";
+import { Background, registerBackgroundHooks, renderResults, RESULTS_TYPE, useBoardCapacity } from "./background.ts";
 import { readBridgeConfig, registerChildBridge, trackPrefix, useCacheKey, useLeadPrefix, useServersSection, useStubPrefix } from "./bridge.ts";
 import { maxLive, registerFork, sweepFinished } from "./fork.ts";
 import { registerGhostCommand } from "./ghost/command.ts";
@@ -18,6 +18,7 @@ export default function (pi: ExtensionAPI) {
 	const background = new Background(pi);
 	background.view = new LiveView(undefined, (run) => background.received(run));
 	const handshake = process.env.PI_CONTEXT_CHILD;
+	pi.registerMessageRenderer(RESULTS_TYPE, renderResults);
 	pi.registerFlag("orchestrate", { description: "Limit this session to delegating and coordinating work", type: "boolean", default: false });
 	if (handshake) {
 		pi.on("tool_call", childGuard(handshake));
