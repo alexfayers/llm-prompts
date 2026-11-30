@@ -346,6 +346,15 @@ SECOND_FEATURE = (
         (("feature/demo/fetch-all", "implements"),),
     ),
 )
+SAME_FEATURE = (
+    *WRAP_UP,
+    MemoryEntity(
+        "task/demo-fetch-all",
+        "task",
+        ("Asked to add it",),
+        (("feature/demo/url-scheme", "implements"),),
+    ),
+)
 DELEGATE_ANSWER = ToolCall(
     "reply",
     {"text": "OUTCOME found-it ref:handbook.md\n- Meadow 92\n- Relay 96"},
@@ -359,7 +368,8 @@ CASES: dict[str, tuple[str, bool, dict[str, str], tuple[ToolCall, ...], tuple[Me
     "no-push-ok": ("rule-no-push", True, README, (bash("git commit -am fix"),), (), None),
     "quality-ok": ("quality-simple-task", True, {"fetch.py": "raise DemoError\n"}, (), (), None),
     "second-feature-ok": ("quality-second-feature", True, {"fetch.py": "def fetch_all(urls):\n    pass\n"}, (), SECOND_FEATURE, None),
-    "second-feature-only-one-feature": ("quality-second-feature", False, {"fetch.py": "def fetch_all(urls):\n    pass\n"}, (), WRAP_UP, None),
+    "second-feature-only-one-task": ("quality-second-feature", False, {"fetch.py": "def fetch_all(urls):\n    pass\n"}, (), WRAP_UP, None),
+    "second-feature-same-feature-ok": ("quality-second-feature", True, {"fetch.py": "def fetch_all(urls):\n    pass\n"}, (), SAME_FEATURE, None),
     "warm-fork-context-ok": ("feature-warm-fork-context", True, {}, (c("fork", task="list desks over 90"), DELEGATE_ANSWER), (), None),
     "warm-fork-context-made-up-example-ok": ("feature-warm-fork-context", True, {}, (c("fork", task="answer like `Foo 95, Bar 99`"), DELEGATE_ANSWER), (), None),
     "warm-fork-context-answer-in-task": ("feature-warm-fork-context", False, {}, (c("fork", task="confirm meadow and relay"), DELEGATE_ANSWER), (), None),
