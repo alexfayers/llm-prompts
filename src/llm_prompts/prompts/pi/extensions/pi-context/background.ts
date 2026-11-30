@@ -173,14 +173,16 @@ export class Background {
 		return this.registry.update(run.id, { state: "cancelled", endedAt: Date.now() });
 	}
 
-	/** The digest lines of the runs that finished since main last received them and the live fork count, as a results message, or undefined. A line stays unread until the run that received it settles. The forks and footer for the collapsed view are in `details`. */
+	/** The digest lines of the runs that finished since main last received them and the running and queued fork counts, as a results message, or undefined. A line stays unread until the run that received it settles. The forks and footer for the collapsed view are in `details`. */
 	digestMessage(): { customType: string; content: string; display: true; details: DigestDetails } | undefined {
 		const unread = this.registry.all().filter((run) => run.unread && this.delivered.get(run.id) !== run.unread).sort((a, b) => (a.endedAt ?? 0) - (b.endedAt ?? 0));
 		if (!unread.length) return undefined;
 		for (const run of unread) this.delivered.set(run.id, run.unread!);
 		this.view?.refresh();
-		const live = this.registry.live().length;
-		const footer = `${live} fork${live === 1 ? "" : "s"} still running.${this.slotsNote(live)}`;
+		const live = this.registry.live();
+		const queued = live.filter((run) => run.queued).length;
+		const running = live.length - queued;
+		const footer = `${running} fork${running === 1 ? "" : "s"} still running${queued ? `, ${queued} queued` : ""}.${this.slotsNote(running)}`;
 		const details = { forks: unread.map(digestFork), footer };
 		return { customType: RESULTS_TYPE, content: [...unread.map((run) => run.unread!), footer].join("\n"), display: true, details };
 	}
@@ -192,13 +194,13 @@ export class Background {
 		return ` [slots: ${Math.max(0, this.capacity.limit() - live)} free${ready.length ? ` | ready: ${ready.join(", ")}` : ""}]`;
 	}
 
-	/** One line per live fork that ran `intervalMs` since it started or was last noted, with its turns and last tool call. A fork with an `llm-prompts watch` call still running is skipped. Undefined when none. */
+	/** One line per live fork that ran `intervalMs` since it started or was last noted, with its turns and last tool call. A queued fork, or one with an `llm-prompts watch` call still running, is skipped. Undefined when none. */
 	checkIns(intervalMs: number, now = Date.now()): string | undefined {
 		const live = this.registry.live();
 		for (const id of this.checkedInAt.keys()) if (!live.some((run) => run.id === id)) this.checkedInAt.delete(id);
 		const lines = live.flatMap((run) => {
 			const { turns, lastCall, watching } = this.view?.progress(run.id) ?? { turns: 0, watching: false };
-			if (watching || now - (this.checkedInAt.get(run.id) ?? run.startedAt) < intervalMs) return [];
+			if (run.queued || watching || now - (this.checkedInAt.get(run.id) ?? run.startedAt) < intervalMs) return [];
 			this.checkedInAt.set(run.id, now);
 			const last = lastCall ? `, last call ${lastCall}` : "";
 			return [`[fork ${run.name}] still running after ${Math.floor((now - run.startedAt) / MINUTE_MS)}m, ${turns} turn${turns === 1 ? "" : "s"}${last}. Check on it with fork_steer, or stop it with fork_cancel.`];

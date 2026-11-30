@@ -650,7 +650,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 			fs.writeFileSync(path.join(run.files, QUEUED_ENTRIES), JSON.stringify(delegate.entries ?? []), { mode: 0o600 });
 			registry.update(runId, { files: run.files, queued: { message: delegate.message, resume: Boolean(delegate.resume), mode: run.mode } });
 		}
-		const running = slots.run(() => (registry.get(runId)?.queued && (registry.update(runId, { queued: undefined }), fs.rmSync(path.join(run.files, QUEUED_ENTRIES), { force: true })), runDelegate(pi, ctx, { role: run.role, mode: run.mode, name, ...delegate, signal: runSignal, command, runId, model: run.model, mcp, forward, worktree: tree?.path ?? (run.role.writes ? (run.target ?? homeOf(ctx)) : undefined), repo: tree?.repo, cwd: run.target, files: run.files, keep, continuable: true, onChild: (child) => background.attach(runId, child), onWarmup: (waiting) => background.view?.note(runId, waiting ? "waiting for cache" : undefined), onTurn })), runSignal);
+		const running = slots.run(() => (registry.get(runId)?.queued && (registry.update(runId, { queued: undefined, startedAt: Date.now() }), fs.rmSync(path.join(run.files, QUEUED_ENTRIES), { force: true })), runDelegate(pi, ctx, { role: run.role, mode: run.mode, name, ...delegate, signal: runSignal, command, runId, model: run.model, mcp, forward, worktree: tree?.path ?? (run.role.writes ? (run.target ?? homeOf(ctx)) : undefined), repo: tree?.repo, cwd: run.target, files: run.files, keep, continuable: true, onChild: (child) => background.attach(runId, child), onWarmup: (waiting) => background.view?.note(runId, waiting ? "waiting for cache" : undefined), onTurn })), runSignal);
 		background.follow(runId, running);
 		const onEnd = async (turn: Awaited<typeof running>) => {
 			const current = registry.get(runId);
@@ -826,7 +826,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 		assertMayStart(ROLES[run.role as keyof typeof ROLES]);
 		if (run.tree) await restoreWorktree(run.tree);
 		const { queued } = run;
-		registry.update(run.id, { state: "running", endedAt: undefined, endedBy: undefined, queued: undefined });
+		registry.update(run.id, { state: "running", endedAt: undefined, endedBy: undefined, queued: undefined, ...(queued && { startedAt: Date.now() }) });
 		const message = queued?.message ?? `${worktreeLine(run.tree)}Your session stopped before you finished. Continue the task from where you left off, and end by calling reply.`;
 		const delegate = queued ? { entries: JSON.parse(readText(path.join(run.files, QUEUED_ENTRIES)) ?? "[]") as SessionEntry[], message, resume: queued.resume } : { message, resume: true };
 		startRun(ctx, { id: run.id, name: run.name, ref: `rc-fork-${run.name}-${callId}`, role: ROLES[run.role as keyof typeof ROLES], tree: run.tree, target: run.target, model: run.model, files: run.files, reloaded, mode: queued?.mode ?? "resume" }, delegate);

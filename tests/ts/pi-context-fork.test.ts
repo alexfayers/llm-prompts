@@ -841,9 +841,11 @@ describe("fork tool", () => {
 			assert.equal(queued.content[0].text, "queued fork second (background): starts when a running fork finishes");
 			await new Promise((resolve) => setTimeout(resolve, 150));
 			assert.equal(sent.length, 0);
+			const opened = Date.now();
 			fs.writeFileSync(gate, "");
 			await eventually(() => sent.length === 2);
 			assert.deepEqual(sent.map(([message]) => message.content.split("]")[0]), ["[fork first done", "[fork second done"]);
+			assert.ok(registryOf().all().find((run) => run.name === "second")!.startedAt >= opened, "a queued fork's time starts when it gets a slot");
 		});
 
 		test("a missing or invalid forks.json leaves the limit at 10", async () => {
@@ -1071,7 +1073,9 @@ describe("fork tool", () => {
 			const before = JSON.parse(fs.readFileSync(path.join(run()!.files!, "queued-entries.json"), "utf8"));
 			assert.deepEqual(before.map((entry: any) => entry.id), ["u1", "a1", "r1", "a2"]);
 			branch.push(user("later"), assistantCalling("a3", "c3"));
+			const resumedAt = Date.now();
 			assert.equal((await tools.fork_resume.execute("r", { name: "waiting" }, undefined, undefined, ctx)).content[0].text, "resumed fork waiting (background)");
+			assert.ok(run()!.startedAt >= resumedAt);
 			await eventually(() => sent.length > 0);
 			assert.match(sent[0][0].content, /^\[fork waiting /);
 			const { seed, env } = JSON.parse(String((appended.find(([type, entry]) => type === "result-cap" && (entry as any).ref === run()!.ref)?.[1] as any).text).split("\n")[0].replace(/^echo: /, ""));

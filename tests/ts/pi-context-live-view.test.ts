@@ -29,7 +29,7 @@ test("the widget follows a background fork's events and clears when it ends", ()
 	const rendered = (widgets.at(-1) as any)(undefined, paint).render(200);
 	assert.equal(rendered[0], "<dim>Background forks");
 	background.view.window = 1_000_000;
-	assert.equal(background.view.lines(66_000, paint)?.[1], "<accent>\u25d1 <accent>*scout* <warning>[reader] <dim>1m05s \u00b7 1 turn \u00b7 feature-branch  <muted>bash: git diff --stat");
+	assert.equal(background.view.lines(66_000, paint)?.[1], "<accent>\u25d1 <accent>*scout* <warning>[reader] <dim>1m05s \u00b7 1 turn \u00b7 feature-branch<dim> \u00b7 ctx 43k/1M  <muted>bash: git diff --stat");
 	listeners.forEach((listener) => listener({ type: "message_end", message: { role: "assistant", content: [], usage: { input: 30_000, cacheRead: 10_000 } } }));
 	assert.match(background.view.lines(66_000, paint)?.[1] ?? "", /<error> · cache 25%/);
 	listeners.forEach((listener) => listener({ type: "message_end", message: { role: "assistant", content: [], usage: { input: 100_000, cacheRead: 500_000 } } }));
@@ -41,6 +41,14 @@ test("the widget follows a background fork's events and clears when it ends", ()
 	registry.update("r1", { state: "done" });
 	assert.equal(widgets.at(-1), undefined);
 	assert.equal(listeners.length, 0);
+});
+
+test("a queued fork's row says queued in place of its running time", () => {
+	const registry = new Registry();
+	const view = new LiveView(registry);
+	registry.start(run({ queued: { message: "m", resume: false } }));
+	const paint = { fg: (color: string, text: string) => `<${color}>${text}`, bold: (text: string) => `*${text}*` };
+	assert.equal(view.lines(66_000, paint)?.[1], "<dim>\u25cb <accent>*scout* <warning>[reader] <dim>queued");
 });
 
 test("finished forks fold into one summary row, each count in its outcome's color, while live forks keep their own rows", () => {
