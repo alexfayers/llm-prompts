@@ -4,8 +4,9 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
+import { describeMain } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/bridge.ts";
 import { copySession, coldArgs, rehomeSession } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/fork.ts";
-import { coldCard, ROLES } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/roles.ts";
+import { COLD_CARD, declaredRole, ROLES } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/roles.ts";
 import { sessionFileOf } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/registry.ts";
 import { RpcChild } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/runner.ts";
 
@@ -35,16 +36,16 @@ function coldHarness() {
 	fs.mkdirSync(agentDir);
 	fs.writeFileSync(path.join(agentDir, "AGENTS.md"), "main rules");
 	fs.writeFileSync(path.join(agentDir, "AGENTS.delegate.md"), "delegate rules");
+	fs.writeFileSync(path.join(agentDir, "AGENTS.reader.md"), "reader rules");
 	const { port } = server.address() as { port: number };
 	fs.writeFileSync(path.join(agentDir, "models.json"), JSON.stringify({ providers: { stub: { baseUrl: `http://127.0.0.1:${port}/v1`, apiKey: "x", api: "openai-completions", models: [{ id: "m" }] } } }));
 	const cwd = path.join(work, "cwd");
 	fs.mkdirSync(cwd);
-	const role = ROLES.reader;
-	const run = async (files: string, session: string | undefined, message: string, at = cwd) => {
+	const run = async (files: string, session: string | undefined, message: string, at = cwd, role: typeof ROLES.reader = ROLES.reader) => {
 		fs.mkdirSync(files, { recursive: true });
-		fs.writeFileSync(path.join(files, "card.md"), coldCard(role));
+		fs.writeFileSync(path.join(files, "card.md"), COLD_CARD);
 		const handshake = path.join(files, "handshake.json");
-		if (!fs.existsSync(handshake)) fs.writeFileSync(handshake, JSON.stringify({ role: role.name }));
+		if (!fs.existsSync(handshake)) fs.writeFileSync(handshake, handshakeOf(role, work));
 		const child = RpcChild.start({
 			command: [PI],
 			cwd: at,
@@ -69,7 +70,7 @@ test("a stub and a child that continues its session send the same system prompt 
 	await run(childFiles, sessionFileOf(childFiles, true), "Task: go");
 
 	assert.equal(requests.length, 2);
-	assert.match(JSON.stringify(prefixOf(requests[0])), /delegate rules[\s\S]*"reply"/);
+	assert.match(JSON.stringify(prefixOf(requests[0])), /reader rules[\s\S]*"reply"/);
 	assert.deepEqual(prefixOf(requests[1]), prefixOf(requests[0]));
 });
 
@@ -89,4 +90,29 @@ test("a child continues a stub's session in its own directory after the stub's d
 	await run(childFiles, session, "Task: go");
 
 	assert.equal(requests.length, 2);
+});
+
+/** The handshake runDelegate writes for `role`: the bridge description it cuts with the declared role. */
+const handshakeOf = (role: typeof ROLES.reader, work: string) => JSON.stringify({ role: role.name, bridge: { ...describeMain(mainPi, mainCtx, declaredRole(role)), socket: path.join(work, "unused.sock") } });
+const names = ["reply", "read", "bash", "edit", "write", "mcp__docs__search", "mcp__docs__write_page"];
+const mainPi = { getAllTools: () => names.map((name) => ({ name, description: name, parameters: {}, exposure: "visible" })), getActiveTools: () => names } as never;
+const mainCtx = { getSystemPrompt: () => "" } as never;
+
+test("a cold reader and a cold writer copied from one stub send the same system prompt and tools", { timeout: 120_000 }, async () => {
+	requests.length = 0;
+	const { work, run } = coldHarness();
+	const stubFiles = path.join(work, "stub");
+	await run(stubFiles, undefined, "shared text");
+	const stubPrefix = JSON.parse(fs.readFileSync(path.join(stubFiles, "stub-prefix.json"), "utf8"));
+	const sent = [];
+	for (const role of [ROLES.reader, ROLES.writer]) {
+		const files = path.join(work, role.name);
+		copySession(stubFiles, files, true);
+		fs.writeFileSync(path.join(files, "handshake.json"), handshakeOf(role, work));
+		await run(files, sessionFileOf(files, true), "Task: go", undefined, role);
+		sent.push(prefixOf(requests.at(-1)!));
+	}
+	assert.equal(requests.length, 3);
+	assert.deepEqual(sent[1], sent[0]);
+	assert.deepEqual(sent[0].tools, stubPrefix.tools);
 });

@@ -996,6 +996,7 @@ class _PiAgent(_CodexAgent):
     AGENTS_MD: ClassVar[str] = "AGENTS.md"
     DELEGATE_AGENTS_MD: ClassVar[str] = "AGENTS.delegate.md"
     READER_AGENTS_MD: ClassVar[str] = "AGENTS.reader.md"
+    WRITER_AGENTS_MD: ClassVar[str] = "AGENTS.writer.md"
 
 
 REMOVED_AGENTS = ("cline", "copilot")
@@ -2642,7 +2643,9 @@ class _PiRuleBundle:
                 conditional.setdefault(key, []).append(name)
         return conditional
 
-    def lead_text(self, *, delegate: bool = False, reader: bool = False) -> str:
+    def lead_text(
+        self, *, delegate: bool = False, reader: bool = False, writer: bool = False
+    ) -> str:
         """Return the global ``AGENTS.md`` text: the core and lead rules.
 
         Args:
@@ -2650,6 +2653,8 @@ class _PiRuleBundle:
                 ``AGENTS.delegate.md``.
             reader: Also leave out the ``audience: writer`` rules, for
                 ``AGENTS.reader.md``.
+            writer: Keep only the ``audience: writer`` rules, for
+                ``AGENTS.writer.md``.
 
         Returns:
             The selected rules joined in installed-filename order.
@@ -2663,6 +2668,7 @@ class _PiRuleBundle:
                 self.texts[name]
                 for name in self.lead_names()
                 if not self.roles[name] & left_out
+                and (not writer or _WRITER_AUDIENCE in self.roles[name])
             )
         )
 
@@ -3509,7 +3515,8 @@ def _install_pi_rule_files(bundle: _PiRuleBundle, rules_dir: Path) -> set[str]:
 def _install_pi_lead_rules(agent: _Agent, bundle: _PiRuleBundle) -> set[str]:
     """Write the global ``AGENTS.md`` holding the core and lead rules, and
     ``AGENTS.delegate.md`` holding them without the ``audience: main`` rules,
-    and ``AGENTS.reader.md`` also without the ``audience: writer`` rules.
+    ``AGENTS.reader.md`` also without the ``audience: writer`` rules, and
+    ``AGENTS.writer.md`` holding only the ``audience: writer`` rules.
 
     Also writes the ``load_when`` rule list when any rule declares a condition.
 
@@ -3525,18 +3532,20 @@ def _install_pi_lead_rules(agent: _Agent, bundle: _PiRuleBundle) -> set[str]:
     log("debug", f"[{agent.name}] Installing rules...")
     dest_dir = agent.dest_dir("rules")
     dest_dir.mkdir(parents=True, exist_ok=True)
-    for filename, delegate, reader in (
-        (_PiAgent.AGENTS_MD, False, False),
-        (_PiAgent.DELEGATE_AGENTS_MD, True, False),
-        (_PiAgent.READER_AGENTS_MD, True, True),
+    for filename, delegate, reader, writer in (
+        (_PiAgent.AGENTS_MD, False, False, False),
+        (_PiAgent.DELEGATE_AGENTS_MD, True, False, False),
+        (_PiAgent.READER_AGENTS_MD, True, True, False),
+        (_PiAgent.WRITER_AGENTS_MD, False, False, True),
     ):
-        output = bundle.lead_text(delegate=delegate, reader=reader)
+        output = bundle.lead_text(delegate=delegate, reader=reader, writer=writer)
         _write_if_changed(dest_dir / filename, output, filename, "rules")
     write_rendered_rules(agent.name, bundle.texts)
     installed = {
         _PiAgent.AGENTS_MD,
         _PiAgent.DELEGATE_AGENTS_MD,
         _PiAgent.READER_AGENTS_MD,
+        _PiAgent.WRITER_AGENTS_MD,
     }
     if conditional := bundle.conditional_names():
         _write_if_changed(
@@ -3567,6 +3576,7 @@ def _previous_pi_bundle_files(
         agents_md,
         agents_md.with_name(_PiAgent.DELEGATE_AGENTS_MD),
         agents_md.with_name(_PiAgent.READER_AGENTS_MD),
+        agents_md.with_name(_PiAgent.WRITER_AGENTS_MD),
     )
     return [
         f
@@ -5883,6 +5893,7 @@ def main(
                             _PiAgent.AGENTS_MD,
                             _PiAgent.DELEGATE_AGENTS_MD,
                             _PiAgent.READER_AGENTS_MD,
+                            _PiAgent.WRITER_AGENTS_MD,
                             _CONDITIONAL_RULES_FILE,
                         }
                         & {Path(f).name for f in previous_pi_bundle}

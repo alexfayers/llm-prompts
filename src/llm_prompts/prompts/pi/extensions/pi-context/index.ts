@@ -1,4 +1,4 @@
-// Runs delegated pi sessions as cache-sharing forks and workers, restricts a delegate to its role and the top-level session to orchestration under --orchestrate, gives a cold worker AGENTS.delegate.md in place of AGENTS.md, and records and replays ghosts.
+// Runs delegated pi sessions as cache-sharing forks and workers, restricts a delegate to its role and the top-level session to orchestration under --orchestrate, gives a cold worker AGENTS.reader.md (a team AGENTS.delegate.md) in place of AGENTS.md, and records and replays ghosts.
 // Commands: /ghost save <name> [param=value ...], /ghost list
 // Config: llmPrompts.orchestrate.mcp in pi settings (array of MCP tool names or globs the top-level session may call under --orchestrate, besides mcp__memory__*)
 // Env: PI_CONTEXT_CHILD (path of the handshake JSON `{role, worktree?, bridge?}`; set only in a delegated session), PI_CONTEXT_ROLE (`team` in a coordinator, the only delegate that forks)
