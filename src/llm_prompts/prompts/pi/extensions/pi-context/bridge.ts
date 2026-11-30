@@ -250,7 +250,11 @@ export function registerChildBridge(pi: ExtensionAPI, config: BridgeConfig): voi
 			},
 		});
 	}
-	pi.on("session_start", () => void pi.setActiveTools(config.activeTools));
+	pi.on("session_start", () => {
+		// pi keeps active tools in place and appends the rest, so clearing first gives main's order.
+		pi.setActiveTools([]);
+		pi.setActiveTools(config.activeTools);
+	});
 	pi.on("before_agent_start", ({ systemPromptOptions: { sections } }) => {
 		if (config.section) sections[SERVERS_SECTION] = config.section;
 		else delete sections[SERVERS_SECTION];

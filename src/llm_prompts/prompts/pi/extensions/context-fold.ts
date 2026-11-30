@@ -20,8 +20,8 @@ export const LONG_CACHE_MS = 60 * 60_000;
 /** pi.events channel that carries `{ messages }`, the request messages after an idle fold. */
 export const IDLE_FOLD_EVENT = "context-fold:idle";
 
-/** How long a prompt cache lives: an hour with PI_CACHE_RETENTION=long, otherwise five minutes. */
-export const cacheLifetimeMs = (): number => (process.env.PI_CACHE_RETENTION === "long" ? LONG_CACHE_MS : CACHE_MS);
+/** How long a prompt cache with `retention` lives: an hour for long, otherwise five minutes. */
+export const cacheLifetimeMs = (retention = process.env.PI_CACHE_RETENTION): number => (retention === "long" ? LONG_CACHE_MS : CACHE_MS);
 const CHARS_PER_TOKEN = 4;
 const NEVER_FOLDED = new Set(["checkpoint", "asks", "ask_user", "compact_now", "fork", "reload_now", "transcript"]);
 const MIN_RESULT_CHARS = 800;

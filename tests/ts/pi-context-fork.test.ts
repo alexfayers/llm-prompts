@@ -171,6 +171,17 @@ const eventually = async (done: () => boolean) => {
 	for (let attempt = 0; attempt < 500 && !done(); attempt++) await new Promise((resolve) => setTimeout(resolve, 10));
 };
 
+async function withLongRetention<T>(run: () => Promise<T>): Promise<T> {
+	const retention = process.env.PI_CACHE_RETENTION;
+	process.env.PI_CACHE_RETENTION = "long";
+	try {
+		return await run();
+	} finally {
+		if (retention === undefined) delete process.env.PI_CACHE_RETENTION;
+		else process.env.PI_CACHE_RETENTION = retention;
+	}
+}
+
 /** Waits for the runs a start result names, then gives their reply as a result. */
 async function settle(started: any, appended: unknown[][], sent: any[][]): Promise<any> {
 	if (started instanceof Error) return started;
@@ -418,6 +429,7 @@ describe("fork tool", () => {
 		assert.match(seen.env.runId, /^[0-9a-f]{8}$/);
 		assert.equal(seen.env.permissionParent, "main-id");
 		assert.equal(seen.env.membersFile, "");
+		assert.equal(seen.env.cacheRetention, "short");
 		assert.equal(registryOf().all().find((run) => run.id === seen.env.runId)?.state, "failed");
 		await fork({ task: "STUB_REPORT", name: "reported" });
 		await fork({ task: "STUB_CRASH", name: "crashed" });
@@ -1137,6 +1149,13 @@ describe("fork tool", () => {
 			const { tool } = await start({ task: "STUB_REPORT", name: "next" });
 			assert.equal(tool.content[0].text, "started fork next (background)");
 		});
+
+		test("the warm-fork hint counts a reader's five minute cache when main's cache lives an hour", async () => {
+			await withLongRetention(() => fork({ task: "STUB_REPORT", name: "aged" }));
+			registryOf().update(registryOf().all().find((run) => run.name === "aged")!.id, { lastRequestAt: Date.now() - 6 * 60_000 });
+			const { tool } = await withLongRetention(() => start({ task: "STUB_REPORT", name: "next" }));
+			assert.equal(tool.content[0].text, "started fork next (background)");
+		});
 	});
 
 	describe("with the MCP proxy", () => {
@@ -1295,13 +1314,14 @@ describe("fork tool", () => {
 
 		test("a team gets its own worktree and main's MCP bridge when the mcpProxy setting is false", async () => {
 			settings = { llmPrompts: { forks: { mcpProxy: false } } };
-			const { tool } = await fork({ task: "STUB_INSPECT", role: "team", name: "crew" }, repo);
+			const { tool } = await withLongRetention(() => fork({ task: "STUB_INSPECT", role: "team", name: "crew" }, repo));
 			const seen = JSON.parse(tool.content[0].text.split("\n")[0].replace(/^echo: /, ""));
 			assert.equal(seen.handshake.role, "team");
 			assert.match(seen.handshake.worktree, /\/crew$/);
 			assert.ok(seen.handshake.bridge.socket);
 			assert.ok(seen.args.includes("--no-mcp"));
 			assert.equal(path.basename(seen.env.membersFile), MEMBERS_FILE);
+			assert.equal(seen.env.cacheRetention, "long");
 		});
 
 		for (const role of ["writer", "team"] as const) {
