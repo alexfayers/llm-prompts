@@ -43,7 +43,7 @@ test = "just test"  # optional, local checkouts: run after update rebases local 
 - A local path is installed as a copy. `update` keeps its local commits on top of the newest release.
 - `setup` and `update` stop while an installed copy has edits a reinstall would lose.
 - `test` runs after `update` changes a local main. A failure or a timeout only prints a warning with how to undo it.
-- `llm-prompts settings --check` prints every key with its default.
+- `llm-prompts settings --check` prints every key with its default and the telemetry install id.
 
 ### Automatic updates
 
