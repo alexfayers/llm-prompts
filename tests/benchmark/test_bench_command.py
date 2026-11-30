@@ -612,7 +612,7 @@ def test_b_env_reaches_only_the_b_cells_environment_and_names_ref_b_in_the_repor
     (run_dir,) = (bench_dirs.state / "runs").iterdir()
     report = json.loads((run_dir / "report.json").read_text())
     assert (report["b"], report["b_env"]) == (
-        ":worktree",
+        "HEAD",
         {"MCP_MEMORY_FEATURE_FIRST_BLOCK": "0"},
     )
     assert {
@@ -626,14 +626,14 @@ def test_a_feature_runs_without_it_in_a_and_with_it_in_b_and_names_it_in_the_rep
 ) -> None:
     fake_agent.script("s1", trace=trace(tool_calls=OK))
 
-    run(features=("consult",))
+    run(features=("context-fold",))
 
     (run_dir,) = (bench_dirs.state / "runs").iterdir()
     report = json.loads((run_dir / "report.json").read_text())
-    assert report["features"] == ["consult"]
+    assert report["features"] == ["context-fold"]
     assert {
         p.cell.variant.label: dict(p.cell.variant.features) for p in fake_agent.executed
-    } == {"a": {"consult": False}, "b": {"consult": True}}
+    } == {"a": {"context-fold": False}, "b": {"context-fold": True}}
 
 
 @pytest.mark.parametrize(
@@ -670,13 +670,13 @@ def test_a_cell_is_not_reused_after_the_measured_features_change(
     builds: Builds, add: Any, fake_agent: FakeAgent, run_ids: None
 ) -> None:
     fake_agent.script("s1", trace=trace(tool_calls=OK))
-    assert run(features=("consult",)) == 0
+    assert run(features=("context-fold",)) == 0
     fake_agent.executed.clear()
 
-    assert run(features=("consult",)) == 0
+    assert run(features=("context-fold",)) == 0
     assert fake_agent.executed == []
 
-    assert run(features=("ghost",)) == 0
+    assert run(features=("cache-warming",)) == 0
     assert [p.cell.variant.label for p in fake_agent.executed] == ["a", "b"]
 
 
@@ -685,7 +685,7 @@ def test_a_feature_run_builds_both_sides_from_the_same_tool_pins(
 ) -> None:
     fake_agent.script("s1", trace=trace(tool_calls=OK))
 
-    run(features=("consult",), a_tools={"mcp-memory": "/m/a"})
+    run(features=("context-fold",), a_tools={"mcp-memory": "/m/a"})
 
     assert builds.args["b"][-1] == builds.args["a"][-1] == {"mcp-memory": "/m/a"}
     assert builds.kwargs["b"]["origin_tools"] is True
@@ -704,15 +704,15 @@ def test_a_run_without_features_leaves_the_b_tool_pins_to_the_b_side(
 
 
 def test_a_feature_run_measures_pi_only() -> None:
-    assert cli("--feature", "consult")[1][0].agents == ("pi",)
-    assert cli("--feature", "consult", "--agents", "pi")[1][0].agents == ("pi",)
-    assert cli("--feature", "consult", "--agents", "claude,pi") == (2, [])
-    assert cli("--feature", "consult", "--agents", "claude") == (2, [])
+    assert cli("--feature", "context-fold")[1][0].agents == ("pi",)
+    assert cli("--feature", "context-fold", "--agents", "pi")[1][0].agents == ("pi",)
+    assert cli("--feature", "context-fold", "--agents", "claude,pi") == (2, [])
+    assert cli("--feature", "context-fold", "--agents", "claude") == (2, [])
     assert cli("--feature", "cache-warming")[1][0].features == ("cache-warming",)
 
 
 def test_a_feature_run_refuses_tool_pins_for_b_alone() -> None:
-    assert cli("--feature", "consult", "--b-tool", "mcp-memory=/m/b") == (2, [])
+    assert cli("--feature", "context-fold", "--b-tool", "mcp-memory=/m/b") == (2, [])
 
 
 def test_the_warm_fork_is_a_feature_that_runs_on_pi() -> None:
@@ -918,3 +918,12 @@ def test_a_side_that_only_has_startup_errors_gets_more_repeats_and_a_setup_error
     run(reuse=False)
 
     assert {*_repeats(fake_agent, "a"), *_repeats(fake_agent, "b")} == {0}
+
+
+def test_a_removed_feature_is_not_measurable() -> None:
+    assert cli("--feature", "consult") == (2, [])
+    assert cli("--feature", "ghost") == (2, [])
+
+
+def test_side_b_defaults_to_the_committed_tree_not_the_dirty_worktree() -> None:
+    assert cli()[1][0].b == "HEAD"

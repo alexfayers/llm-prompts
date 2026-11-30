@@ -1539,7 +1539,11 @@ def _run_command(
     )
     add = benchmark_parser.add_argument
     add("--a", metavar="REF", help="First ref to run (default: origin/main).")
-    add("--b", metavar="REF", help="Second ref to run (default: :worktree).")
+    add(
+        "--b",
+        metavar="REF",
+        help="Second ref to run (default: HEAD, use :worktree for uncommitted changes).",
+    )
     for label in ("a", "b"):
         add(
             f"--{label}-tool",
@@ -1563,7 +1567,7 @@ def _run_command(
         "--feature",
         action="append",
         metavar="NAME",
-        help="Measure a pi feature (cache-warming, consult, context-fold, ghost, test-output-fold, warm-fork or delegate-checkpoint-nudge): A runs without it and B with it. Repeatable.",
+        help="Measure a pi feature (cache-warming, context-fold, test-output-fold, warm-fork or delegate-checkpoint-nudge): A runs without it and B with it. Repeatable.",
     )
     add(
         "--no-reuse",

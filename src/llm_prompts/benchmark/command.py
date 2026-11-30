@@ -42,7 +42,6 @@ from llm_prompts.benchmark.scheduler import label, plan, rescore
 from llm_prompts.benchmark.scheduler import run as run_cells
 from llm_prompts.benchmark.types import (
     DEFAULT_FAIL_FAST_AFTER,
-    WORKTREE,
     Agent,
     Cell,
     Level,
@@ -106,7 +105,7 @@ def _features(names: Sequence[str] | None) -> tuple[str, ...]:
 @dataclass(frozen=True)
 class RunOptions:
     a: str = "origin/main"
-    b: str = WORKTREE
+    b: str = "HEAD"
     level: Level = "light"
     agents: tuple[Agent, ...] = tuple(AGENTS)
     models: Mapping[Agent, str] = field(default_factory=lambda: DEFAULT_MODELS)

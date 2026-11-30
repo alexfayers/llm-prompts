@@ -45,7 +45,6 @@ BUILTIN_TOOLS = {
 FAILED_STOP_REASONS = {"error", "aborted"}
 HOOK_MESSAGE_TYPE = "cline-hooks"
 DELEGATION_TOOLS = ("fork", "fork_resume", "fork_steer", "fork_cancel")
-FEATURE_TOOLS = {"consult": ("consult",), "ghost": ("ghost_run",)}
 FEATURE_EXTENSIONS = ("test-output-fold",)
 FORK_MODE = "warm-fork"
 FEATURE_OFF_ENV = {
@@ -54,7 +53,6 @@ FEATURE_OFF_ENV = {
 }
 CACHE_WARMING = "cache-warming"
 FEATURES = (
-    *FEATURE_TOOLS,
     *FEATURE_EXTENSIONS,
     FORK_MODE,
     *FEATURE_OFF_ENV,
@@ -263,16 +261,7 @@ class PiAdapter:
         else:
             fork = ["--fork", session.fork] if session.fork else []
             session_args = [*fork, "--session-id", session.id]
-        variant = prepared.cell.variant
-        excluded = [
-            *([] if scenario.delegation else DELEGATION_TOOLS),
-            *(
-                tool
-                for name, tools in FEATURE_TOOLS.items()
-                if variant.features.get(name, True) is False
-                for tool in tools
-            ),
-        ]
+        excluded = [] if scenario.delegation else DELEGATION_TOOLS
         return [
             "pi",
             "--mode",
@@ -281,11 +270,7 @@ class PiAdapter:
             model,
             *session_args,
             "--offline",
-            *(
-                ["--exclude-tools", ",".join(dict.fromkeys(excluded))]
-                if excluded
-                else []
-            ),
+            *(["--exclude-tools", ",".join(excluded)] if excluded else []),
             scenario.prompt,
         ]
 
@@ -405,15 +390,6 @@ class PiAdapter:
                         event.get("isError"),
                         result.get("content") if isinstance(result, dict) else None,
                     )
-                    if event.get("toolName") == "consult" and isinstance(result, dict):
-                        details = result.get("details")
-                        expert = (
-                            details.get("usage") if isinstance(details, dict) else None
-                        )
-                        for i, key in enumerate(USAGE_KEYS):
-                            usage[i] += count(expert, key)
-                        if (total := _cost(expert)) is not None:
-                            cost_usd = (cost_usd or 0.0) + total
                 case "message_end" if (
                     isinstance(event.get("message"), dict)
                     and event["message"].get("role") == "custom"
