@@ -5,6 +5,7 @@ import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI, ExtensionContext, ExtensionToolContext, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { IDLE_FOLD_EVENT } from "./context-fold.ts";
 import { foldBoard } from "./tower-do-patch.ts";
+import { trackTowerWidget } from "./tower-widget.ts";
 
 const REMINDER_TYPE = "pi-tower-do-reminder";
 const REVISION_ENTRY_TYPE = "tower-do-noted-revisions";
@@ -200,7 +201,11 @@ export default async function (pi: ExtensionAPI) {
 		pendingReminder = { text: textOf(last), messages, cwd: ctx?.cwd };
 		return { ...result, messages: messages.slice(0, -1) };
 	};
-	const on = (event: string, handler: Function) => pi.on(event as never, (event === "context" ? detachReminder(handler) : handler) as never);
+	const trackWidgetFirst = (handler: Function) => (event: any, ctx: any) => {
+		if (ctx?.hasUI) trackTowerWidget(ctx.ui);
+		return handler(event, ctx);
+	};
+	const on = (event: string, handler: Function) => pi.on(event as never, (event === "context" ? detachReminder(handler) : event === "session_start" ? trackWidgetFirst(handler) : handler) as never);
 	pi.events.on(IDLE_FOLD_EVENT, (data) => {
 		if (pendingReminder) pendingReminder.messages = (data as { messages: any[] }).messages;
 	});
