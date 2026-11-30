@@ -1759,8 +1759,6 @@ def _run_command(
         help="Also update PRs with auto-merge on, which are otherwise left to the rebase queue.",
     )
 
-    from .contribute import REVIEW_TIERS
-
     ready_parser = contribute_sub.add_parser(
         "ready",
         help="Mark a PR ready with its review:<tier> label, enable squash auto-merge, and name its blocked* labels.",
@@ -1769,9 +1767,8 @@ def _run_command(
     ready_parser.add_argument("number", type=int, help="The PR number.")
     ready_parser.add_argument(
         "--tier",
-        choices=REVIEW_TIERS,
         required=True,
-        help="The review tier, which sets the review:<tier> label.",
+        help="The review tier. It must match one of the repo's review:<tier> labels, which it sets. What each tier needs: https://github.com/alexfayers/llm-prompts-ci#blocked-prs.",
     )
 
     pr_parser = subparsers.add_parser(
@@ -1787,9 +1784,8 @@ def _run_command(
     )
     pr_parser.add_argument(
         "--tier",
-        choices=REVIEW_TIERS,
         required=True,
-        help="The review tier, which sets the review:<tier> label.",
+        help="The review tier. It must match one of the repo's review:<tier> labels, which it sets. What each tier needs: https://github.com/alexfayers/llm-prompts-ci#blocked-prs.",
     )
 
     args = parser.parse_args()

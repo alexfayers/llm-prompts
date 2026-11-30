@@ -215,11 +215,24 @@ class TestBehindPrs:
 
 class TestRunReady:
     def _run(
-        self, fake_subprocess: FakeSubprocess, tmp_path: Path, tier: str = "agent"
+        self,
+        fake_subprocess: FakeSubprocess,
+        tmp_path: Path,
+        tier: str = "agent",
+        labels: str = "review:agent\nreview:owner\nreview:non-owner\n",
+        labels_returncode: int = 0,
     ) -> int:
         fake_subprocess.on("remote", "get-url", "upstream", returncode=2)
         fake_subprocess.on(
             "remote", "get-url", "origin", stdout="git@github.com:octo/widgets.git\n"
+        )
+        fake_subprocess.on(
+            "gh",
+            "api",
+            "repos/octo/widgets/labels",
+            stdout=labels,
+            returncode=labels_returncode,
+            stderr="boom\n" * bool(labels_returncode),
         )
         return contribute.run_ready(tmp_path, 7, tier)
 
@@ -241,6 +254,51 @@ class TestRunReady:
             "gh pr ready 7 --repo octo/widgets",
             "gh pr merge 7 --repo octo/widgets --auto --squash",
         ]
+
+    def test_tier_missing_from_the_repo_labels_is_refused(
+        self,
+        fake_subprocess: FakeSubprocess,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        assert self._run(fake_subprocess, tmp_path, "gold") == 1
+
+        assert "review:gold is not one of the repo's labels" in capsys.readouterr().out
+        assert not any(verb.startswith("gh pr") for verb in fake_subprocess.verbs)
+
+    def test_failed_label_fetch_marks_nothing_ready(
+        self,
+        fake_subprocess: FakeSubprocess,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        assert self._run(fake_subprocess, tmp_path, labels_returncode=1) == 1
+
+        assert "#7: not marked ready (boom)" in capsys.readouterr().out
+        assert not any(verb.startswith("gh pr") for verb in fake_subprocess.verbs)
+
+    def test_repo_with_one_review_label_removes_none(
+        self, fake_subprocess: FakeSubprocess, tmp_path: Path
+    ) -> None:
+        assert self._run(fake_subprocess, tmp_path, labels="review:agent\n") == 0
+
+        assert (
+            "gh pr edit 7 --repo octo/widgets --add-label review:agent"
+            in fake_subprocess.verbs
+        )
+
+    def test_repo_without_review_labels_says_how_to_get_them(
+        self,
+        fake_subprocess: FakeSubprocess,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        assert self._run(fake_subprocess, tmp_path, labels="") == 1
+
+        assert (
+            "labels: none. The llm-prompts-ci pr-automation action creates the review:* labels"
+            in (capsys.readouterr().out)
+        )
 
     def test_failed_auto_merge_reports_ready_and_the_retry_command(
         self,
