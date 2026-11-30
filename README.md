@@ -13,7 +13,7 @@
 | src/llm\_prompts/benchmark/agents/files.py                                    |       53 |        1 |     98% |        32 |
 | src/llm\_prompts/benchmark/agents/pi.py                                       |      239 |        2 |     99% |  239, 308 |
 | src/llm\_prompts/benchmark/cell/\_\_init\_\_.py                               |        0 |        0 |    100% |           |
-| src/llm\_prompts/benchmark/cell/audit.py                                      |      104 |        2 |     98% |     81-82 |
+| src/llm\_prompts/benchmark/cell/audit.py                                      |      103 |        2 |     98% |     80-81 |
 | src/llm\_prompts/benchmark/cell/env.py                                        |       27 |        0 |    100% |           |
 | src/llm\_prompts/benchmark/cell/home\_dirs.py                                 |       81 |        6 |     93% |60-63, 95, 105 |
 | src/llm\_prompts/benchmark/cell/memory.py                                     |      123 |        3 |     98% |   151-153 |
@@ -217,7 +217,7 @@
 | tests/watch/test\_runner.py                                                   |       84 |        0 |    100% |           |
 | tests/watch/test\_watch\_cli.py                                               |       51 |        0 |    100% |           |
 | tests/worker\_share.py                                                        |       54 |        1 |     98% |        21 |
-| **TOTAL**                                                                     | **39884** |  **840** | **98%** |           |
+| **TOTAL**                                                                     | **39883** |  **840** | **98%** |           |
 
 
 ## Setup coverage badge
