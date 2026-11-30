@@ -12,7 +12,7 @@ Covers llm-prompts, cline-hooks and mcp-memory. Read the TARGET repo's AGENTS.md
 All three repos' prompts go through `llm-prompts contribute` (`list`, `sync`, `update`), never a manual branch. Each worktree branch is one PR:
 
 - MUST work in a `git worktree` on your own branch, any number of commits ahead of `origin/main`.
-  `list` flags a worktree whose combined diff exceeds the line guideline in `yappy_limits.json`.
+  `list` flags a worktree whose combined diff exceeds the line guideline in `.github/pr-body.json`.
 - MUST start the worktree from `origin/main`. A change needing another unmerged change in the same repo MUST go in that change's worktree and PR, never a stacked PR.
   `sync` skips a branch holding another worktree's or other local `main` commits.
 - `sync --tool NAME --branch B` records the worktree, local only.

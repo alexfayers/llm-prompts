@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -837,15 +838,6 @@ class TestPrTemplate:
         show_call = fake_subprocess.matching("show")[0]
         assert "origin/main:.github/PULL_REQUEST_TEMPLATE.md" in show_call
 
-    def test_falls_back_when_base_has_no_template(
-        self, fake_subprocess: FakeSubprocess, tmp_path: Path
-    ) -> None:
-        fake_subprocess.on("show", returncode=128)
-        assert (
-            pr_template(tmp_path, "origin/main")
-            == "## What\n\n## Why\n\n## Dependencies\n\n## Issues\n"
-        )
-
 
 class TestWithoutGh:
     """The same operations through the GitHub API when gh is not installed."""
@@ -1024,28 +1016,39 @@ def test_first_stderr_line_reads_text_or_bytes(stderr: str | bytes) -> None:
     assert contribute.first_stderr_line(error) == "fatal: bad"
 
 
-TEMPLATE = "## What\n\n<!-- a -->\n\n## Why\n\n## Issues\n\n<!-- Optional -->\n"
+_REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_body_problems_names_a_leftover_comment_and_each_empty_section() -> None:
-    body = "## What\n\n- x\n\n<!-- Why it changed. -->\n\n## Why\n"
-    assert contribute.body_problems(TEMPLATE, body) == [
-        "leftover placeholder comment '<!--'",
-        "section Why is empty",
-    ]
+def _checker_repo(root: Path, **limits: Any) -> Path:
+    """Write the PR template, its checker and its limits into ``root``, with ``limits`` overridden."""
+    for path in contribute.PR_BODY_FILES:
+        (root / path).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(_REPO_ROOT / path, root / path)
+    limits_file = root / ".github/pr-body.json"
+    limits_file.write_text(
+        json.dumps({**json.loads(limits_file.read_text("utf-8")), **limits}), "utf-8"
+    )
+    return root
 
 
-def test_body_problems_accepts_a_filled_body() -> None:
-    assert contribute.body_problems(TEMPLATE, "## What\n\n- x\n\n## Why\n\n- y\n") == []
-
-
-def test_check_body_command_rejects_a_bad_body_file(
+@pytest.mark.real_io
+def test_check_body_command_names_a_leftover_comment_and_each_empty_section(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     body = tmp_path / "body.md"
-    body.write_text("## What\n\n<!-- x -->\n", encoding="utf-8")
-    assert contribute.check_body(body, tmp_path) == 1
-    assert "leftover placeholder comment" in capsys.readouterr().err
+    body.write_text("## What\n\n- x\n\n<!-- Why it changed. -->\n\n## Why\n", "utf-8")
+    assert contribute.check_body(body, _checker_repo(tmp_path)) == 1
+    assert capsys.readouterr().err == (
+        "PR body: leftover placeholder comment '<!--'\nPR body: section Why is empty\n"
+    )
+
+
+@pytest.mark.real_io
+def test_check_body_command_follows_the_repo_checker_limits(tmp_path: Path) -> None:
+    body = tmp_path / "body.md"
+    body.write_text("## What\n\n- x\n", "utf-8")
+    repo = _checker_repo(tmp_path, optionalSections=["Why", "Dependencies", "Issues"])
+    assert contribute.check_body(body, repo) == 0
 
 
 @pytest.mark.parametrize(
@@ -1058,6 +1061,64 @@ def test_check_body_command_names_an_unreadable_body_file(
     body = tmp_path / name
     assert contribute.check_body(body, tmp_path) == 1
     assert capsys.readouterr().err == f"PR body: {body}: {reason}\n"
+
+
+def _without_node(monkeypatch: pytest.MonkeyPatch) -> None:
+    which = shutil.which
+    monkeypatch.setattr(
+        shutil, "which", lambda name: None if name == "node" else which(name)
+    )
+
+
+def test_check_body_command_names_a_missing_node(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _without_node(monkeypatch)
+    body = tmp_path / "body.md"
+    body.write_text("## What\n\n- x\n", "utf-8")
+    assert contribute.check_body(body, _checker_repo(tmp_path)) == 1
+    assert capsys.readouterr().err == "PR body check needs node on PATH\n"
+
+
+@pytest.mark.real_io
+def test_check_body_command_names_a_checker_crash(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    body = tmp_path / "body.md"
+    body.write_text("## What\n\n- x\n", "utf-8")
+    repo = _checker_repo(tmp_path)
+    (repo / ".github/scripts/pr-body.js").write_text(
+        'process.stderr.write("boom\\n"); process.exit(2);', "utf-8"
+    )
+    assert contribute.check_body(body, repo) == 1
+    assert capsys.readouterr().err == "PR body check failed (boom)\n"
+
+
+@pytest.mark.real_io
+@pytest.mark.parametrize("output", ["not json", "{}"])
+def test_check_body_command_names_bad_checker_output(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], output: str
+) -> None:
+    body = tmp_path / "body.md"
+    body.write_text("## What\n\n- x\n", "utf-8")
+    repo = _checker_repo(tmp_path)
+    (repo / ".github/scripts/pr-body.js").write_text(
+        f"process.stdout.write({json.dumps(output)});", "utf-8"
+    )
+    assert contribute.check_body(body, repo) == 1
+    assert capsys.readouterr().err == "PR body check failed (bad output)\n"
+
+
+def test_check_body_command_names_a_missing_checker_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    body = tmp_path / "body.md"
+    body.write_text("## What\n\n- x\n", "utf-8")
+    assert contribute.check_body(body, tmp_path) == 1
+    template = tmp_path / ".github/PULL_REQUEST_TEMPLATE.md"
+    assert (
+        capsys.readouterr().err == f"PR body: {template}: No such file or directory\n"
+    )
 
 
 def test_open_draft_pr_with_gh_sends_pr_opened(

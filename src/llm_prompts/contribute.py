@@ -15,6 +15,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
@@ -40,7 +41,6 @@ from .worktrees import Link, WorktreeEntry
 _DEPENDS_PREFIX = "Depends on "
 WHAT_MARK = " [](#sync)"
 _PR_SPEC = re.compile(r"[\w.-]+/[\w.-]+#\d+")
-_OPTIONAL_SECTIONS = ("Dependencies", "Issues")
 _WHAT_HEADING = re.compile(r"^## What\n", re.MULTILINE)
 _DEPENDENCIES_HEADING = re.compile(r"^## Dependencies\n", re.MULTILINE)
 _HEADING = re.compile(r"^## ", re.MULTILINE)
@@ -50,7 +50,9 @@ _BLANK_LINES = re.compile(r"\n{3,}")
 UNRECORDED_DAYS = 14
 UNRECORDED_NAMES = 5
 _PR_TEMPLATE_PATH = ".github/PULL_REQUEST_TEMPLATE.md"
-_FALLBACK_TEMPLATE = "## What\n\n## Why\n\n## Dependencies\n\n## Issues\n"
+_PR_LIMITS_PATH = ".github/pr-body.json"
+_PR_CHECKER_PATH = ".github/scripts/pr-body.js"
+PR_BODY_FILES = (_PR_TEMPLATE_PATH, _PR_LIMITS_PATH, _PR_CHECKER_PATH)
 _SLUG_MAX_LEN = 50
 _LEFTOVER_COMMENT = "leftover placeholder comment '<!--'"
 
@@ -468,11 +470,8 @@ def contribute_branch(login: str, branch: str) -> str:
 
 
 def pr_template(repo: Path, base: str) -> str:
-    """Return the PR template committed on ``base``, or a minimal one when it has none."""
-    try:
-        return _git("show", f"{base}:{_PR_TEMPLATE_PATH}", repo=repo)
-    except subprocess.CalledProcessError:
-        return _FALLBACK_TEMPLATE
+    """Return the PR template committed on ``base``."""
+    return _base_reader(repo, base)(_PR_TEMPLATE_PATH)
 
 
 def _what_lines(commits: Sequence[Commit]) -> list[str]:
@@ -518,38 +517,85 @@ def _sections(markdown: str) -> dict[str, str]:
     }
 
 
-def unfilled_sections(template: str, body: str) -> list[str]:
-    """Return the headings of the template's required sections that ``body`` lacks or leaves empty."""
-    filled = _sections(body)
-    return [
-        heading
-        for heading in _sections(template)
-        if heading not in _OPTIONAL_SECTIONS and not filled.get(heading)
-    ]
+class PrBodyCheckError(Exception):
+    """The PR body check could not run."""
 
 
-def body_problems(template: str, body: str) -> list[str]:
-    """Return what the PR template check rejects in ``body``: a leftover ``<!--`` and each empty required section."""
-    comment = [_LEFTOVER_COMMENT] if "<!--" in body else []
-    return comment + [
-        f"section {heading} is empty" for heading in unfilled_sections(template, body)
-    ]
+def _missing_on_base(path: str) -> PrBodyCheckError:
+    return PrBodyCheckError(f"base has no {path}, wait for the llm-prompts-ci sync PR")
+
+
+class BodyReport(NamedTuple):
+    """What the PR body checker found in a body."""
+
+    unfilled: list[str]
+    leftover_comment: bool
+
+    @property
+    def problems(self) -> list[str]:
+        """Return what the PR template check rejects: a leftover ``<!--`` and each empty required section."""
+        comment = [_LEFTOVER_COMMENT] if self.leftover_comment else []
+        return comment + [f"section {heading} is empty" for heading in self.unfilled]
+
+
+def check_pr_body(read: Callable[[str], str], template: str, body: str) -> BodyReport:
+    """Run the repo's PR body checker, its files read by ``read``, on ``body`` against ``template``."""
+    if shutil.which("node") is None:
+        raise PrBodyCheckError("PR body check needs node on PATH")
+    with tempfile.TemporaryDirectory() as root:
+        for path in (_PR_LIMITS_PATH, _PR_CHECKER_PATH):
+            target = Path(root, path)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(read(path), encoding="utf-8")
+        try:
+            result = subprocess.run(
+                ["node", str(Path(root, _PR_CHECKER_PATH))],
+                input=json.dumps({"template": template, "body": body}),
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+        except subprocess.CalledProcessError as error:
+            reason = first_stderr_line(error)
+            raise PrBodyCheckError(f"PR body check failed ({reason})") from error
+    try:
+        report = json.loads(result.stdout)
+        return BodyReport(report["unfilled"], report["leftoverComment"])
+    except (json.JSONDecodeError, KeyError) as error:
+        raise PrBodyCheckError("PR body check failed (bad output)") from error
+
+
+def _base_reader(repo: Path, base: str) -> Callable[[str], str]:
+    """Return a reader of the files committed on ``base``."""
+
+    def read(path: str) -> str:
+        try:
+            return _git("show", f"{base}:{path}", repo=repo)
+        except subprocess.CalledProcessError as error:
+            raise _missing_on_base(path) from error
+
+    return read
 
 
 def check_body(body_file: Path, repo: Path) -> int:
     """Print each problem in the PR body at ``body_file`` against ``repo``'s template and return 1 when there is one."""
-    template_file = repo / _PR_TEMPLATE_PATH
-    template = (
-        template_file.read_text(encoding="utf-8")
-        if template_file.is_file()
-        else _FALLBACK_TEMPLATE
-    )
     try:
         body = body_file.read_text(encoding="utf-8")
     except OSError as error:
         print(f"PR body: {body_file}: {error.strerror}", file=sys.stderr)
         return 1
-    problems = body_problems(template, body)
+    try:
+        problems = check_pr_body(
+            lambda path: (repo / path).read_text(encoding="utf-8"),
+            (repo / _PR_TEMPLATE_PATH).read_text(encoding="utf-8"),
+            body,
+        ).problems
+    except OSError as error:
+        print(f"PR body: {error.filename}: {error.strerror}", file=sys.stderr)
+        return 1
+    except PrBodyCheckError as error:
+        print(error, file=sys.stderr)
+        return 1
     for problem in problems:
         print(f"PR body: {problem}", file=sys.stderr)
     return int(bool(problems))
@@ -2287,7 +2333,10 @@ class _RepoSync:
         for entry in filter(self.chosen, self.open_entries()):
             tip = self.tip(entry)
             if entry.ready and self.skip_reason(entry, tip) is None:
-                self.publish_one(entry, tip)
+                try:
+                    self.publish_one(entry, tip)
+                except PrBodyCheckError as error:
+                    self.fail(entry, str(error))
 
     def publish_one(self, entry: WorktreeEntry, tip: str) -> None:
         entry, waiting = self.with_refs(entry)
@@ -2379,13 +2428,17 @@ class _RepoSync:
     def unfilled(self, entry: WorktreeEntry, commits: Sequence[Commit]) -> bool:
         """Say which required PR sections ``entry``'s PR would leave empty, and return whether any."""
         template = pr_template(self.repo, self.base)
-        body = pr_body(template, commits, (), entry.why)
-        missing = unfilled_sections(template, body)
-        if missing:
-            self.fail(entry, f"not opened, {self.empty_message(entry, missing)}")
-        elif _LEFTOVER_COMMENT in body_problems(template, body):
+        report = self.check_body(template, pr_body(template, commits, (), entry.why))
+        if report.unfilled:
+            self.fail(
+                entry, f"not opened, {self.empty_message(entry, report.unfilled)}"
+            )
+        elif report.leftover_comment:
             self.fail(entry, f"not opened, PR body has a {_LEFTOVER_COMMENT}")
-        return bool(body_problems(template, body))
+        return bool(report.problems)
+
+    def check_body(self, template: str, body: str) -> BodyReport:
+        return check_pr_body(_base_reader(self.repo, self.base), template, body)
 
     def empty_message(self, entry: WorktreeEntry, missing: Sequence[str]) -> str:
         return empty_sections_message(missing, self.tool, entry.branch)
@@ -2414,15 +2467,15 @@ class _RepoSync:
             new_title=_wanted_title(entry, commits) if retitle else None,
             why=entry.why,
         )
-        template = pr_template(self.repo, self.base)
-        body = refreshed[1] if refreshed else pr.body
-        missing = unfilled_sections(template, body)
+        report = self.check_body(
+            pr_template(self.repo, self.base), refreshed[1] if refreshed else pr.body
+        )
         problem = (
-            self.empty_message(entry, missing)
-            if missing
+            self.empty_message(entry, report.unfilled)
+            if report.unfilled
             else f"it has a {_LEFTOVER_COMMENT}"
         )
-        if body_problems(template, body):
+        if report.problems:
             self.fail(entry, f"PR #{entry.pr} body left as it is, {problem}")
             return
         if refreshed is not None:
@@ -2551,16 +2604,24 @@ def rescan_record(repo: Path, entries: list[WorktreeEntry], login: str) -> list[
     return lines
 
 
-def yappy_limits() -> dict[str, Any]:
-    """Read the slightly-yappy limits shared with the PR template check."""
-    return dict(
-        json.loads((Path(__file__).parent / "yappy_limits.json").read_text("utf-8"))
-    )
+class YappyLimits(NamedTuple):
+    """The slightly-yappy line limit and the lockfiles it leaves out."""
+
+    lines: int
+    lockfiles: frozenset[str]
 
 
-def _count_numstat(numstat: str) -> tuple[int, bool]:
-    """Return the lines a numstat changes outside lockfiles, and whether it has a binary file."""
-    lockfiles = set(yappy_limits()["lockfiles"])
+def yappy_limits(repo: Path, base: str) -> YappyLimits:
+    """Read the slightly-yappy limits from the PR body limits committed on ``base``."""
+    try:
+        limits = json.loads(_git_cached(repo, "show", f"{base}:{_PR_LIMITS_PATH}"))
+    except subprocess.CalledProcessError as error:
+        raise _missing_on_base(_PR_LIMITS_PATH) from error
+    return YappyLimits(limits["yappyTiers"][0]["lines"], frozenset(limits["lockfiles"]))
+
+
+def _count_numstat(numstat: str, lockfiles: Collection[str]) -> tuple[int, bool]:
+    """Return the lines a numstat changes outside ``lockfiles``, and whether it has a binary file."""
     total, binary = 0, False
     for row in numstat.splitlines():
         added, deleted, path = row.split("\t", 2)
@@ -2574,7 +2635,8 @@ def _count_numstat(numstat: str) -> tuple[int, bool]:
 def _diff_lines(repo: Path, floor: str, ref: str) -> tuple[int, bool]:
     """Count the lines ``ref`` changes on ``floor`` outside lockfiles, and say whether it has a binary file."""
     return _count_numstat(
-        _git("diff", "--numstat", "--no-renames", f"{floor}...{ref}", repo=repo)
+        _git("diff", "--numstat", "--no-renames", f"{floor}...{ref}", repo=repo),
+        yappy_limits(repo, floor).lockfiles,
     )
 
 
@@ -2663,8 +2725,8 @@ def _list_line(
         lines = _diff_lines(repo, floor, ref)[0]
         detail = f"{count} commits, " if count > 1 else ""
         detail += f"{lines} lines"
-        if lines > yappy_limits()["lines"]:
-            detail += f" (over the {yappy_limits()['lines']}-line guideline)"
+        if lines > (limit := yappy_limits(repo, base).lines):
+            detail += f" (over the {limit}-line guideline)"
     return f"{entry.branch}  {'ready' if entry.ready else 'local only'}  {pr}  {detail}"
 
 
@@ -2678,6 +2740,7 @@ def list_targets(targets: Sequence[Target]) -> int:
         print(error)
         return 1
     _refs_moved()
+    status = 0
     for name, repo, _ in targets:
         key = _repo_key(repo)
         if len(targets) > 1:
@@ -2686,9 +2749,13 @@ def list_targets(targets: Sequence[Target]) -> int:
         mine = [e for e in entries if e.repo == key]
         _track(repo, mine, (base,))
         unmerged = [e for e in mine if e.pr_state != "MERGED"]
-        for entry in mine:
-            print(_list_line(repo, base, entry, unmerged))
-    return 0
+        try:
+            for entry in mine:
+                print(_list_line(repo, base, entry, unmerged))
+        except PrBodyCheckError as error:
+            print(f"{name}: {error}")
+            status = 1
+    return status
 
 
 def _sync_locked(
