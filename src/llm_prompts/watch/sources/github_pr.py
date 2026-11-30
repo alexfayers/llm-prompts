@@ -11,6 +11,7 @@ from typing import Any, ClassVar, Self
 
 from ...telemetry_core import read_config
 from ..core.source import Fields, WatchError
+from .github_triage import is_llm
 from .rest import conditional_get
 
 FAILED_CONCLUSIONS = frozenset(
@@ -164,6 +165,7 @@ class GithubPrSource:
         "merged": ["merged=true"],
         "ci": ["ci=pass", "ci=fail"],
         "update": ["changed:reviews"],
+        "comments": ["changed:comments"],
         "conflicts": ["conflicts=true"],
         "blocked": ["label=blocked*"],
     }
@@ -267,6 +269,30 @@ class GithubPrSource:
             items += data[key] if key else data
         return items
 
+    def _cached_all(self, path: str) -> list[dict[str, Any]] | None:
+        """Every cached page from path on, or None where one is not cached."""
+        items: list[dict[str, Any]] = []
+        next_path: str | None = path
+        while next_path:
+            if next_path not in self._cache:
+                return None
+            self._used.add(next_path)
+            _, data, next_path = self._cache[next_path]
+            items += data
+        return items
+
+    def _comments(self, path: str, count: int) -> list[dict[str, Any]]:
+        """The comments at path, requested only when count differs from the cached list."""
+        if not count:
+            return []
+        # shortcut: a deleted comment and a new one in one poll gap go unseen, compare ids if that matters.
+        cached = self._cached_all(path)
+        return (
+            cached
+            if cached is not None and len(cached) == count
+            else self._get_all(path)
+        )
+
     def _is_advisory(self, run: dict[str, Any]) -> bool:
         """Whether run is the rebase-queue job of the project automation workflow."""
         workflow_run = re.search(r"/actions/runs/(\d+)/", run.get("details_url") or "")
@@ -319,6 +345,19 @@ class GithubPrSource:
         pull, _ = self._get(pulls)
         sha = pull["head"]["sha"]
         reviews = self._get_all(f"{pulls}/reviews{PAGE}")
+        comments = [
+            f"{kind}{comment['id']}"
+            for kind, path, count in (
+                (
+                    "i",
+                    f"repos/{self._repo}/issues/{self._number}/comments{PAGE}",
+                    pull.get("comments"),
+                ),
+                ("r", f"{pulls}/comments{PAGE}", pull.get("review_comments")),
+            )
+            for comment in self._comments(path, count or 0)
+            if not is_llm(comment)
+        ]
         if self._head and not sha.startswith(self._head):
             ci = "pending"
         else:
@@ -344,6 +383,7 @@ class GithubPrSource:
             "head": sha,
             "approved": str(_approved(reviews)).lower(),
             "reviews": ",".join(sorted(f"{r['id']}:{r['state']}" for r in reviews)),
+            "comments": ",".join(sorted(comments)),
             "ci": ci,
             "labels": ",".join(sorted(label["name"] for label in pull["labels"])),
             "conflicts": str(pull.get("mergeable") is False).lower(),

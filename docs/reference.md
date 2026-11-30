@@ -5,6 +5,7 @@
 - `install` runs `setup` first. `--no-update` skips it.
 - `watch` exits 0 on a match, 124 on `--timeout` and 1 on an error.
 - `watch gh-pr` keeps `ci` at `pending` while a commit status is pending, except contexts in `ignore_statuses` under `[watch]` in `config.toml`.
+- `watch gh-pr --until comments` stops on a new issue or inline review comment whose body does not start with `[LLM]`.
 - `update`, `install`, `setup`, `contribute sync --apply` and the automatic update share one lock. A second run refuses to start.
 - `update` stops before it installs when a pull or copy fails. A conflict in a copy leaves `main` as it is and prints the worktree to resolve it in.
 - `uninstall` also removes the cline-hooks hooks and the mcp-memory server it added. It keeps the memory service unless `install` created it and no other agent uses it.

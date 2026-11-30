@@ -38,14 +38,14 @@ TO_REVIEW = "👀 to review:"
 DECISIVE_STATES = {"APPROVED", "CHANGES_REQUESTED"}
 
 
-def _is_llm(item: dict[str, Any]) -> bool:
+def is_llm(item: dict[str, Any]) -> bool:
     return bool(item["body"].startswith(LLM_PREFIX))
 
 
 def _is_human(review: dict[str, Any]) -> bool:
     """A review counts when it has a non-[LLM] body or is an approval or change request."""
     body = review["body"].strip()
-    return (bool(body) and not _is_llm(review)) or review["state"] in DECISIVE_STATES
+    return (bool(body) and not is_llm(review)) or review["state"] in DECISIVE_STATES
 
 
 def _is_viewer(authors: Sequence[dict[str, Any] | None], viewer: str) -> bool:
@@ -211,7 +211,7 @@ class GithubTriageSource:
                 comment["author"]
                 for thread in repository[f"pr{number}"]["reviewThreads"]["nodes"]
                 for comment in thread["comments"]["nodes"]
-                if not _is_llm(comment)
+                if not is_llm(comment)
             ]
             for number in numbers
         }
