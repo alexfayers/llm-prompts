@@ -44,6 +44,7 @@ Decision order for touching this repo's own rule/skill/workflow/agent sources.
 
 - Just write it. A hook blocks an oversized rule/skill/workflow file.
 - Compressing or rewriting MUST keep every directive and condition. `MUST NOT` stays `MUST NOT`, and no qualifier is dropped.
+  A plainer wording MUST still require what the old one did, such as a length limit, not a nearby rule in its place.
 - Blocked -> compress that file: cut filler words, redundant reasoning, duplication, and restatements. Never split the file or raise the ceiling. In a multi-edit sequence, apply shrinking edits first.
 
 ## 7. Commit and PR
