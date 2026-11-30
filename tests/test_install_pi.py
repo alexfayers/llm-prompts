@@ -1045,6 +1045,113 @@ class TestPiPluginMcpServers:
 
         assert self._pi_servers(home) == {"plain": {"command": "a"}}
 
+    @staticmethod
+    def _claude_servers(home: Path, *names: str) -> None:
+        (home / ".claude.json").write_text(
+            json.dumps({"mcpServers": {n: {"command": n} for n in names}}),
+            encoding="utf-8",
+        )
+
+    @pytest.mark.parametrize(
+        "source",
+        [
+            'pi.registerMcpServer("human", {});',
+            "pi.registerMcpServer('human', {});",
+            'const SERVER: string = "human";\npi.registerMcpServer(SERVER, {});',
+            "const SERVER = `human`;\npi.registerMcpServer(\n  SERVER,\n  {});",
+        ],
+    )
+    def test_server_a_pi_extension_registers_is_not_copied(
+        self, tmp_path: Path, source: str
+    ) -> None:
+        home = tmp_path / "home"
+        extensions = home / ".pi" / "agent" / "extensions" / "wakes"
+        extensions.mkdir(parents=True)
+        (extensions / "index.ts").write_text(source, encoding="utf-8")
+        self._claude_servers(home, "human", "other")
+
+        _install(home, tmp_path / "installed.json")
+
+        assert self._pi_servers(home) == {"other": {"command": "other"}}
+
+    def test_server_a_settings_package_registers_is_not_copied(
+        self, tmp_path: Path
+    ) -> None:
+        home = tmp_path / "home"
+        agent = home / ".pi" / "agent"
+        package = agent / "wakes"
+        (package / "src").mkdir(parents=True)
+        (package / "package.json").write_text(
+            json.dumps({"pi": {"extensions": ["src/main.ts"]}}), encoding="utf-8"
+        )
+        (package / "src" / "main.ts").write_text(
+            'pi.registerMcpServer("human", {});', encoding="utf-8"
+        )
+        (agent / "settings.json").write_text(
+            json.dumps({"packages": ["./wakes"]}), encoding="utf-8"
+        )
+        self._claude_servers(home, "human", "other")
+
+        _install(home, tmp_path / "installed.json")
+
+        assert self._pi_servers(home) == {"other": {"command": "other"}}
+
+    def test_stale_synced_entry_for_a_registered_server_is_removed(
+        self, tmp_path: Path
+    ) -> None:
+        home = tmp_path / "home"
+        agent = home / ".pi" / "agent"
+        (agent / "extensions").mkdir(parents=True)
+        (agent / "extensions" / "wakes.ts").write_text(
+            'pi.registerMcpServer("human", {});', encoding="utf-8"
+        )
+        (agent / "mcp.json").write_text(
+            json.dumps({"mcpServers": {"human": {"command": "human"}}}),
+            encoding="utf-8",
+        )
+        self._claude_servers(home, "human")
+
+        _install(home, tmp_path / "installed.json")
+
+        assert self._pi_servers(home) == {}
+
+    def test_hand_written_entry_for_a_registered_server_is_kept_with_a_warning(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        home = tmp_path / "home"
+        agent = home / ".pi" / "agent"
+        (agent / "extensions").mkdir(parents=True)
+        (agent / "extensions" / "wakes.ts").write_text(
+            'pi.registerMcpServer("human", {});', encoding="utf-8"
+        )
+        (agent / "mcp.json").write_text(
+            json.dumps({"mcpServers": {"human": {"command": "mine"}}}),
+            encoding="utf-8",
+        )
+        self._claude_servers(home, "human")
+
+        _install(home, tmp_path / "installed.json")
+
+        assert self._pi_servers(home) == {"human": {"command": "mine"}}
+        assert "MCP server human" in capsys.readouterr().err
+
+    def test_unsupported_claude_json_entry_falls_back_to_the_plugin_entry(
+        self, tmp_path: Path
+    ) -> None:
+        home = tmp_path / "home"
+        home.mkdir()
+        (home / ".claude.json").write_text(
+            json.dumps({"mcpServers": {"dup": {"type": "sse", "url": "u"}}}),
+            encoding="utf-8",
+        )
+        plugin = _plugin_dir(tmp_path, "alpha")
+        self._mcp(plugin, json.dumps({"mcpServers": {"dup": {"command": "plugin"}}}))
+        _claude_plugins(home, {"alpha@acme": True}, {"alpha@acme": plugin})
+
+        _install(home, tmp_path / "installed.json")
+
+        assert self._pi_servers(home) == {"dup": {"command": "plugin"}}
+
     def test_claude_json_wins_over_plugin_and_existing_pi_entries_stay(
         self, tmp_path: Path
     ) -> None:
