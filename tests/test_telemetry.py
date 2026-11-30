@@ -36,6 +36,7 @@ from llm_prompts import (
 )
 from llm_prompts.cli import _pull_local_sources
 from llm_prompts.exit_reason import REASONS, ExitReason, Reason
+from llm_prompts.install import InstallFailed, _split_npm_source
 
 A, B = "a" * 40, "b" * 40
 EVENT: dict[str, Any] = {"event": "command_run", "properties": {}}
@@ -121,7 +122,7 @@ def test_event_carries_only_allowlisted_properties(
     assert set(properties) == {
         *("command", "from", "to", "agents", "overlay_count", "overlays", "outcome"),
         *("exit_reason", "auto_update", "check_failed_source", "subcommand"),
-        "run_id",
+        *("pi_failed", "run_id"),
         *("flags", "duration_s", "os", "python", "schema", "$process_person_profile"),
     }
     assert properties["from"]["cline-hooks"] == {
@@ -566,6 +567,44 @@ def test_a_command_sends_at_most_one_event_naming_its_outcome(
     if outcome:
         assert _props(telemetry_popen)["outcome"] == outcome
         assert "secret" not in json.dumps(_props(telemetry_popen))
+
+
+@pytest.mark.usefixtures("stubbed_cli")
+@pytest.mark.parametrize(
+    ("argv", "step", "expected"),
+    [
+        (["update"], "cline-hooks", "cline-hooks"),
+        (["update"], "pi-notify", "pi-notify"),
+        (["update"], "@acme/private-ext", "other"),
+        (["update", "--only", "/synthetic/rule.md"], "tower-do", "tower-do"),
+    ],
+)
+def test_a_failed_pi_step_is_named_only_by_a_fixed_code(
+    telemetry_popen: MagicMock, argv: list[str], step: str, expected: str
+) -> None:
+    with (
+        patch(
+            "llm_prompts.install.main",
+            return_value=InstallFailed("pi_package_failed", step),
+        ),
+        contextlib.suppress(SystemExit),
+    ):
+        _main(*argv)
+
+    assert _props(telemetry_popen)["pi_failed"] == expected
+    assert "private" not in json.dumps(_props(telemetry_popen))
+
+
+def test_the_public_pi_packages_are_the_ones_the_shipped_settings_declare() -> None:
+    settings = json.loads(
+        (Path(telemetry.__file__).parent / "prompts/pi/settings.json").read_text()
+    )
+    declared = {
+        _split_npm_source(p if isinstance(p, str) else p["source"])[0]
+        for p in settings["packages"]
+    }
+
+    assert declared == set(telemetry._PUBLIC_PI_PACKAGES)
 
 
 @pytest.mark.usefixtures("stubbed_cli")

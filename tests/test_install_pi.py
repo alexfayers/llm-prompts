@@ -3095,6 +3095,32 @@ class TestPiPackageInstallFailure:
 
         assert failed == "pi_package_failed"
 
+    @pytest.mark.parametrize(
+        ("failing", "expected"),
+        [("acme-ext", "acme-ext"), ("pi-notify", "pi-notify"), (None, None)],
+    )
+    def test_a_failed_package_is_named_on_the_failure(
+        self,
+        tmp_path: Path,
+        overlay: Path,
+        failing: str | None,
+        expected: str | None,
+    ) -> None:
+        home = tmp_path / "home"
+        home.mkdir()
+
+        def run(cmd: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+            return subprocess.CompletedProcess(
+                cmd, int(failing is not None and f"npm:{failing}@" in cmd[-1])
+            )
+
+        with patch("llm_prompts.install.subprocess.run", side_effect=run):
+            failed = _install(
+                home, tmp_path / "installed.json", [overlay], pi="/usr/bin/pi"
+            )
+
+        assert getattr(failed, "pi_step", None) == expected
+
     def test_first_install_still_seeds_and_records_the_manifest(
         self, tmp_path: Path, overlay: Path
     ) -> None:
@@ -3186,6 +3212,7 @@ class TestPiHooksInstallFailure:
             failed = _install(home, manifest, [overlay], pi="/usr/bin/pi", hooks_exit=1)
 
         assert failed == "pi_package_failed"
+        assert getattr(failed, "pi_step", None) == "cline-hooks"
         assert "pi" in json.loads(manifest.read_text("utf-8"))["agents"]
         assert not (home / ".pi/agent/agents/a.md").exists()
         err = capsys.readouterr().err

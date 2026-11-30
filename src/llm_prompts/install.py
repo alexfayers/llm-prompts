@@ -29,7 +29,7 @@ from importlib.metadata import (
 from importlib.resources import files
 from itertools import takewhile
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar, Literal, NamedTuple
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, NamedTuple, Self
 from urllib.parse import parse_qsl, urlparse, urlsplit
 from urllib.request import url2pathname
 
@@ -93,6 +93,18 @@ _TARGET_GATING_KEYS = {
 }
 
 InstallFailure = Literal["size_guard_failed", "pi_package_failed", "install_failed"]
+
+
+class InstallFailed(str):
+    """An `InstallFailure` kind that also names the first pi step that failed."""
+
+    pi_step: str | None
+
+    def __new__(cls, kind: InstallFailure, pi_step: str | None = None) -> Self:
+        """Return the failure ``kind``, carrying ``pi_step``: a package name, ``cline-hooks`` or None."""
+        failure = super().__new__(cls, kind)
+        failure.pi_step = pi_step
+        return failure
 
 
 _MAX_SUMMARY_NAMES = 8
@@ -5479,7 +5491,7 @@ def main(
     size_baseline: dict[Path, str] | None = None,
     only: Path | None = None,
     root: Path | None = None,
-) -> InstallFailure | None:
+) -> InstallFailure | InstallFailed | None:
     """Run the installation workflow.
 
     Args:
@@ -6010,7 +6022,9 @@ def main(
     if failed_tools:
         return "install_failed"
     if pi_failed_sources:
-        return "pi_package_failed"
+        return InstallFailed(
+            "pi_package_failed", _split_npm_source(pi_failed_sources[0])[0]
+        )
     if size_failed or all_skipped or frozen_agents:
         return "size_guard_failed"
     return None

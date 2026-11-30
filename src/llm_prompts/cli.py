@@ -1964,7 +1964,7 @@ def _run_command(
                 )
 
         if install_failure:
-            run.outcome = install_failure
+            run.fail_install(install_failure)
             sys.exit(1)
     elif args.command == "source":
         _print_sources(args.agent)
@@ -2019,7 +2019,7 @@ def _run_command(
             if failure := install_main(
                 list(manifest), only=only_source, verbose=args.verbose
             ):
-                run.outcome = failure
+                run.fail_install(failure)
                 sys.exit(1)
             sys.exit(0)
         if args.only and args.only.suffix == ".ts":
@@ -2099,7 +2099,7 @@ def _run_command(
             _restart_memory_service()
 
         if install_failure:
-            run.outcome = install_failure
+            run.fail_install(install_failure)
             sys.exit(1)
     elif args.command == "settings":
         from .settings import run as run_settings
