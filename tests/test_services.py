@@ -47,10 +47,10 @@ def test_unit_is_the_launch_agent_on_macos(monkeypatch: pytest.MonkeyPatch) -> N
     )
 
 
-def test_databases_are_the_tool_data_dir_then_the_legacy_path() -> None:
+def test_databases_are_the_tool_data_dir_then_the_old_root_path() -> None:
     assert services().memory_databases == (
-        tool_paths.tool_dir("mcp-memory", "data") / "memory.db",
         Path.home() / ".local" / "share" / "mcp-memory" / "memory.db",
+        tool_paths.root() / "mcp-memory" / "data" / "memory.db",
     )
 
 

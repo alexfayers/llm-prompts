@@ -2954,9 +2954,7 @@ class TestInstallRoot:
         ):
             install_main([agent], root=tmp_path / "root")
 
-        assert (
-            tmp_path / "root/.local/share/llm-prompts/llm-prompts/config/installed.json"
-        ).exists()
+        assert (tmp_path / "root/.config/llm-prompts/installed.json").exists()
         assert not real_home.exists() and not any(isolated_config_dir.iterdir())
 
     def test_pi_runs_against_the_root(

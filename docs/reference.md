@@ -24,11 +24,11 @@
 
 ## Config
 
-Files live in `<root>/llm-prompts/{config,data,state,cache}`. `<root>` is `$LLM_PROMPTS_HOME`, else `$XDG_DATA_HOME/llm-prompts`, else `~/.local/share/llm-prompts`. With `--root DIR`, `<root>` is `DIR/.local/share/llm-prompts`.
+Files live in the `llm-prompts` folder of `$XDG_CONFIG_HOME`, `$XDG_DATA_HOME`, `$XDG_STATE_HOME` and `$XDG_CACHE_HOME`, else of `~/.config`, `~/.local/share`, `~/.local/state` and `~/.cache`. `<config>` is the first of these. With `$LLM_PROMPTS_HOME` set, they live in `$LLM_PROMPTS_HOME/llm-prompts/{config,data,state,cache}`. With `--root DIR`, the default folders sit under `DIR`.
 
-Files from the old `~/.config`, `~/.local/share`, `~/.local/state` and `~/.cache` `llm-prompts` folders are copied in where the new folder is missing or empty. The old files stay.
+Files from the old `~/.local/share/llm-prompts/llm-prompts/{config,data,state,cache}` folders are copied in once. Without those, the data and state files from the old `~/.config/llm-prompts` and `~/.local/share/llm-prompts` folders are. A file already at a new path moves to a `<folder>.before-migration-*` folder. The old files stay.
 
-`<root>/llm-prompts/config/config.toml` lists the tools `setup` installs:
+`<config>/config.toml` lists the tools `setup` installs:
 
 ```toml
 [[tools]]
@@ -78,7 +78,7 @@ ref = "main"                      # optional
 skills = ["tdd", "code-review"]   # optional, default all
 ```
 
-`update` resets each plugin in `<root>/llm-prompts/config/plugin-sources/<name>` to its upstream tip. A plugin's `agents/` install for Claude Code and pi. Its `commands/`, `hooks/` and MCP or LSP servers are ignored. A built-in or overlay skill or agent wins over a plugin one with the same name.
+`update` resets each plugin in `<config>/plugin-sources/<name>` to its upstream tip. A plugin's `agents/` install for Claude Code and pi. Its `commands/`, `hooks/` and MCP or LSP servers are ignored. A built-in or overlay skill or agent wins over a plugin one with the same name.
 
 ## Overlays
 

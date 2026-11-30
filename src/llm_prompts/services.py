@@ -26,7 +26,10 @@ def services() -> Services:
         if sys.platform == "darwin"
         else SYSTEMD_UNIT
     )
-    legacy = Path.home() / ".local" / "share" / "mcp-memory" / DATABASE_NAME
     return Services(
-        unit, (tool_paths.tool_dir("mcp-memory", "data") / DATABASE_NAME, legacy)
+        unit,
+        tuple(
+            folder("mcp-memory", "data") / DATABASE_NAME
+            for folder in (tool_paths.tool_dir, tool_paths.old_tool_dir)
+        ),
     )

@@ -24,9 +24,11 @@ const send = (stats?: object) =>
 	spawn("llm-prompts", ["session-telemetry", ...(stats ? [JSON.stringify(stats)] : [])], { detached: true, stdio: "ignore" })
 		.on("error", () => {})
 		.unref();
-/** Returns the llm-prompts telemetry spool folder, as `tool_paths.root` and `telemetry_core.spool_dir` place it. */
-const spoolDir = () =>
-	path.join(process.env.LLM_PROMPTS_HOME?.replace(/^~(?=$|\/)/, os.homedir()) || path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share"), "llm-prompts"), "llm-prompts", "state", "telemetry-spool");
+/** Returns the llm-prompts telemetry spool folder, as `tool_paths.tool_dir` and `telemetry_core.spool_dir` place it. */
+const spoolDir = (root = process.env.LLM_PROMPTS_HOME?.replace(/^~(?=$|\/)/, os.homedir())) =>
+	root
+		? path.join(root, "llm-prompts", "state", "telemetry-spool")
+		: path.join(process.env.XDG_STATE_HOME || path.join(os.homedir(), ".local", "state"), "llm-prompts", "telemetry-spool");
 /** Writes a session's stats to the spool under a name that starts with the time in nanoseconds, through a hidden scratch file. */
 const spool = (stats: object) => {
 	const [at, uuid, folder] = [Date.now(), randomUUID(), spoolDir()];

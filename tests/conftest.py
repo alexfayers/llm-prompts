@@ -736,7 +736,13 @@ def isolated_home(
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.delenv("UV_TOOL_DIR", raising=False)
-    monkeypatch.delenv("XDG_DATA_HOME", raising=False)
+    for variable in (
+        "XDG_CONFIG_HOME",
+        "XDG_DATA_HOME",
+        "XDG_STATE_HOME",
+        "XDG_CACHE_HOME",
+    ):
+        monkeypatch.delenv(variable, raising=False)
     monkeypatch.delenv(tool_paths.ROOT_ENV, raising=False)
     return home
 
