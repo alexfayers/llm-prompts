@@ -44,6 +44,23 @@ def test_switching_a_setting_and_saving_keeps_the_rest_of_the_file(
     assert len(list(isolated_config_dir.glob("config.toml.bak-*"))) == 1
 
 
+@pytest.mark.parametrize(
+    ("widget_id", "changed"), [("#output-no_yap", {"output"}), ("#update-auto", set())]
+)
+def test_saving_a_setting_the_prompts_read_marks_it_for_a_reinstall(
+    isolated_config_dir: Path, widget_id: str, changed: set[str]
+) -> None:
+    async def edit() -> set[str]:
+        app = SettingsApp(load_doc())
+        async with app.run_test() as pilot:
+            await pilot.click(widget_id)
+            await pilot.click("#review")
+            await pilot.click("#save")
+        return app.changed_tables
+
+    assert asyncio.run(edit()) == changed
+
+
 def _review(*steps: tuple[str, str]) -> str:
     """Run the editor, apply ``steps`` of (widget id, typed text), open the review and return its text."""
 

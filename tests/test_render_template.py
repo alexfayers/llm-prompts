@@ -18,6 +18,7 @@ from llm_prompts.render_template import (
     load_vars,
     substitute_variables,
 )
+from llm_prompts.setup import config_path
 
 BRANCHED = (
     "before\n"
@@ -59,6 +60,22 @@ class TestSubstituteVariables:
 
         assert (
             substitute_variables('{% if has_command("tool") %}\nyes\n{% endif %}\n', {})
+            == expected
+        )
+
+    @pytest.mark.parametrize(
+        ("config", "expected"), [("", ""), ("[output]\nno_yap = true\n", "on\n")]
+    )
+    def test_setting_branches_on_the_config_file(
+        self, config: str, expected: str
+    ) -> None:
+        config_path().parent.mkdir(parents=True, exist_ok=True)
+        config_path().write_text(config, encoding="utf-8")
+
+        assert (
+            substitute_variables(
+                '{% if setting("output.no_yap") %}\non\n{% endif %}\n', {}
+            )
             == expected
         )
 

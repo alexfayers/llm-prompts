@@ -518,7 +518,7 @@ class SettingsApp(App[bool]):
             changes.append(f"reviews.repos = {shown or 'none'}")
         for table, rows in entries.items():
             changes += _describe_rows(table, self._initial_rows[table] or [], rows)
-        self.changed_tables = set(entries)
+        self.changed_tables = set(entries) | {s.table for s in edits if s.rendered}
         self.push_screen(ReviewScreen(self._loaded, changes, doc))
 
     def on_button_pressed(self, event: Button.Pressed) -> None:

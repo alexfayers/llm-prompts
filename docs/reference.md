@@ -66,6 +66,17 @@ max_in_flight = 5
 "owner/repo" = 10
 ```
 
+### No-yap mode
+
+The `no-yap` skill makes the agent tell you only what you must decide, answer or do. Say "use no-yap" or run the `no-yap` skill to turn it on for a session, and say "stop no-yap" to turn it off. Pi keeps that choice after compaction. Other agents may lose it after compaction. Turn it on in every session with:
+
+```toml
+[output]
+no_yap = true
+```
+
+Run `llm-prompts update` after editing the file by hand. `llm-prompts settings` runs it for you.
+
 ### Plugins
 
 `[[plugins]]` installs skills and agents from a git repo with a `skills/**/SKILL.md` layout:
