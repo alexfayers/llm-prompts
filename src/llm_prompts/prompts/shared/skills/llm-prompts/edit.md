@@ -56,4 +56,7 @@ Decision order for touching this repo's own rule/skill/workflow/agent sources.
 - Keep a compression edit in its own commit, separate from the content change - easier to review.
 - MUST set a review tier with `llm-prompts contribute ready --tier agent|owner|non-owner`, which sets the `review:<tier>` label.
   The `owner` tier waits for the owner's `approved` PR comment. The `non-owner` tier also waits for one approval from another collaborator.
+  MUST pick `owner` only for user-data loss with no fallback, a weaker secret, permission, sandbox or guard,
+  or a user-visible default flip the user did not ask for.
+  Otherwise MUST pick `agent`, including for skill text edits and migrations that copy data and keep a fallback.
 - To open the change as a PR: `{{SKILL_DIR}}/contribute.md`.
