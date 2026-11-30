@@ -58,7 +58,7 @@ _DEFAULT_CONFIG = """\
 
 """
 _DEFAULT_CONFIG += "\n".join(
-    f'[[tools]]\nname = "{name}"\nsource = "git+https://github.com/alexfayers/{name}.git"\n'
+    f'[[tools]]\nname = "{name}"\nsource = "git+https://github.com/llm-prompts/{name}.git"\n'
     for name in telemetry_core.TRACKED
 )
 

@@ -34,7 +34,7 @@ Files from the old `~/.local/share/llm-prompts/llm-prompts/{config,data,state,ca
 ```toml
 [[tools]]
 name = "llm-prompts"
-source = "git+https://github.com/alexfayers/llm-prompts.git"
+source = "git+https://github.com/llm-prompts/llm-prompts.git"
 ref = "main"        # optional: follow a branch, tag or commit instead of releases
 test = "just test"  # optional, local checkouts: run after update rebases local commits
 ```
@@ -94,7 +94,7 @@ skills = ["tdd", "code-review"]   # optional, default all
 
 ## Overlays
 
-An overlay is a package that adds rules, skills and agents on top of the core set. [mcp-memory](https://github.com/alexfayers/mcp-memory) is one. Register it under the `llm_prompts` entry point group:
+An overlay is a package that adds rules, skills and agents on top of the core set. [mcp-memory](https://github.com/llm-prompts/mcp-memory) is one. Register it under the `llm_prompts` entry point group:
 
 ```toml
 [project.entry-points."llm_prompts"]

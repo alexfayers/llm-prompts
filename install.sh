@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 set -e
 
-REPO="git+https://github.com/alexfayers/llm-prompts.git"
+REPO="git+https://github.com/llm-prompts/llm-prompts.git"
 
 # Install uv if not available
 if ! command -v uv >/dev/null 2>&1; then

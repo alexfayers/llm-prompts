@@ -1768,7 +1768,7 @@ def _run_command(
     ready_parser.add_argument(
         "--tier",
         required=True,
-        help="The review tier. It must match one of the repo's review:<tier> labels, which it sets. What each tier needs: https://github.com/alexfayers/llm-prompts-ci#blocked-prs.",
+        help="The review tier. It must match one of the repo's review:<tier> labels, which it sets. What each tier needs: https://github.com/llm-prompts/llm-prompts-ci#blocked-prs.",
     )
 
     pr_parser = subparsers.add_parser(
@@ -1785,7 +1785,7 @@ def _run_command(
     pr_parser.add_argument(
         "--tier",
         required=True,
-        help="The review tier. It must match one of the repo's review:<tier> labels, which it sets. What each tier needs: https://github.com/alexfayers/llm-prompts-ci#blocked-prs.",
+        help="The review tier. It must match one of the repo's review:<tier> labels, which it sets. What each tier needs: https://github.com/llm-prompts/llm-prompts-ci#blocked-prs.",
     )
 
     args = parser.parse_args()

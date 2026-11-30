@@ -79,7 +79,7 @@ class TestSubstituteVariables:
             f"folder from {MAX_FILES_PER_FOLDER - 1} to {MAX_FILES_PER_FOLDER} files"
             in instructions
         ), (
-            "Update .github/instructions/review.instructions.md in alexfayers/llm-prompts-ci."
+            "Update .github/instructions/review.instructions.md in llm-prompts/llm-prompts-ci."
         )
 
     @pytest.mark.parametrize(

@@ -18,4 +18,4 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: node --test .github/scripts/*.test.js
-      - uses: alexfayers/llm-prompts-ci/.github/actions/pr-template@main
+      - uses: llm-prompts/llm-prompts-ci/.github/actions/pr-template@main
