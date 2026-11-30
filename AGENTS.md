@@ -58,7 +58,7 @@ llm-prompts contribute sync --apply
 - When a copy conflicts with `main`, `sync --apply` and `update` leave `main` as it is and print a worktree. Resolve the files there, `git add` them, then rerun. A merged PR's copy fails with the conflict and keeps no worktree.
 - `contribute` uses `gh`, else `GH_TOKEN`, `GITHUB_TOKEN` or git's github.com credential. Without push access, fork first: rename `origin` to `upstream` and add your fork as `origin`.
 - Never commit to local `main` for a recorded worktree. `sync` replaces its copy.
-- Add review fixes as new commits, so reviewers see what changed.
+- Change your open PR as `src/llm_prompts/prompts/shared/skills/llm-prompts/contribute.md` says.
 - Title: `type: subject`. Body: bullets that say what changed and why, not how.
 - List a PR that must merge first as a `Depends on <PR URL>` line. The `check-dependencies` check fails until it merges.
 - Copilot approvals do not count toward `min-reviews` labels.
