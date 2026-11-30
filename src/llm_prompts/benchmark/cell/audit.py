@@ -19,6 +19,7 @@ from llm_prompts.benchmark.agents.adapter import GUARD_ARGV
 from llm_prompts.benchmark.cell.home_dirs import declared_home_dirs
 from llm_prompts.benchmark.paths import live_home
 from llm_prompts.benchmark.types import Trace
+from llm_prompts.services import services
 
 DEFAULT_PORT = 3000
 PORT_HOSTS = ("localhost", "127.0.0.1")
@@ -74,13 +75,11 @@ def writable_entry(root: Path) -> Path | None:
 
 
 def _service_env() -> dict[str, str]:
-    home = live_home()
     try:
+        unit = services().memory_unit
         if sys.platform == "darwin":
-            plist = home / "Library" / "LaunchAgents" / "com.mcp-memory.plist"
-            env = plistlib.loads(plist.read_bytes()).get("EnvironmentVariables", {})
+            env = plistlib.loads(unit.read_bytes()).get("EnvironmentVariables", {})
             return {str(key): str(value) for key, value in env.items()}
-        unit = home / ".config" / "systemd" / "user" / "mcp-memory.service"
         pairs = (
             pair.partition("=")
             for line in unit.read_text().splitlines()
@@ -95,8 +94,9 @@ def _service_env() -> dict[str, str]:
 def live_memory() -> tuple[Path, int]:
     """Return the live memory database path and port."""
     env = _service_env()
-    db_path = env.get("MCP_MEMORY_DB_PATH") or str(
-        live_home() / ".memory" / "memory.db"
+    databases = services().memory_databases
+    db_path = env.get("MCP_MEMORY_DB_PATH") or next(
+        (str(path) for path in databases if path.exists()), str(databases[0])
     )
     port = env.get("MCP_MEMORY_PORT", "")
     return Path(db_path), int(port) if port.isdecimal() else DEFAULT_PORT

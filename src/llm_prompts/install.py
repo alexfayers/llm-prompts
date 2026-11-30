@@ -68,6 +68,7 @@ from .render_template import (
     substitute_template,
     substitute_variables,
 )
+from .services import services
 from .setup import (
     _canonical_name,
     _extract_git_url,
@@ -4920,11 +4921,7 @@ def _seed_claude_permissions(
 
 def _memory_service_exists() -> bool:
     """Check whether the mcp-memory background service is installed."""
-    if sys.platform == "darwin":
-        return (
-            Path.home() / "Library" / "LaunchAgents" / "com.mcp-memory.plist"
-        ).exists()
-    return Path("/etc/systemd/system/mcp-memory.service").exists()
+    return services().memory_unit.exists()
 
 
 def _install_memory(agent: str, label: str, kiro_agent_config: str = "") -> None:
