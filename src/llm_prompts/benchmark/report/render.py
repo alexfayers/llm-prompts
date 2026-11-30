@@ -306,6 +306,8 @@ def to_json(report: Report) -> str:
         "gate_breaches": gate_breaches(report.scenarios),
         "gate_notes": gate_notes(report.scenarios),
     }
+    data["usage"]["cache_hit_ratio"] = report.usage.cache_hit_ratio
+    data["usage"]["cost_per_pass_usd"] = report.usage.cost_per_pass_usd
     for entry, delta in zip(data["scenarios"], report.scenarios, strict=True):
         entry["token_change"] = delta.token_change
         entry["context_change"] = delta.context_change
