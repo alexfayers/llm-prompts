@@ -22,6 +22,7 @@ from urllib.parse import unquote, urlparse
 from . import home, telemetry_core
 from .exit_reason import ExitReason
 from .network import run_with_retries
+from .python_argv import python_argv
 from .squash_subject import squash_pr_number
 
 
@@ -974,7 +975,7 @@ def _startup_problem(env: SharedEnv) -> str | None:
     python = _uv_tools_dir() / env.name / "bin" / "python"
     try:
         result = subprocess.run(
-            [str(python), "-c", _STARTUP_CHECK],
+            [*python_argv(python), "-c", _STARTUP_CHECK],
             check=False,
             capture_output=True,
             text=True,

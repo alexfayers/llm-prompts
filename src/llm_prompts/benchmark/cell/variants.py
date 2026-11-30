@@ -28,6 +28,7 @@ from llm_prompts.benchmark.cell.audit import audit, cell_paths, foreign_hooks
 from llm_prompts.benchmark.cell.env import isolated_env
 from llm_prompts.benchmark.types import WORKTREE, Agent, Variant
 from llm_prompts.install import prompts_dir
+from llm_prompts.python_argv import python_argv
 
 SRC_COMPLETE = ".src-complete"
 BUILD_COMPLETE = ".complete"
@@ -400,7 +401,8 @@ print(json.dumps([str(path) for path in found]))
 def overlay_prompts(variant: Variant) -> list[Path]:
     """Return the prompts directory of every overlay installed in the variant's virtualenv."""
     output = _run(
-        variant.ref, [str(variant.venv / "bin" / "python"), "-c", OVERLAY_PROBE]
+        variant.ref,
+        [*python_argv(variant.venv / "bin" / "python"), "-c", OVERLAY_PROBE],
     )
     return [Path(path) for path in json.loads(output)]
 

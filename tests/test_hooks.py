@@ -730,8 +730,8 @@ class TestUpdateCheckOnTaskStart:
 
     def _finish(self, background: list[list[str]]) -> None:
         while background:
-            _, flag, code, *args = background.pop(0)
-            assert (flag, code) == ("-c", _REFRESH)
+            _, isolate, flag, code, *args = background.pop(0)
+            assert (isolate, flag, code) == ("-P", "-c", _REFRESH)
             refresh_update_check(*args)
 
     def _check(

@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-import sys
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Protocol
 
 from llm_prompts.benchmark.types import PreparedCell, Scenario, Session, Trace
+from llm_prompts.python_argv import python_argv
 
-GUARD_ARGV = [sys.executable, "-m", "llm_prompts.benchmark.guard.claude"]
+GUARD_ARGV = [*python_argv(), "-m", "llm_prompts.benchmark.guard.claude"]
 
 
 class VariantBuildError(Exception):
