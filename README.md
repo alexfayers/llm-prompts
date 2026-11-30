@@ -86,7 +86,7 @@
 | src/llm\_prompts/prompts/shared/skills/tidy-code/check\_reduction.py          |       42 |        1 |     98% |        97 |
 | src/llm\_prompts/prompts/shared/skills/todos/find\_todos.py                   |       44 |        7 |     84% |96-98, 103-105, 109 |
 | src/llm\_prompts/removed\_agents\_notice.py                                   |       14 |        0 |    100% |           |
-| src/llm\_prompts/render\_template.py                                          |      174 |       14 |     92% |147, 448-449, 458-475, 487-491, 495 |
+| src/llm\_prompts/render\_template.py                                          |      176 |       14 |     92% |148, 450-451, 460-477, 489-493, 497 |
 | src/llm\_prompts/services.py                                                  |       13 |        0 |    100% |           |
 | src/llm\_prompts/settings.py                                                  |       76 |        1 |     99% |       105 |
 | src/llm\_prompts/settings\_app.py                                             |      327 |       16 |     95% |71, 83, 107, 125, 184-185, 215, 243, 274, 300, 305-306, 336, 340, 379, 534 |
@@ -191,7 +191,7 @@
 | tests/test\_prompt\_checks\_entry\_points.py                                  |       13 |        0 |    100% |           |
 | tests/test\_prompt\_sizes.py                                                  |      816 |        0 |    100% |           |
 | tests/test\_removed\_agents\_notice.py                                        |       29 |        0 |    100% |           |
-| tests/test\_render\_template.py                                               |      149 |        0 |    100% |           |
+| tests/test\_render\_template.py                                               |      155 |        0 |    100% |           |
 | tests/test\_retrospective\_extract.py                                         |       90 |        0 |    100% |           |
 | tests/test\_review\_limit.py                                                  |       66 |        0 |    100% |           |
 | tests/test\_rewrite\_range\_script.py                                         |       96 |        0 |    100% |           |
@@ -217,7 +217,7 @@
 | tests/watch/test\_runner.py                                                   |       84 |        0 |    100% |           |
 | tests/watch/test\_watch\_cli.py                                               |       51 |        0 |    100% |           |
 | tests/worker\_share.py                                                        |       54 |        1 |     98% |        21 |
-| **TOTAL**                                                                     | **40397** |  **841** | **98%** |           |
+| **TOTAL**                                                                     | **40405** |  **841** | **98%** |           |
 
 
 ## Setup coverage badge
