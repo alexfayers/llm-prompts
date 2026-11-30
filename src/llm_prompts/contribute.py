@@ -859,7 +859,7 @@ def run_update(
     return int(any("not updated" in line for line in lines))
 
 
-REVIEW_TIERS = ("agent", "owner", "non-owner")
+REVIEW_LABEL_PREFIX = "review:"
 
 
 def run_ready(repo: Path, number: int, tier: str) -> int:
@@ -869,11 +869,27 @@ def run_ready(repo: Path, number: int, tier: str) -> int:
     def pr_command(verb: str, *flags: str) -> list[str]:
         return ["gh", "pr", verb, str(number), "--repo", f"{owner}/{name}", *flags]
 
-    others = ",".join(f"review:{other}" for other in REVIEW_TIERS if other != tier)
     try:
+        tier_labels = _run_with_retries(
+            ["gh", "api", f"repos/{owner}/{name}/labels", "--paginate"]
+            + ["--jq", f'.[].name | select(startswith("{REVIEW_LABEL_PREFIX}"))'],
+            repo,
+        ).splitlines()
+        label = f"{REVIEW_LABEL_PREFIX}{tier}"
+        if label not in tier_labels:
+            print(
+                f"#{number}: not marked ready ({label} is not one of the repo's "
+                f"labels: {', '.join(tier_labels) or 'none'}. "
+                "The llm-prompts-ci pr-automation action creates the review:* labels on its first PR run)"
+            )
+            return 1
+        others = ",".join(other for other in tier_labels if other != label)
         _run_with_retries(
             pr_command(
-                "edit", "--add-label", f"review:{tier}", "--remove-label", others
+                "edit",
+                "--add-label",
+                label,
+                *(["--remove-label", others] * bool(others)),
             ),
             repo,
         )

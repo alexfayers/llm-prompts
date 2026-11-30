@@ -53,7 +53,7 @@ llm-prompts contribute sync --apply
 - `contribute list` shows each worktree's state and size.
 - `contribute sync --help` lists every flag.
 - Run `llm-prompts contribute check-body FILE` on a PR body before `gh pr create` or `gh pr edit`.
-- `llm-prompts contribute ready --tool NAME N` marks a PR ready and turns on squash auto-merge. It requires `--tier agent|owner|non-owner` and sets the matching `review:<tier>` label first. The `owner` tier passes once the owner comments `approved` on the PR. The `non-owner` tier also needs an approval from another collaborator and is the only tier that requests review-owners.
+- `llm-prompts contribute ready --tool NAME N` marks a PR ready and turns on squash auto-merge. It requires `--tier`, which must match one of the repo's `review:<tier>` labels, and sets that label first. Each tier is described in the [llm-prompts-ci README](https://github.com/alexfayers/llm-prompts-ci#blocked-prs).
 - `llm-prompts contribute update --apply` rebases your open PRs that are behind `main`. It leaves auto-merge PRs to the rebase queue unless `--include-auto-merge` or `--pr` names them.
 - When a copy conflicts with `main`, `sync --apply` and `update` leave `main` as it is and print a worktree. Resolve the files there, `git add` them, then rerun. A merged PR's copy fails with the conflict and keeps no worktree.
 - `contribute` uses `gh`, else `GH_TOKEN`, `GITHUB_TOKEN` or git's github.com credential. Without push access, fork first: rename `origin` to `upstream` and add your fork as `origin`.
