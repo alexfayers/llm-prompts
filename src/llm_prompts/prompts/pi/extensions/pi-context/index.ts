@@ -4,7 +4,7 @@
 // Env: PI_CONTEXT_CHILD (path of the handshake JSON `{role, worktree?, bridge?}`; set only in a delegated session), PI_CONTEXT_ROLE (`team` in a coordinator, the only delegate that forks)
 import { getAgentDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Background, registerBackgroundHooks, useBoardCapacity } from "./background.ts";
-import { readBridgeConfig, registerChildBridge, trackPrefix, useCacheKey, useLeadPrefix, useStubPrefix } from "./bridge.ts";
+import { readBridgeConfig, registerChildBridge, trackPrefix, useCacheKey, useLeadPrefix, useServersSection, useStubPrefix } from "./bridge.ts";
 import { maxLive, registerFork, sweepFinished } from "./fork.ts";
 import { registerGhostCommand } from "./ghost/command.ts";
 import { Recorder, registerRecorder } from "./ghost/recorder.ts";
@@ -21,7 +21,7 @@ export default function (pi: ExtensionAPI) {
 	pi.registerFlag("orchestrate", { description: "Limit this session to delegating and coordinating work", type: "boolean", default: false });
 	if (handshake) {
 		pi.on("tool_call", childGuard(handshake));
-		const { role, inherited, cacheKey } = readHandshake(handshake) ?? {};
+		const { role, inherited, cacheKey, section } = readHandshake(handshake) ?? {};
 		registerReply(pi, Boolean(role));
 		if (!inherited) {
 			registerDelegateRules(pi, role?.name ?? "writer");
@@ -31,6 +31,7 @@ export default function (pi: ExtensionAPI) {
 		if (isTeam()) registerBackgroundHooks(pi, background);
 		const bridge = readBridgeConfig(handshake);
 		if (bridge) registerChildBridge(pi, bridge);
+		if (section !== undefined) useServersSection(pi, section);
 	} else {
 		registerReply(pi, false);
 		const recorder = new Recorder();

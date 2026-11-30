@@ -226,6 +226,31 @@ export function useStubPrefix(pi: ExtensionAPI, handshakeFile: string): void {
 	});
 }
 
+type SystemMessage = { role: string; content?: string | unknown[]; toolsAdded?: unknown[]; toolsRemoved?: unknown[]; sections?: Record<string, string | null> };
+/** The `- <namespace> (<reach>)` head of each server line, and the omitted-servers line. */
+const serverHeads = (section: string | null | undefined) => [...(section ?? "").matchAll(/^- (?:\S+ \(\w+\)|.* more servers?;.*)/gm)].map(([head]) => head).join("\n");
+
+/** In a delegate: sends `section` as the MCP servers section of each request in place of its own and of each later change to it while they list the same servers, so its prompt stays the one its first run sent. */
+export function useServersSection(pi: ExtensionAPI, section: string): void {
+	pi.on("context_with_system", ({ messages }) => {
+		let pinned = false;
+		return {
+			messages: (messages as SystemMessage[]).flatMap((message, index) => {
+				if (message.role !== "system" || !message.sections || (index > 0 && !(SERVERS_SECTION in message.sections))) return [message];
+				const { [SERVERS_SECTION]: own, ...sections } = message.sections;
+				const sameServers = serverHeads(own) === serverHeads(section);
+				if (index === 0) pinned = sameServers;
+				if (!pinned || !sameServers) {
+					pinned = false;
+					return [message];
+				}
+				if (index === 0) return [{ ...message, sections: { ...sections, [SERVERS_SECTION]: section } }];
+				return Object.keys(sections).length || message.content?.length || message.toolsAdded?.length || message.toolsRemoved?.length ? [{ ...message, sections }] : [];
+			}) as never,
+		};
+	});
+}
+
 /** In a delegate without MCP servers: registers main's MCP tools as proxies and declares main's tools and servers section. */
 export function registerChildBridge(pi: ExtensionAPI, config: BridgeConfig): void {
 	let connection: Promise<BridgeClient> | undefined;
