@@ -108,7 +108,9 @@ describe("RpcChild shutdown", { timeout: 10_000 }, () => {
 		process.kill(child.pid!, "SIGSTOP");
 		child.close(50);
 		for (const stalledUntil = Date.now() + 150; Date.now() < stalledUntil; );
-		setImmediate(() => process.kill(child.pid!, "SIGCONT"));
+		setImmediate(() => {
+			try { process.kill(child.pid!, "SIGCONT"); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error; }
+		});
 		assert.equal((await child.exited).signal, "SIGTERM");
 	});
 
