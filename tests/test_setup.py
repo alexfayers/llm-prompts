@@ -12,7 +12,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from conftest import FakeSubprocess
 
-from llm_prompts import cli, setup
+from llm_prompts import cli, network, setup
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
 
@@ -89,6 +89,53 @@ class TestFetchRemotePyproject:
         with patch("llm_prompts.setup.shutil.which", return_value="/usr/bin/git"):
             assert setup._fetch_remote_pyproject("https://x/repo.git") is None
         assert "timed out" in capsys.readouterr().err
+
+
+@pytest.mark.real_io
+def test_remote_changes_lists_subjects_without_fetching_after_the_clone(
+    tmp_path: Path,
+) -> None:
+    remote = tmp_path / "remote"
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", str(remote)]
+    subprocess.run(["git", "init", "-q", "-b", "main", str(remote)], check=True)
+    subprocess.run([*git, "config", "uploadpack.allowFilter", "true"], check=True)
+    shas = []
+    for subject in ("base", "Add X"):
+        (remote / "src").mkdir(exist_ok=True)
+        (remote / "src" / "x.py").write_text(subject, encoding="utf-8")
+        subprocess.run([*git, "add", "."], check=True)
+        subprocess.run([*git, "commit", "-q", "-m", subject], check=True)
+        shas.append(
+            subprocess.run(
+                [*git, "rev-parse", "HEAD"], check=True, capture_output=True, text=True
+            ).stdout.strip()
+        )
+    clone = network.run_with_retries
+
+    def clone_then_go_offline(
+        argv: list[str], **kwargs: Any
+    ) -> subprocess.CompletedProcess[str]:
+        result = clone(argv, **kwargs)
+        remote.rename(tmp_path / "gone")
+        return result
+
+    with patch("llm_prompts.setup.run_with_retries", clone_then_go_offline):
+        subjects, _ = setup._remote_changes(f"file://{remote}", shas[0], shas[1])
+
+    assert subjects == ["Add X"]
+
+
+def test_remote_changes_keeps_the_subjects_when_the_changelog_read_times_out(
+    fake_subprocess: FakeSubprocess,
+) -> None:
+    fake_subprocess.on("log", stdout="Add X\n\x1e")
+    fake_subprocess.on(
+        "show", side_effect=subprocess.TimeoutExpired(cmd=["git"], timeout=30)
+    )
+    with patch("llm_prompts.setup.shutil.which", return_value="/usr/bin/git"):
+        assert setup._remote_changes(
+            "https://x/repo.git", "a", "b", read_changelog=True
+        ) == (["Add X"], "")
 
 
 class TestScriptNames:

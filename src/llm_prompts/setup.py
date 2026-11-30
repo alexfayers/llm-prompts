@@ -311,8 +311,8 @@ def _remote_changes(
 ) -> tuple[list[str] | None, str]:
     """Get commit subjects between two SHAs, and the CHANGELOG at ``to_sha``, by cloning a remote into a temp dir.
 
-    Uses a treeless, no-checkout partial clone to fetch history cheaply. Any
-    failure (git missing, clone/log error, timeout) degrades to ``None`` rather
+    Uses a blobless, no-checkout partial clone, so the path-limited ``git log``
+    reads only local trees. Any failure (git missing, clone/log error, timeout) degrades to ``None`` rather
     than raising, so the caller can fall back to a bare message.
 
     Args:
@@ -334,7 +334,7 @@ def _remote_changes(
     try:
         with tempfile.TemporaryDirectory() as tmp:
             result = run_with_retries(
-                ["git", "clone", "--filter=tree:0", "--no-checkout", git_url, tmp],
+                ["git", "clone", "--filter=blob:none", "--no-checkout", git_url, tmp],
                 capture_output=True,
                 text=True,
                 check=False,
@@ -351,14 +351,16 @@ def _remote_changes(
             )
             if not read_changelog:
                 return subjects, ""
-            changelog = subprocess.run(
-                ["git", "-C", tmp, "show", f"{to_sha}:CHANGELOG.md"],
-                capture_output=True,
-                text=True,
-                check=False,
-                timeout=GIT_TIMEOUT,
-            )
-            return subjects, changelog.stdout
+            try:
+                changelog = run_with_retries(
+                    ["git", "-C", tmp, "show", f"{to_sha}:CHANGELOG.md"],
+                    capture_output=True,
+                    text=True,
+                    timeout=GIT_TIMEOUT,
+                ).stdout
+            except subprocess.TimeoutExpired:
+                changelog = ""
+            return subjects, changelog
     except subprocess.TimeoutExpired:
         print(
             f"Warning: timed out cloning {git_url} for commit subjects",
