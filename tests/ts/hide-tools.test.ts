@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { loadExtension } from "./helpers.ts";
 
 const ENTRY_TYPE = "hide-tools";
-const HEADLESS_ONLY = ["tower_do", "tower_do_status", "tower_do_talk", "tower_do_patch", "process"];
+const HEADLESS_ONLY = ["tower_do", "tower_do_status", "tower_do_talk", "tower_do_patch", "process", "asks", "ask_user"];
 
 async function startSession(tools: string[], mode: string, savedHidden?: string[], registered: string[] = tools) {
 	const branch = savedHidden === undefined ? [] : [{ type: "custom", customType: ENTRY_TYPE, data: { hidden: savedHidden } }];
