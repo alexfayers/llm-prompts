@@ -612,7 +612,7 @@ def test_b_env_reaches_only_the_b_cells_environment_and_names_ref_b_in_the_repor
     (run_dir,) = (bench_dirs.state / "runs").iterdir()
     report = json.loads((run_dir / "report.json").read_text())
     assert (report["b"], report["b_env"]) == (
-        ":worktree",
+        "HEAD",
         {"MCP_MEMORY_FEATURE_FIRST_BLOCK": "0"},
     )
     assert {
@@ -923,3 +923,7 @@ def test_a_side_that_only_has_startup_errors_gets_more_repeats_and_a_setup_error
 def test_a_removed_feature_is_not_measurable() -> None:
     assert cli("--feature", "consult") == (2, [])
     assert cli("--feature", "ghost") == (2, [])
+
+
+def test_side_b_defaults_to_the_committed_tree_not_the_dirty_worktree() -> None:
+    assert cli()[1][0].b == "HEAD"

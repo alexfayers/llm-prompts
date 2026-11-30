@@ -1539,7 +1539,11 @@ def _run_command(
     )
     add = benchmark_parser.add_argument
     add("--a", metavar="REF", help="First ref to run (default: origin/main).")
-    add("--b", metavar="REF", help="Second ref to run (default: :worktree).")
+    add(
+        "--b",
+        metavar="REF",
+        help="Second ref to run (default: HEAD, use :worktree for uncommitted changes).",
+    )
     for label in ("a", "b"):
         add(
             f"--{label}-tool",

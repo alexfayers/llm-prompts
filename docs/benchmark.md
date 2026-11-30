@@ -7,7 +7,7 @@ llm-prompts benchmark --level light
 llm-prompts benchmark --help   # every option and its default
 ```
 
-Run it from an llm-prompts checkout. A ref is a commit, a branch or `:worktree`. Each run has its own memory server and config, so yours are never touched. Runs need `sandbox-exec` (macOS) or `bwrap` (Linux), unless `--no-os-sandbox` is given.
+Run it from an llm-prompts checkout. A ref is a commit, a branch or `:worktree`. Side B defaults to `HEAD`, the committed tree. Pass `--b :worktree` to run uncommitted and untracked files too. Each run has its own memory server and config, so yours are never touched. Runs need `sandbox-exec` (macOS) or `bwrap` (Linux), unless `--no-os-sandbox` is given.
 
 ## Exit codes
 
