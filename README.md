@@ -137,7 +137,7 @@
 | tests/benchmark/test\_bench\_report.py                                        |      261 |        0 |    100% |           |
 | tests/benchmark/test\_bench\_runner\_events.py                                |       96 |        0 |    100% |           |
 | tests/benchmark/test\_bench\_sandbox\_policy.py                               |       78 |        0 |    100% |           |
-| tests/benchmark/test\_bench\_scenarios.py                                     |      171 |        0 |    100% |           |
+| tests/benchmark/test\_bench\_scenarios.py                                     |      172 |        0 |    100% |           |
 | tests/benchmark/test\_bench\_scheduler.py                                     |      339 |        0 |    100% |           |
 | tests/benchmark/test\_bench\_tool\_dirs.py                                    |       36 |        0 |    100% |           |
 | tests/benchmark/test\_bench\_types.py                                         |       21 |        0 |    100% |           |
@@ -215,7 +215,7 @@
 | tests/watch/test\_runner.py                                                   |       84 |        0 |    100% |           |
 | tests/watch/test\_watch\_cli.py                                               |       51 |        0 |    100% |           |
 | tests/worker\_share.py                                                        |       54 |        1 |     98% |        21 |
-| **TOTAL**                                                                     | **39553** |  **838** | **98%** |           |
+| **TOTAL**                                                                     | **39554** |  **838** | **98%** |           |
 
 
 ## Setup coverage badge
