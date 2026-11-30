@@ -31,21 +31,17 @@ unless the user asks for a disk handoff or has opted out.{% if AGENT != "pi" %} 
 unless the user names another location. One handoff doc at a time - overwrite a
 stale `HANDOFF.md`.
 
-- Before writing, MUST read any existing `HANDOFF.md` and confirm it belongs to
-  the current effort.
-- Where it belongs to a different effort, MUST NOT overwrite it - append a new
-  section or write a differently-named file instead, and surface the collision
-  to the user.
+- Before writing, MUST read any existing `HANDOFF.md` and confirm it belongs to the current effort.
+- Where it belongs to a different effort, MUST NOT overwrite it. Append a new section or write a differently-named file, and tell the user about the collision.
 
-## Two directions: writing vs. resuming
+## Writing vs. resuming
 
-This skill *writes* a handoff. "do/resume/pick up the handoff" means *execute*
-an existing `HANDOFF.md` - use `pickup`. If in doubt, treat "do the handoff"
-for an existing doc as `pickup`, not a rewrite.
+This skill writes a handoff. "do/resume/pick up the handoff" means execute an existing `HANDOFF.md`, so use `pickup`.
+If in doubt about "do the handoff" for an existing doc, use `pickup`, not a rewrite.
 
 ## Required structure
 
-The document MUST open with a self-delete instruction as step 1:
+The doc MUST open with a self-delete instruction as step 1:
 
 ```markdown
 # Handoff: <what is being handed off>
@@ -57,56 +53,32 @@ is in memory ([[entity-name]]) and the committed code/docs.
 
 Then include, in order:
 
-1. **Where things stand.** What was just completed (commit/branch), and the
-   tree/build/test state. Name the branch and whether it is pushed.
-2. **The next task, stated concretely.** What "done" looks like for the next
-   slice, and the first action to take.
-3. **Key memory entities to load first.** An explicit list of `task/`,
-   `feature/`, and `pattern/` entities (with project scope) to read first, each
-   with a one-line note, e.g.:
-   - `task/<id>` (project `<name>`) - status + what's pending
-   - `feature/<project>/<capability>` - its gotchas and decisions
-   - `pattern/<name>` - reusable technique that applies
-4. **Load-bearing context the code doesn't show.** Decisions made and why,
-   dead ends ruled out, and gotchas/fidelity gaps. Reference step-3 entities
-   with `[[entity-name]]` rather than restating their detail.
-5. **Known failures / caveats.** Expected/pre-existing red vs. what the next
-   session must fix.
-6. **Verification commands.** Exact build/test invocations for the starting
-   state and for the next slice.
+1. **Where things stand.** What was just completed (commit/branch), the tree/build/test state, the branch name, and whether it is pushed.
+2. **The next task, stated concretely.** What "done" looks like for the next slice, and the first action.
+3. **Memory entities to load first.** An explicit list of `task/`, `feature/` and `pattern/` entities (with project scope), each with a one-line note:
+   a `task/` its status and what is pending, a `feature/` its gotchas and decisions, a `pattern/` the technique that applies.
+4. **Context the code doesn't show.** Decisions and why, dead ends ruled out, gotchas and fidelity gaps. Reference step-3 entities with `[[entity-name]]` instead of restating their detail.
+5. **Known failures and caveats.** Expected or pre-existing red vs. what the next session must fix.
+6. **Verification commands.** Exact build/test commands for the starting state and the next slice.
 
 ## Rules
 
-- Write for a resuming session with zero prior context that will act on your
-  claims without re-checking. State something as fact (a commit SHA, "tests
-  pass") only if verified this session; mark anything inferred or relayed as
-  "UNVERIFIED - re-check before relying on this".
-- Do not commit or push uncommitted work unless the user asks. Capture the tree as-is, dirty or not, and note what is
-  uncommitted and where it lives.
+- Write for a resuming session with zero context that acts on your claims without re-checking.
+  State a fact (a commit SHA, "tests pass") only if verified this session. Mark anything inferred or relayed "UNVERIFIED - re-check before relying on this".
+- MUST NOT commit or push uncommitted work unless the user asks. Capture the tree as-is and note what is uncommitted and where.
 {% if AGENT == "pi" %}
-- Before writing, MUST `fork_steer` each live background fork to reach a commit or
-  checkpoint and report its state, and MUST read the result message it sends before ending.
+- Before writing, MUST `fork_steer` each live background fork to reach a commit or checkpoint and report its state, and MUST read its result message before ending.
 - The doc and the reply MUST name every `fork` worktree not yet landed and what state it left.
 {% else %}
-- Before writing, MUST `SendMessage` each running delegate to reach a commit or
-  checkpoint and report its state, and MUST wait for that report before
-  `TaskStop`. A handoff request is not an instruction to stop in-flight work.
-  The doc and the reply MUST name every delegate stopped and what state it left.
+- Before writing, MUST `SendMessage` each running delegate to reach a commit or checkpoint and report its state. MUST wait for that report before `TaskStop`.
+  A handoff request is not an instruction to stop in-flight work.
+- The doc and the reply MUST name every delegate stopped and what state it left.
 {% endif %}
-- **Memory first, doc second.** Durable facts (decisions, learnings,
-  task status) MUST already be in the memory graph before you write the
-  handoff. If not yet persisted, do so now (see
-  the `session-end` skill).
-- No diff dump or play-by-play. Link the commit; summarise intent. Use bullets.
+- Durable facts (decisions, learnings, task status) MUST be in memory before you write the doc. If not, persist them now per `session-end`.
+- MUST NOT dump diffs or narrate play-by-play. Link the commit, summarise intent, use bullets.
 - Point to the plan file, if any.
-- MUST point the resuming session at the governing rules file for the
-  workspace (if any) and at the authoritative memory entity for the effort -
-  not just at the doc itself.
-- For multi-step work, MUST instruct the resuming session to track steps with
-  the harness task tools ({% if AGENT == "pi" %}`tower_do`/`tower_do_status`{% else %}TaskCreate/TaskUpdate/TaskList{% endif %}), updating status as
-  it goes.
-- For multi-phase work, MUST carry context (or explicit references: file:line,
-  gate) for EVERY remaining phase, not only the next one.
-- After writing the doc, run the `session-end` skill, except its step 4 task
-  review. If you came here from `session-end`, do not run it again. Then tell
-  the user where the doc lives.
+- MUST point the resuming session at the workspace's governing rules file (if any) and the effort's authoritative memory entity, not only the doc.
+- For multi-step work, MUST tell the resuming session to track steps with the harness task tools
+  ({% if AGENT == "pi" %}`tower_do`/`tower_do_status`{% else %}TaskCreate/TaskUpdate/TaskList{% endif %}) and update status as it goes.
+- For multi-phase work, MUST carry context or references (file:line, gate) for EVERY remaining phase.
+- After writing the doc, run `session-end` except its step 4 task review. If you came from `session-end`, do not run it again. Then tell the user where the doc lives.
