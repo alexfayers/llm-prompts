@@ -272,7 +272,7 @@ describe("fork tool", () => {
 		assert.deepEqual(seen.args.slice(0, 2), ["--mode", "rpc"]);
 		assert.deepEqual(seen.args.slice(4), ["--model", "prov/mod", "--thinking", "high"]);
 		assert.equal(seen.cwd, process.cwd());
-		assert.deepEqual(seen.handshake, { role: "reader", inherited: "r1", model: "prov/mod", thinking: "high", readMcp: [] });
+		assert.deepEqual(seen.handshake, { role: "reader", inherited: "r1", model: "prov/mod", thinking: "high", readMcp: [], section: "semble (codemode)" });
 		assert.equal(seen.handshakeMode, 0o600);
 		assert.equal(seen.seed[0].cwd, process.cwd());
 		assert.notEqual(seen.seed[0].id, "main-id");
@@ -910,7 +910,39 @@ describe("fork tool", () => {
 				settings = {};
 				const digest = await resumeQueued(false, false, "STUB_INSPECT");
 				assert.match(digest, /"args":\[[^\]]*"--thinking","high"\]/);
-				assert.match(digest, /"readMcp":\[\]\}/);
+				assert.match(digest, /"readMcp":\[\],"section":"semble \(codemode\)"\}/);
+			});
+
+			test("keeps the servers section of a bridged first run when it resumes with its own servers", async () => {
+				settings = {};
+				const { background, ctx, handlers } = await start({ task: "STUB_HANG", name: "cut" });
+				const run = () => registryOf().all().find((candidate) => candidate.name === "cut")!;
+				const handshake = () => JSON.parse(fs.readFileSync(path.join(run().files!, "handshake.json"), "utf8"));
+				await new Promise((resolve) => setTimeout(resolve, 50));
+				assert.ok(handshake().bridge);
+				background.shutdown();
+				await eventually(() => run().state === "lost");
+				registryOf().update(run().id, { endedBy: "reload" });
+				ctx.getSystemPrompt = () => "<mcp_servers>\nsemble (codemode): connected\n</mcp_servers>";
+				(globalThis as any)[Symbol.for("llm-prompts.reload-now.requested")] = true;
+				try {
+					await handlers.session_start({ reason: "reload" }, ctx);
+				} finally {
+					delete (globalThis as any)[Symbol.for("llm-prompts.reload-now.requested")];
+				}
+				await eventually(() => run().state === "running");
+				assert.equal(handshake().bridge, undefined);
+				assert.equal(handshake().section, "semble (codemode)");
+				const parentChild = process.env.PI_CONTEXT_CHILD;
+				process.env.PI_CONTEXT_CHILD = path.join(run().files!, "handshake.json");
+				try {
+					const sent = await (await loadExtension("pi-context/index")).fire("context_with_system", { messages: [{ role: "system", content: "p", sections: { mcp_servers: "semble (codemode): connected" } }] });
+					assert.equal(sent.messages[0].sections.mcp_servers, "semble (codemode)");
+				} finally {
+					if (parentChild === undefined) delete process.env.PI_CONTEXT_CHILD;
+					else process.env.PI_CONTEXT_CHILD = parentChild;
+				}
+				background.shutdown();
 			});
 
 			test("reaches main's MCP tools once main has run a tool", async () => {
@@ -1187,6 +1219,17 @@ describe("fork tool", () => {
 			const seen = JSON.parse(tool.content[0].text.split("\n")[0].replace(/^echo: /, ""));
 			assert.equal(seen.args.includes("--no-mcp"), false);
 			assert.equal(seen.handshake.bridge, undefined);
+			assert.equal(seen.handshake.section, "semble (codemode)");
+		});
+
+		test("gives a resumed warm fork the servers section of its first run", async () => {
+			settings = { llmPrompts: { forks: { mcpProxy: false } } };
+			const { tools, sent, appended, ctx } = await fork({ task: "STUB_REPORT", name: "again" });
+			sent.length = 0;
+			ctx.getSystemPrompt = () => "<mcp_servers>\nsemble (codemode): connected\n</mcp_servers>";
+			await tools.fork_resume.execute("r", { name: "again", task: "STUB_INSPECT" }, undefined, undefined, ctx);
+			await eventually(() => sent.length > 0);
+			assert.equal(JSON.parse((appended.at(-1)![1] as { text: string }).text.replace(/^echo: /, "")).handshake.section, "semble (codemode)");
 		});
 	});
 

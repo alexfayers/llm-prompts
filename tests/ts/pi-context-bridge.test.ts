@@ -318,3 +318,37 @@ describe("a delegate started with the bridge", () => {
 		await server.close();
 	});
 });
+
+describe("a delegate's MCP servers section", () => {
+	const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "pi-context-section-"));
+	after(() => fs.rmSync(scratch, { recursive: true }));
+	const handshake = path.join(scratch, "handshake.json");
+	useEnv(() => ({ PI_CONTEXT_CHILD: handshake }));
+	const user = { role: "user", content: "hi" };
+	const first = "intro\n- mcp__a (codemode): first run";
+	const servers = (patch: string | null) => [{ role: "system", content: "p", sections: { rules: "r", mcp_servers: "intro\n- mcp__a (codemode): own" } }, user, { role: "system", sections: { mcp_servers: patch } }, user];
+
+	const sent = async (written: Record<string, unknown>, messages = servers("intro\n- mcp__a (codemode): own, connected")) => {
+		fs.writeFileSync(handshake, JSON.stringify({ role: "reader", ...written }));
+		return (await loadExtension("pi-context/index")).fire("context_with_system", { messages });
+	};
+
+	test("sends the section of the handshake in place of its own and of each later change with the same servers", async () => {
+		assert.deepEqual((await sent({ section: first })).messages, [{ role: "system", content: "p", sections: { rules: "r", mcp_servers: first } }, user, user]);
+	});
+
+	test("lets a change that adds, removes or moves a server through", async () => {
+		for (const patch of ["intro\n- mcp__a (codemode)\n- mcp__b (codemode)", "intro\n- mcp__a (tool_search)", "intro\n- mcp__a (codemode)\n- \u2026 2 more servers; find their tools with searchTools()", null]) {
+			assert.deepEqual((await sent({ section: first }, servers(patch))).messages, [{ role: "system", content: "p", sections: { rules: "r", mcp_servers: first } }, user, { role: "system", sections: { mcp_servers: patch } }, user]);
+		}
+	});
+
+	test("keeps its own section when its servers differ from the handshake's", async () => {
+		const messages = servers("intro\n- mcp__a (codemode): own, connected");
+		assert.deepEqual((await sent({ section: "intro\n- mcp__b (codemode)" }, messages)).messages, messages);
+	});
+
+	test("keeps its own section when the handshake names none", async () => {
+		assert.equal(await sent({}), undefined);
+	});
+});

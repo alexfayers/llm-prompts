@@ -21,6 +21,19 @@ describe("cache miss notice", () => {
 		assert.equal(await ext.fire("tool_result", result), undefined);
 	});
 
+	for (const [shape, rewind] of [
+		["message", [{ type: "context_edit", targetId: "a", replacement: null }, { type: "custom_message", customType: "checkpoint-fold", content: "[checkpoint summary to \"m\"] ..." }]],
+		["result", [{ type: "context_edit", targetId: "a", replacement: null }, { type: "context_edit", targetId: "r", replacement: { content: [{ type: "text", text: "[checkpoint summary to \"m\"] ..." }] } }]],
+	] as const) {
+		test(`names a checkpoint rewind in the ${shape} shape as the cause of a miss`, async () => {
+			const branch: unknown[] = [{ type: "message", message: assistant(100_000, 40_000, 0) }, ...rewind];
+			const ext = await loadExtension("cache-miss-notice");
+			ext.ctx.sessionManager.getBranch = () => branch as never;
+			await ext.fire("message_end", { message: assistant(1_000, 140_000, 60_000) });
+			assert.match((await ext.fire("tool_result", result)).content[1].text, / after a checkpoint rewind\. /);
+		});
+	}
+
 	test("drops a miss no tool result took before the turn ends", async () => {
 		const branch: unknown[] = [{ type: "message", message: assistant(100_000, 40_000, 0) }, { type: "thinking_level_change", thinkingLevel: "high" }];
 		const ext = await loadExtension("cache-miss-notice");

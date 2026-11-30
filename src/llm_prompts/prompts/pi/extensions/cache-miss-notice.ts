@@ -16,6 +16,7 @@ type Entry = {
 	customType?: string;
 	thinkingLevel?: string;
 	modelId?: string;
+	replacement?: { content: { text?: string }[] | string } | null;
 	message?: { role: string; usage?: Usage; timestamp?: number };
 };
 
@@ -33,6 +34,8 @@ const entryCause = (entry: Entry): string | undefined => {
 	if (entry.type === "model_change") return `a model change to ${entry.modelId}`;
 	if (entry.type === "compaction" || entry.type === "branch_summary") return "a compaction";
 	if (entry.type === "custom" && entry.customType === "context-fold") return "a context fold";
+	if (entry.type === "custom_message" && entry.customType === "checkpoint-fold") return "a checkpoint rewind";
+	if (entry.type === "context_edit" && Array.isArray(entry.replacement?.content) && entry.replacement.content[0]?.text?.startsWith("[checkpoint ")) return "a checkpoint rewind";
 	if (entry.type === "message" && entry.message?.role === "system") return "a system prompt change";
 };
 
