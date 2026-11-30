@@ -397,6 +397,39 @@ def test_b_failing_a_passing_check_returns_1(
     assert run(repeats=12) == 1
 
 
+def test_an_absolute_run_builds_and_runs_only_b_and_gates_its_pass_rate(
+    bench_dirs: BenchDirs, builds: Builds, add: Any, fake_agent: FakeAgent
+) -> None:
+    fake_agent.script("s1", trace=trace(tool_calls=OK))
+
+    assert run(absolute=True) == 0
+
+    assert builds.labels == ["b"]
+    assert {p.cell.variant.label for p in fake_agent.executed} == {"b"}
+    (run_dir,) = (bench_dirs.state / "runs").iterdir()
+    report = json.loads((run_dir / "report.json").read_text())
+    assert (report["verdict"], report["a"]) == ("ok", "")
+    assert "absolute_breaches" not in report
+
+
+def test_an_absolute_run_below_the_minimum_pass_rate_returns_1_and_names_the_scenario(
+    bench_dirs: BenchDirs, builds: Builds, add: Any, fake_agent: FakeAgent
+) -> None:
+    fake_agent.script("s1", trace=trace(tool_calls=()))
+
+    assert run(absolute=True) == 1
+
+    (run_dir,) = (bench_dirs.state / "runs").iterdir()
+    report = json.loads((run_dir / "report.json").read_text())
+    assert report["gate_breaches"] == ["s1 claude: pass rate 0/1 below minimum 100%"]
+
+
+def test_the_absolute_flags_reach_run_options() -> None:
+    _, (options,) = cli("--absolute", "--min-pass-rate", "0.8")
+
+    assert (options.absolute, options.min_pass_rate) == (True, 0.8)
+
+
 @pytest.mark.parametrize(
     "error",
     [
@@ -551,6 +584,12 @@ def test_jobs_come_from_the_config_and_the_flag_overrides_them() -> None:
         ["--repeats", "0"],
         ["-j", "0"],
         ["--fail-fast-after", "0"],
+        ["--min-pass-rate", "0.8"],
+        ["--absolute", "--min-pass-rate", "1.5"],
+        ["--absolute", "--a", "v1"],
+        ["--absolute", "--b-drop", "x"],
+        ["--absolute", "--a-tool", "mcp-memory"],
+        ["--absolute", "--agents", "pi", "--feature", "test-output-fold"],
     ],
 )
 def test_bad_value_is_a_usage_error(flags: list[str]) -> None:

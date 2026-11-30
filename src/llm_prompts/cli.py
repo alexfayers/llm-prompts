@@ -1596,6 +1596,17 @@ def _run_command(
         help="Most runs per scenario, agent and ref when --repeats is not given (default: 3).",
     )
     add(
+        "--absolute",
+        action="store_true",
+        help="Run and gate only ref B, with no A side. The run fails when a scenario's pass rate is below --min-pass-rate.",
+    )
+    add(
+        "--min-pass-rate",
+        type=float,
+        metavar="RATE",
+        help="Lowest pass rate per scenario and agent that an --absolute run accepts, above 0 and at most 1 (default: 1). A run without --repeats runs each scenario once, so pass --repeats for a rate below 1 to differ from 1.",
+    )
+    add(
         "--overlays",
         action="store_true",
         help="Install every configured overlay (default: only the core tools and the overlays that set up an agent's model provider).",

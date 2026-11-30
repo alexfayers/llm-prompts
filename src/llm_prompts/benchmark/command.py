@@ -24,12 +24,13 @@ from llm_prompts.benchmark.report.compare import (
     MIN_GATED_RUNS,
     Report,
     ablation_verdict,
+    absolute_breaches,
+    absolute_verdict,
     compare,
     judge_reasons,
     needs_more_runs,
     size_changes,
     usage,
-    verdict,
 )
 from llm_prompts.benchmark.report.render import GATE_TEXT, render, to_json
 from llm_prompts.benchmark.report.terminal import show
@@ -53,6 +54,7 @@ from llm_prompts.benchmark.types import (
 DEFAULT_JOBS = 4
 EXIT_CODES = {"ok": 0, "regressed": 1, "all errored": 2, "incomplete": 2, "aborted": 2}
 EXIT_STOPPED = 2
+ABSOLUTE_SIZE_NOTE = "An absolute run has no A side, so prompt size is not compared."
 WRITERS = {
     "report.md": render,
     "report.json": to_json,
@@ -124,6 +126,8 @@ class RunOptions:
     reuse: bool = True
     fail_fast: bool = False
     fail_fast_after: int = DEFAULT_FAIL_FAST_AFTER
+    absolute: bool = False
+    min_pass_rate: float = 1.0
 
     @classmethod
     def from_args(cls, args: argparse.Namespace) -> RunOptions:
@@ -153,6 +157,19 @@ class RunOptions:
         if features and args.b_tool:
             raise ValueError(
                 "--feature builds both sides from one tool config, use --a-tool"
+            )
+        if args.min_pass_rate is not None and not args.absolute:
+            raise ValueError("--min-pass-rate needs --absolute")
+        min_pass_rate = (
+            defaults.min_pass_rate if args.min_pass_rate is None else args.min_pass_rate
+        )
+        if not 0 < min_pass_rate <= 1:
+            raise ValueError(
+                f"min-pass-rate must be above 0 and at most 1, got {min_pass_rate}"
+            )
+        if args.absolute and (args.a or features or args.b_drop or args.a_tool):
+            raise ValueError(
+                "--absolute runs ref B alone, drop --a, --a-tool, --b-drop and --feature"
             )
         for agent in chosen:
             if agent not in models:
@@ -192,6 +209,8 @@ class RunOptions:
                 if args.fail_fast_after is None
                 else args.fail_fast_after,
             ),
+            absolute=args.absolute,
+            min_pass_rate=min_pass_rate,
         )
 
 
@@ -272,23 +291,26 @@ class _Plan:
 
 
 def _build_plan(options: RunOptions) -> _Plan:
-    """Build both sides and plan the first cells."""
+    """Build the sides to run (only B in an absolute run) and plan the first cells."""
     scenarios = _scenarios(options)
-    built = [
-        replace(
-            variants.build(
-                "a", options.a, options.agents, options.overlays, options.a_tools
-            ),
-            env={
-                key: value
-                for feature in options.features
-                for key, value in FEATURE_OFF_ENV.get(feature, {}).items()
-            },
-            features=dict.fromkeys(options.features, False),
+    built: list[Variant] = []
+    selected: dict[str, ResultRow] = {}
+    if not options.absolute:
+        built.append(
+            replace(
+                variants.build(
+                    "a", options.a, options.agents, options.overlays, options.a_tools
+                ),
+                env={
+                    key: value
+                    for feature in options.features
+                    for key, value in FEATURE_OFF_ENV.get(feature, {}).items()
+                },
+                features=dict.fromkeys(options.features, False),
+            )
         )
-    ]
-    a_cells = plan(built, options.agents, scenarios, range(options.repeats or 1))
-    selected = _reused(options, built[0], a_cells)
+        a_cells = plan(built, options.agents, scenarios, range(options.repeats or 1))
+        selected = _reused(options, built[0], a_cells)
     b = variants.build(
         "b",
         options.b,
@@ -304,7 +326,7 @@ def _build_plan(options: RunOptions) -> _Plan:
     cells = plan(built, options.agents, scenarios, range(options.repeats or 1))
     b_cells = [cell for cell in cells if cell.variant.label == "b"]
     return _Plan(
-        built, scenarios, cells, selected | _reused(options, built[1], b_cells)
+        built, scenarios, cells, selected | _reused(options, built[-1], b_cells)
     )
 
 
@@ -366,9 +388,11 @@ def _next_cells(
 
 
 def _execute(options: RunOptions, chosen: _Plan, run_dir: Path) -> list[ResultRow]:
-    """Run the first cells, then without ``--repeats`` one more round for each scenario that A and B still differ on, up to ``max_repeats``."""
+    """Run the first cells, then without ``--repeats`` one more round for each scenario that A and B still differ on, up to ``max_repeats``. An absolute run has no A to differ from, so it runs once."""
     rows = _run_round(options, chosen.cells, chosen.selected, run_dir)
-    for repeat in range(1, 1 if options.repeats else options.max_repeats):
+    for repeat in range(
+        1, 1 if options.repeats or options.absolute else options.max_repeats
+    ):
         cells = _next_cells(options, chosen, rows, repeat)
         if not cells:
             break
@@ -388,8 +412,15 @@ def _build_report(
     run_id: str,
 ) -> Report:
     deltas = compare(rows)
-    base, head = (variant.src / variants.PROMPTS for variant in built)
-    note = size_report.missing_note(base, head)
+    breaches = (
+        absolute_breaches(rows, options.min_pass_rate) if options.absolute else ()
+    )
+    note: str | None
+    if options.absolute:
+        note = ABSOLUTE_SIZE_NOTE
+    else:
+        base, head = (variant.src / variants.PROMPTS for variant in built)
+        note = size_report.missing_note(base, head)
     size_rows = (
         []
         if note
@@ -399,11 +430,11 @@ def _build_report(
     )
     return Report(
         run_id,
-        options.a,
+        "" if options.absolute else options.a,
         options.b,
         options.level,
         options.agents,
-        verdict(rows, deltas),
+        absolute_verdict(rows, deltas, breaches),
         tuple(deltas),
         size_changes(size_rows),
         note,
@@ -420,6 +451,8 @@ def _build_report(
         )
         if options.b_drop
         else None,
+        options.min_pass_rate if options.absolute else None,
+        breaches,
     )
 
 
