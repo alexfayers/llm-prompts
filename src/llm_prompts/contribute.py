@@ -226,6 +226,17 @@ def _gh_installed() -> bool:
     return shutil.which("gh") is not None
 
 
+@cache
+def _gh_repo_name(repo: Path) -> str:
+    """Return the current ``owner/name`` of ``repo``'s base repository through gh.
+
+    ``gh pr list --author`` searches by repository name, and search does not follow a moved repository.
+    """
+    return str(
+        _gh_json("repo", "view", "--json", "nameWithOwner", repo=repo)["nameWithOwner"]
+    )
+
+
 _API_PR_QUALIFIERS = {"all": "", "open": "is:open", "merged": "is:merged"}
 
 
@@ -247,6 +258,8 @@ def _pr_list(repo: Path, state: str, fields: str) -> list[Any]:
                     fields,
                     "--limit",
                     "1000",
+                    "--repo",
+                    _gh_repo_name(repo),
                     repo=repo,
                 )
             )
@@ -1764,6 +1777,8 @@ def _pr_number_of(repo: Path, branch: str) -> int:
             "open",
             "--json",
             "number,headRefName",
+            "--repo",
+            _gh_repo_name(repo),
             repo=repo,
         )
     else:

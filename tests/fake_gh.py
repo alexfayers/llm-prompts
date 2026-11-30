@@ -101,7 +101,7 @@ def main(argv: list[str]) -> int:
             )
         )
     elif argv[:2] == ["repo", "view"]:
-        print(json.dumps({"viewerPermission": "WRITE"}))
+        print(json.dumps({"viewerPermission": "WRITE", "nameWithOwner": "o/r"}))
     save(state)
     return 0
 
