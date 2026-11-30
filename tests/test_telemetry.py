@@ -384,6 +384,63 @@ def test_begin_never_starts_a_report_when_opted_out_or_the_resume_state_is_bad(
     assert telemetry.RESUME_ENV not in os.environ
 
 
+@pytest.mark.parametrize("via", ["env", "other checkout", "benchmark"])
+def test_a_dev_run_sends_nothing_and_keeps_the_opt_out_record_and_spool(
+    telemetry_popen: MagicMock,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    via: str,
+) -> None:
+    if via == "env":
+        monkeypatch.setenv(telemetry_core.DEV_RUN_ENV, "1")
+    elif via == "other checkout":
+        worktree = tmp_path / "worktree"
+        (worktree / "src").mkdir(parents=True)
+        (worktree / ".git").write_text("gitdir: elsewhere\n", encoding="utf-8")
+        monkeypatch.setattr("llm_prompts.telemetry_core._CODE_ROOT", worktree / "src")
+    telemetry_core.update_state(opted_out=False, at=123.0)
+    spooled = telemetry_core.spool_dir() / "1.json"
+    spooled.parent.mkdir(parents=True, exist_ok=True)
+    spooled.write_text("{}", encoding="utf-8")
+
+    with telemetry.Run(lambda _: (A, None, False)) as run:
+        run.begin("benchmark" if via == "benchmark" else "check", [])
+
+    telemetry_popen.assert_not_called()
+    assert telemetry_core.read_state()["at"] == 123.0
+    assert spooled.exists()
+
+
+@pytest.mark.parametrize(
+    ("code", "cwd", "expected"),
+    [
+        ("main", "tmp", False),
+        ("other", "tmp", True),
+        ("installed", "tmp", False),
+        ("installed", "main", False),
+        ("installed", "other", True),
+        ("installed", "unrelated", False),
+    ],
+)
+def test_dev_run_is_an_llm_prompts_checkout_other_than_the_configured_tool_source(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, code: str, cwd: str, expected: bool
+) -> None:
+    monkeypatch.delenv(telemetry_core.DEV_RUN_ENV, raising=False)
+    dirs = {name: tmp_path / name for name in ("main", "other", "unrelated")}
+    for name, checkout in dirs.items():
+        (checkout / "src" / ("pkg" if name == "unrelated" else "llm_prompts")).mkdir(
+            parents=True
+        )
+        (checkout / ".git").mkdir()
+    root = tmp_path / "site-packages" if code == "installed" else dirs[code] / "src"
+    monkeypatch.setattr("llm_prompts.telemetry_core._CODE_ROOT", root)
+    monkeypatch.chdir(dirs[cwd] / "src" if cwd in dirs else tmp_path)
+    config = {"tools": [{"name": "llm-prompts", "source": str(dirs["main"])}]}
+
+    with patch("llm_prompts.telemetry_core.read_config", return_value=config):
+        assert telemetry_core.dev_run() is expected
+
+
 def test_a_resume_state_without_releases_still_sends_its_from_commits(
     telemetry_popen: MagicMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:

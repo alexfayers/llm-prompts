@@ -933,6 +933,8 @@ def telemetry_guard(monkeypatch: pytest.MonkeyPatch) -> None:
         raise AssertionError("telemetry reached the network or spawned a process")
 
     monkeypatch.setenv("LLM_PROMPTS_NO_TELEMETRY", "1")
+    monkeypatch.delenv(telemetry_core.DEV_RUN_ENV, raising=False)
+    monkeypatch.setattr("llm_prompts.telemetry_core._CODE_ROOT", Path("site-packages"))
     monkeypatch.setattr("llm_prompts.telemetry_core.Popen", forbidden)
     urlopen = urllib.request.urlopen
 
@@ -949,8 +951,15 @@ def telemetry_popen(
     monkeypatch: pytest.MonkeyPatch, isolated_config_dir: Path
 ) -> MagicMock:
     """Enable telemetry for a known install and return the mocked sender spawn."""
-    for name in ("DO_NOT_TRACK", "LLM_PROMPTS_NO_TELEMETRY", "CI"):
+    for name in (
+        "DO_NOT_TRACK",
+        "LLM_PROMPTS_NO_TELEMETRY",
+        "CI",
+        telemetry_core.DEV_RUN_ENV,
+    ):
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr("llm_prompts.telemetry_core._CODE_ROOT", isolated_config_dir)
+    monkeypatch.chdir(isolated_config_dir)
     monkeypatch.setattr("llm_prompts.telemetry_core.read_config", dict)
     monkeypatch.setattr("llm_prompts.telemetry.read_config", dict)
     monkeypatch.setattr("llm_prompts.telemetry.read_manifest", lambda: {"kiro": {}})

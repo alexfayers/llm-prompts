@@ -1,4 +1,5 @@
 ts_test_heap_mb := "4096"
+export LLM_PROMPTS_DEV_RUN := "1"
 ts_test_timeout_seconds := "900"
 
 @_default: lint _checks
