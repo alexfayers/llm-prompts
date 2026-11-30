@@ -65,7 +65,7 @@
             <a id="nextFileLink" class="nav" href="z_e0ac35ffd7a69d64_setup_py.html">&#xbb; next</a>
             &nbsp; &nbsp; &nbsp;
             <a class="nav" href="https://coverage.readthedocs.io/en/7.17.5">coverage.py v7.17.5</a>,
-            created at 2026-11-30 15:31 +0000
+            created at 2026-11-30 15:48 +0000
         </p>
         <aside class="hidden">
             <button type="button" class="button_next_chunk" data-shortcut="j"></button>
@@ -600,7 +600,7 @@
     <p class="run"><span class="n"><a id="t518" href="#t518">518</a></span><span class="t">            <span class="nam">changes</span><span class="op">.</span><span class="nam">append</span><span class="op">(</span><span class="fst">f&quot;</span><span class="fst">reviews.repos = </span><span class="op">{</span><span class="nam">shown</span> <span class="key">or</span> <span class="str">&#x27;none&#x27;</span><span class="op">}</span><span class="fst">&quot;</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t519" href="#t519">519</a></span><span class="t">        <span class="key">for</span> <span class="nam">table</span><span class="op">,</span> <span class="nam">rows</span> <span class="key">in</span> <span class="nam">entries</span><span class="op">.</span><span class="nam">items</span><span class="op">(</span><span class="op">)</span><span class="op">:</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t520" href="#t520">520</a></span><span class="t">            <span class="nam">changes</span> <span class="op">+=</span> <span class="nam">_describe_rows</span><span class="op">(</span><span class="nam">table</span><span class="op">,</span> <span class="nam">self</span><span class="op">.</span><span class="nam">_initial_rows</span><span class="op">[</span><span class="nam">table</span><span class="op">]</span> <span class="key">or</span> <span class="op">[</span><span class="op">]</span><span class="op">,</span> <span class="nam">rows</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
-    <p class="run"><span class="n"><a id="t521" href="#t521">521</a></span><span class="t">        <span class="nam">self</span><span class="op">.</span><span class="nam">changed_tables</span> <span class="op">=</span> <span class="nam">set</span><span class="op">(</span><span class="nam">entries</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run"><span class="n"><a id="t521" href="#t521">521</a></span><span class="t">        <span class="nam">self</span><span class="op">.</span><span class="nam">changed_tables</span> <span class="op">=</span> <span class="nam">set</span><span class="op">(</span><span class="nam">entries</span><span class="op">)</span> <span class="op">|</span> <span class="op">{</span><span class="nam">s</span><span class="op">.</span><span class="nam">table</span> <span class="key">for</span> <span class="nam">s</span> <span class="key">in</span> <span class="nam">edits</span> <span class="key">if</span> <span class="nam">s</span><span class="op">.</span><span class="nam">rendered</span><span class="op">}</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t522" href="#t522">522</a></span><span class="t">        <span class="nam">self</span><span class="op">.</span><span class="nam">push_screen</span><span class="op">(</span><span class="nam">ReviewScreen</span><span class="op">(</span><span class="nam">self</span><span class="op">.</span><span class="nam">_loaded</span><span class="op">,</span> <span class="nam">changes</span><span class="op">,</span> <span class="nam">doc</span><span class="op">)</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t523" href="#t523">523</a></span><span class="t">&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t524" href="#t524">524</a></span><span class="t">    <span class="key">def</span> <span class="nam">on_button_pressed</span><span class="op">(</span><span class="nam">self</span><span class="op">,</span> <span class="nam">event</span><span class="op">:</span> <span class="nam">Button</span><span class="op">.</span><span class="nam">Pressed</span><span class="op">)</span> <span class="op">-&gt;</span> <span class="key">None</span><span class="op">:</span>&nbsp;</span><span class="r"></span></p>
@@ -623,7 +623,7 @@
             <a class="nav" href="z_e0ac35ffd7a69d64_setup_py.html">&#xbb; next</a>
             &nbsp; &nbsp; &nbsp;
             <a class="nav" href="https://coverage.readthedocs.io/en/7.17.5">coverage.py v7.17.5</a>,
-            created at 2026-11-30 15:31 +0000
+            created at 2026-11-30 15:48 +0000
         </p>
     </div>
 </footer>
