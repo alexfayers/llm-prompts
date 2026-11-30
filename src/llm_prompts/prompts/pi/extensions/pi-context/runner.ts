@@ -170,12 +170,14 @@ export class RpcChild {
 		return reply.success ? undefined : (reply.error ?? this.endReason());
 	}
 
-	/** Closes the child's input, terminates it once `graceMs` pass without an exit, and kills it after another `graceMs`. */
+	/** Closes the child's input, terminates it once `graceMs` pass without an exit, and kills it `graceMs` after the termination. */
 	close(graceMs = CLOSE_GRACE_MS): Promise<Exit> {
 		this.child.stdin?.end();
-		const timers = [setTimeout(() => this.kill(), graceMs), setTimeout(() => this.child.kill("SIGKILL"), graceMs * 2)];
-		for (const timer of timers) timer.unref();
-		return this.exited.finally(() => timers.forEach(clearTimeout)).then(async (exit) => (await this.releaseScope?.(), exit));
+		let timer = setTimeout(() => {
+			this.kill();
+			timer = setTimeout(() => this.child.kill("SIGKILL"), graceMs).unref();
+		}, graceMs).unref();
+		return this.exited.finally(() => clearTimeout(timer)).then(async (exit) => (await this.releaseScope?.(), exit));
 	}
 
 	kill(): void {

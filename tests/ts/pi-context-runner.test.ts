@@ -103,6 +103,15 @@ describe("RpcChild shutdown", { timeout: 10_000 }, () => {
 		assert.equal((await child.exited).signal, "SIGTERM");
 	});
 
+	test("close gives a terminated child the second grace period even when the parent stalls past both", async () => {
+		const child = start({ env: { ...process.env, STUB_IGNORE_EOF: "1" } });
+		process.kill(child.pid!, "SIGSTOP");
+		child.close(50);
+		for (const stalledUntil = Date.now() + 150; Date.now() < stalledUntil; );
+		setImmediate(() => process.kill(child.pid!, "SIGCONT"));
+		assert.equal((await child.exited).signal, "SIGTERM");
+	});
+
 	test("an aborted signal aborts the turn and closes the child", async () => {
 		const controller = new AbortController();
 		const child = start({ signal: controller.signal });

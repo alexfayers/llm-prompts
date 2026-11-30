@@ -1,14 +1,20 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { after, afterEach, describe, mock, test } from "node:test";
+import { after, afterEach, beforeEach, describe, mock, test } from "node:test";
 import { useEnv } from "./helpers.ts";
 
 const ESC = /\x1b\[[\d;]*m/g;
 const plain = (lines: string[]) => lines.map((line) => line.replace(ESC, ""));
 const widths = (lines: string[]) => lines.map((line) => line.replace(ESC, "").length);
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const settle = () => new Promise((resolve) => setImmediate(resolve));
+/** Moves the mocked clock on by `ms`, settling after each 10 ms step. */
+async function elapse(ms: number) {
+	for (let spent = 0; spent < ms; spent += 10) {
+		mock.timers.tick(10);
+		await settle();
+	}
+}
 const PREVIEW_SLOT = Symbol.for("llm-prompts.permission-preview");
 const SERVICES_KEY = Symbol.for("@gotgenes/pi-permission-system:session-services");
 const OVERLAY = { overlay: true, overlayOptions: { anchor: "center", width: "92%", minWidth: 40, maxHeight: "85%", margin: 1 } };
@@ -325,6 +331,8 @@ describe("wrapping", () => {
 
 describe("with popup-defer and diff-preview", () => {
 	useEnv({ PI_POPUP_DEFER_MS: "100" });
+	beforeEach(() => mock.timers.enable({ apis: ["setTimeout", "Date"] }));
+	afterEach(() => mock.timers.reset());
 
 	async function start(order: string[], restart = false) {
 		const authorizers = new Map<string, (details: unknown) => Promise<unknown>>();
@@ -355,9 +363,9 @@ describe("with popup-defer and diff-preview", () => {
 				const s = await start(order, typingAndRestart);
 				if (typingAndRestart) s.type("x");
 				await s.ask("r1");
-				await sleep(30);
+				await elapse(30);
 				assert.deepEqual([...s.log], typingAndRestart ? [] : ["shown overlay"]);
-				await sleep(250);
+				await elapse(250);
 				assert.deepEqual(s.log, ["shown overlay"]);
 				assert.equal(s.shown.length, 1);
 				const [{ component, options }] = s.overlays();
@@ -377,7 +385,7 @@ describe("with popup-defer and diff-preview", () => {
 		s.type("y");
 		await s.emit("permissions:decision", { requestId: "r1" });
 		await s.ask("r2");
-		await sleep(250);
+		await elapse(250);
 		rendered.push(hasBody(s.overlays()[1]));
 		assert.deepEqual(s.log, ["shown overlay", "shown overlay"]);
 		assert.deepEqual(rendered, [true, true]);
