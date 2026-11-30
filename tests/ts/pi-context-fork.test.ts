@@ -1228,7 +1228,7 @@ describe("fork tool", () => {
 				assert.equal(seen.handshake.repo, lead);
 				assert.equal(seen.env.permissionParent, "main-session");
 				const outside = await start({ task: "STUB_INSPECT", role: "writer", name: "stray", target: root }, root);
-				assert.match(outside.tool.message, /only inside the team's worktree/);
+				assert.match(outside.tool.message, /outside the team's worktree .* only with branch/);
 				assert.equal(git(root, "branch", "--list", "fork/stray"), "");
 			});
 
@@ -1240,12 +1240,26 @@ describe("fork tool", () => {
 				assert.equal(git(lead, "rev-list", "--count", `${before}..HEAD`), "2");
 			});
 
-			test("a team's writer cannot take its own branch or base, which would push around the team's worktree", async () => {
-				for (const extra of [{ branch: "feature/x" }, { branch: "feature/x", base: "main" }]) {
-					const { tool } = await start({ task: "STUB_WRITE", role: "writer", name: "pusher", ...extra }, root);
-					assert.match(tool.message, /branch and base are not allowed in a team/);
-				}
-				assert.equal(git(root, "branch", "--list", "feature/x"), "");
+			test("a team's writer with its own branch and base may work in another checkout, on that branch", async () => {
+				const leadHead = git(lead, "rev-parse", "HEAD");
+				const { tool } = await fork({ task: "STUB_WRITE", role: "writer", name: "pusher", target: root, branch: "feature/x", base: "main" }, root);
+				assert.match(tool.details.digest, /\[merge: kept worktree: was not pushed\]/);
+				assert.equal(git(root, "log", "-1", "--format=%s", "feature/x"), "write");
+				assert.equal(git(root, "rev-parse", "feature/x~1"), git(root, "rev-parse", "main"));
+				assert.equal(git(lead, "rev-parse", "HEAD"), leadHead);
+			});
+
+			test("a team's writer with its own branch and no target starts that branch from the team's worktree", async () => {
+				const leadHead = git(lead, "rev-parse", "HEAD");
+				const { tool } = await fork({ task: "STUB_WRITE", role: "writer", name: "brancher", branch: "feature/y" }, root);
+				assert.match(tool.details.digest, /\[merge: kept worktree: was not pushed\]/);
+				assert.equal(git(root, "rev-parse", "feature/y~1"), leadHead);
+				assert.equal(git(lead, "rev-parse", "HEAD"), leadHead);
+			});
+
+			test("a team's writer with base and no branch is refused", async () => {
+				const { tool } = await start({ task: "STUB_WRITE", role: "writer", name: "baseonly", base: "main" }, root);
+				assert.match(tool.message, /base needs a branch/);
 			});
 
 			test("a reload that reload_now requested resumes the team's own lost members and not another session's", async () => {

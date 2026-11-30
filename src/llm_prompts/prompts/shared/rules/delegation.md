@@ -8,12 +8,12 @@ targets: claude-code, pi
 - MUST delegate complex thought to {% if AGENT == "pi" %}a judgment agent{% else %}an Opus agent{% endif %}, not inline.
 - Main MUST run work (research, builds) in background agents, except a known-target read.{% if AGENT == "pi" %} After large inline work, SHOULD `checkpoint rewind` to its outcome.{% endif %}
 {% if AGENT == "pi" %}
-- SHOULD run mechanical or lookup work as a cold worker (`fork` + `model`), judgment work as a warm fork.
+- SHOULD run mechanical or lookup work as a cold worker (`fork` + `model`), judgment as a warm fork.
 {% else %}
 - SHOULD match {{TOOL_AGENT}}'s `model` to the work; name one only for expected follow-up, e.g. a foreseeable-blocker stop (size/lint gate, permission denial, build slot).
 {% endif %}
 {% if AGENT == "pi" %}
-  - By job, the cheapest installed model that meets it; escalate on evidence.
+  - By job, the cheapest installed model that fits, escalating on evidence.
   - Judgment (`opus`-class) - design, architecture, root causes, debugging, planning, synthesis.
   - Mechanical (`sonnet`-class) - decided parallel work: edit pattern, bounded search.
   - Lookup (`haiku`-class) - a lookup, exact change, known shell recipe; never real reasoning.
@@ -23,8 +23,8 @@ targets: claude-code, pi
   - **Haiku** - a lookup, exact change, known shell recipe. Judgment, not file count, sets tier; never real reasoning.
 {% endif %}
 {% if AGENT == "pi" %}
-- A known target (file, symbol, doc) is a trivial lookup: read it yourself, or `fork` a cold worker if cheaper. MUST NOT let it become "find out about X". 2+ units: one `fork` each, in one turn.
-- A fork commits that dimension: MUST NOT resume reads on it or re-read its report.
+- A known target (file, symbol, doc) is a trivial lookup: read it yourself or `fork` a cold worker if cheaper. MUST NOT let it become "find out about X". 2+ units: one `fork` each, in one turn.
+- A fork commits that dimension: MUST NOT resume reads on it or reread its report.
 {% else %}
 - A known target (file, symbol, doc) is a trivial lookup: SHOULD go to Haiku, or read it yourself if cheaper; MUST NOT let it become "find out about X". 2+ units go to `coordinator`.
 - A spawn commits that dimension: MUST NOT resume reads on it or re-read its report; `SendMessage` instead.
@@ -35,9 +35,9 @@ targets: claude-code, pi
 
 {% if AGENT == "pi" %}
 - Any delegate except a `team` MUST NOT fork.
-- A `team` forks its own readers and writers. Its writers' commits land in its worktree, and it reports once.
-- A `reader` (default) only reads. A `writer` works only in its own worktree and its commits land on the current branch - one writer per branch.
-- SHOULD size a writer's task to one context (one package or fixed-interface part), not relay it across context stops.
+- A `team` forks its own readers and writers and reports once. A writer's commits land in the team's worktree. A writer with its own `branch` pushes that branch instead.
+- A `reader` (default) only reads. A `writer` works only in its own worktree, and its commits land on the current branch or its `branch` - one writer per branch.
+- SHOULD size a writer's task to one context (a package or fixed-interface part), not relay it across contexts.
 - A cold worker (`model` set) starts with an empty session: its `task` MUST carry every binding constraint.
 {% else %}
 - MUST use only named tiers, passing the installed `<tier>-<model>-<effort>` name, never the bare tier - `reasoner` (Opus, holds `{{TOOL_AGENT}}`), `worker` (mechanical),
@@ -54,9 +54,9 @@ State derivable mechanics only if risky or ambiguous.{% if AGENT != "pi" %} {% i
 
 - MUST NOT ask a read-only role to write files - artifacts go to a `{% if AGENT == "pi" %}writer{% else %}worker{% endif %}`. Scratch notes stay in the report unless asked for a file.
 - MUST state a code comment's policy/convention, not draft prose.
-- A design/planning prompt MUST route full output to implementers, plus a few lines to main: the change, its gain, the risk. MUST NOT make it main's deliverable.
+- A design/planning prompt MUST route full output to implementers and a few lines to main: change, gain and risk. MUST NOT make it main's deliverable.
 
-{% if AGENT == "pi" %}A warm fork inherits the session: its task SHOULD be one line, ideally in the user's words, and MUST add the list items its role changes, e.g. scope boundary, own paths.
+{% if AGENT == "pi" %}A warm fork inherits the session: its task SHOULD be one line, ideally the user's words, and MUST add the list items its role changes, e.g. scope boundary, own paths.
 {% endif %}Every {% if AGENT == "pi" %}cold worker's {% endif %}spawn prompt MUST specify:
 
 {% if AGENT == "pi" %}
@@ -70,20 +70,19 @@ State derivable mechanics only if risky or ambiguous.{% if AGENT != "pi" %} {% i
 - where the prompt pins a shape (signature, return type, format) and says match a sibling, MUST reconcile them;
 - for code/prose, the output-size limit - minimal diff, no unrequested comments/refactors/reformatting, terse report.
 - for a UI/visual change: coding.md's rendered check, reported as seen - MUST NOT accept "done" from a test pass or "folded into another slice".
-- for a shell-restricted delegate: name {% if AGENT == "pi" %}`read`/`grep`/`find`{% else %}Read/Grep/Glob{% endif %} for investigation, and exactly which command it MAY run -
+- for a shell-restricted delegate: name {% if AGENT == "pi" %}`read`/`grep`/`find`{% else %}Read/Grep/Glob{% endif %} to investigate, and exactly which command it MAY run -
   never implicit {% if AGENT == "pi" %}`bash`{% else %}Bash{% endif %}.
 - a delegate asked a question MUST report the answer, not raw output/file text (except failure, error or named value). A drafted edit returns new wording only.
 
 ## Parallelise by default
 
 - SHOULD parallelise decomposable work, design/research too; serial only if a step needs prior output.
-- On an open design question, SHOULD dispatch a few {% if AGENT == "pi" %}judgment{% else %}Opus{% endif %} delegates on different angles and synthesize.
+- On open design questions, SHOULD send a few {% if AGENT == "pi" %}judgment{% else %}Opus{% endif %} delegates on different angles and synthesize.
 
 {% if AGENT == "pi" %}
 ## Reuse a warm fork
 
-- SHOULD give a finished warm-cache, low-context fork its next task with `fork_resume`.
-  The `fork` result lists each fork's context and cache time left.
+- SHOULD give a finished warm low-context fork its next task with `fork_resume`. `fork` results show forks' context and cache time left.
 - MUST start cold only when no warm fork holds the context, or its context costs more.
 - SHOULD use `from` mainly for many forks on one base.
 
