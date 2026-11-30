@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.14.0](https://github.com/alexfayers/llm-prompts/compare/v0.13.0...v0.14.0) (2026-11-30)
+
+
+### Features
+
+* **fork:** start a fork cold when its start costs less than a warm copy ([#1076](https://github.com/alexfayers/llm-prompts/issues/1076)) ([1076e81](https://github.com/alexfayers/llm-prompts/commit/1076e81aea66da1d9855d9dc64f6e8b8ab2171fb))
+* **telemetry:** name the failed pi install step in the command event ([#1081](https://github.com/alexfayers/llm-prompts/issues/1081)) ([6511b34](https://github.com/alexfayers/llm-prompts/commit/6511b34c32407c33edf5bb1654d97f48918f4f58))
+
 ## [0.13.0](https://github.com/alexfayers/llm-prompts/compare/v0.12.0...v0.13.0) (2026-11-30)
 
 
