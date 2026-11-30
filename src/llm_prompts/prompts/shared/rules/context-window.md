@@ -3,7 +3,9 @@
 ## Efficient Tools
 - SHOULD use dedicated read/search/edit/write tools over shell commands for file operations - a dedicated tool returns only the relevant content
 - MUST NOT read or filter a whole file's contents via shell commands (e.g. `cat`, `grep`, `head`, `tail`) when a dedicated read/search tool is available
-- MUST NOT read an entire large file at once. MUST search it with a targeted query/pattern, or read it in bounded chunks
+- MUST NOT read an entire large file at once. MUST search it with a targeted query/pattern, or read it in bounded chunks.
+  Except: MUST read a skill or workflow, and every file it links or names for the task, in full before following it - in bounded chunks where large,
+  with any capped or truncated result fetched to its end. A search or partial read MUST NOT replace the full read
 - SHOULD use targeted, scoped queries over broad searches (compact memory searches excepted)
 {% if AGENT == "pi" %}
 
