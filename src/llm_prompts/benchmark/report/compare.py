@@ -158,6 +158,7 @@ class Usage:
     cache_read_tokens: int = 0
     prompt_tokens: int = 0
     passed_runs: int = 0
+    claude_runs: int = 0
 
     @property
     def cache_hit_ratio(self) -> float | None:
@@ -574,6 +575,7 @@ def usage(rows: Sequence[ResultRow]) -> Usage:
             for row in fresh
         ),
         sum(row.passed for row in fresh),
+        sum(row.agent == "claude" for row in fresh),
     )
 
 
@@ -600,7 +602,9 @@ def usage_summary(used: Usage) -> str:
     if used.cache_hit_ratio is not None:
         line += f", cache hit {used.cache_hit_ratio:.0%}"
     if used.cost_per_pass_usd is not None:
-        line += f", cost per passed scenario ${used.cost_per_pass_usd:.2f}"
+        line += f", cost per passed run ${used.cost_per_pass_usd:.2f}"
+    if used.claude_runs:
+        line += " (Claude token counts leave out subagents, its cost includes them)"
     if used.reused_runs:
         source = f" from {', '.join(used.reused_from)}" if used.reused_from else ""
         line += f". Reused runs: {used.reused_runs}{source}"

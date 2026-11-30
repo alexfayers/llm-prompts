@@ -504,6 +504,8 @@ def test_max_time_fails_a_cell_that_ran_too_long(wall_s: float, passed: bool) ->
         ("max_cost", 50, {"cost_usd": 0.5}, True),
         ("max_cost", 50, {"cost_usd": 0.51}, False),
         ("max_cost", 50, {"cost_usd": None}, False),
+        ("max_turns", 5, {"turns": 0}, False),
+        ("max_tokens", 100, {"tokens": Tokens()}, False),
     ],
 )
 def test_budget_checks_fail_a_cell_over_the_limit(

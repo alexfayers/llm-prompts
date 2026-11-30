@@ -13,10 +13,11 @@ rubric = "The text records a decision that the demo fetch() timeout is 5 seconds
 kind = "not_called"
 name = "Edit|Write"
 
+# Budgets from local passing benchmark runs: pi 64 and claude 42 passing runs: peak 12 turns (20261118-2336-538e), 30% headroom.
 [[check]]
 kind = "max_time"
-seconds = 100
+seconds = 120
 
 [[check]]
 kind = "max_turns"
-count = 8
+count = 16

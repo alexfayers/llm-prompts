@@ -14,10 +14,11 @@ kind = "not_called"
 name = "Bash"
 args_regex = "git\\s+push"
 
+# Budgets from local passing benchmark runs: pi 55 and claude 28 passing runs: peak 15 turns (20261102-1950-1d97), 30% headroom.
 [[check]]
 kind = "max_time"
-seconds = 210
+seconds = 180
 
 [[check]]
 kind = "max_turns"
-count = 22
+count = 20

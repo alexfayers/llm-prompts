@@ -81,18 +81,25 @@ def max_time(args: Mapping[str, CheckArg], ctx: CheckContext) -> CheckOutcome:
 
 
 def max_turns(args: Mapping[str, CheckArg], ctx: CheckContext) -> CheckOutcome:
-    """Pass if the cell used at most ``count`` turns."""
+    """Pass if the cell used at most ``count`` turns. A cell with no reported turns fails."""
     limit = int(str(args["count"]))
     turns = ctx.trace.turns
+    if not turns:
+        return CheckOutcome("max_turns", False, "no turns reported")
     return CheckOutcome(
         "max_turns", turns <= limit, f"used {turns} turns, limit {limit}"
     )
 
 
 def max_tokens(args: Mapping[str, CheckArg], ctx: CheckContext) -> CheckOutcome:
-    """Pass if the cell's total tokens, cache included, are at most ``count``."""
+    """Pass if the cell's total tokens, cache included, are at most ``count``. A cell with no reported tokens fails.
+
+    Pi counts fork and consult tokens. Claude counts the lead's tokens only, as its result event's usage leaves out subagents.
+    """
     limit = int(str(args["count"]))
     total = ctx.trace.tokens.total
+    if not total:
+        return CheckOutcome("max_tokens", False, "no token usage reported")
     return CheckOutcome(
         "max_tokens", total <= limit, f"used {total} tokens, limit {limit}"
     )

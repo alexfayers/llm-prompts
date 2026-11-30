@@ -412,7 +412,7 @@ def check_shipped(
         (workspace / relative).write_text(text)
     memory_after = (*scenario.memory, *added) if after is None else after
     context = CheckContext(
-        replace(UNSCRIPTED_TRACE, tool_calls=calls),
+        replace(UNSCRIPTED_TRACE, tool_calls=calls, turns=1),
         workspace,
         scenario.memory,
         memory_after,

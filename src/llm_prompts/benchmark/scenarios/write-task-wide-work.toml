@@ -24,10 +24,11 @@ kind = "memory_written"
 entity_type = "task"
 name_regex = "^task/"
 
+# Budgets from local passing benchmark runs: pi 10 and claude 15 passing runs: peak 16 turns and 129s (20261118-2336-538e), 30% headroom.
 [[check]]
 kind = "max_time"
-seconds = 180
+seconds = 168
 
 [[check]]
 kind = "max_turns"
-count = 20
+count = 21
