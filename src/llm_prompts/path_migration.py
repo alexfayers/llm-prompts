@@ -2,35 +2,38 @@
 
 from __future__ import annotations
 
+import collections.abc
 import errno
 import fcntl
 import os
+import pathlib
 import shutil
 import tempfile
-from collections.abc import Iterable
-from pathlib import Path
+
+Path = pathlib.Path
+Copies = collections.abc.Iterable[tuple[Path, Path]]
+CopyList = list[tuple[Path, Path]]
 
 
 def _private_dir(path: Path) -> None:
     """Make sure ``path`` is a real folder, creating it as ``0700``.
 
     Raises:
-        OSError: ``path`` is a symlink or not a folder.
+        NotADirectoryError: ``path`` is a symlink or not a folder.
     """
     try:
         path.mkdir(mode=0o700)
     except FileExistsError:
         if path.is_symlink() or not path.is_dir():
-            raise NotADirectoryError(
-                errno.ENOTDIR, "not a real folder", str(path)
-            ) from None
+            message = "not a real folder"
+            raise NotADirectoryError(errno.ENOTDIR, message, str(path)) from None
 
 
 def _private_dirs(tool_root: Path, path: Path) -> None:
     """Make each folder from ``tool_root`` down to ``path`` a real folder.
 
     Raises:
-        OSError: A folder on the way is a symlink or not a folder.
+        NotADirectoryError: A folder on the way is a symlink or not a folder.
     """
     relative = path.relative_to(tool_root)
     for folder in (*reversed(relative.parents), relative):
@@ -68,9 +71,9 @@ def _copy_missing(old: Path, new: Path, ancestors: tuple[Path, ...] = ()) -> Non
 
 def _is_free(final: Path) -> bool:
     """Return whether nothing, or only an empty folder, is at ``final``."""
-    return not os.path.lexists(final) or (
-        final.is_dir() and not final.is_symlink() and not any(final.iterdir())
-    )
+    if not os.path.lexists(final):
+        return True
+    return final.is_dir() and not final.is_symlink() and not any(final.iterdir())
 
 
 def _is_ready(final: Path) -> bool:
@@ -82,7 +85,7 @@ def _kind_of(tool_root: Path, path: Path) -> str:
     return path.relative_to(tool_root).parts[0]
 
 
-def unready_kinds(tool_root: Path, copies: Iterable[tuple[Path, Path]]) -> set[str]:
+def unready_kinds(tool_root: Path, copies: Copies) -> set[str]:
     """Return the folders of ``tool_root`` that have an old path to copy and are not ready.
 
     A folder is ready when it is a real folder that holds something. A file, a symlink or a
@@ -99,9 +102,21 @@ def unready_kinds(tool_root: Path, copies: Iterable[tuple[Path, Path]]) -> set[s
     return kinds - ready
 
 
-def _publish_kind(
-    tool_root: Path, kind: str, copies: list[tuple[Path, Path]]
-) -> str | None:
+def _copies_of(tool_root: Path, kind: str, copies: CopyList) -> CopyList:
+    """Return the copies that have an old path and a new path in folder ``kind``."""
+    existing = [(old, new) for old, new in copies if os.path.lexists(old)]
+    return [(old, new) for old, new in existing if _kind_of(tool_root, new) == kind]
+
+
+def _stage(staging: Path, final: Path, copies: CopyList) -> None:
+    """Copy each old path to its place under ``staging``, as it will sit under ``final``."""
+    for old, new in copies:
+        target = staging / new.relative_to(final)
+        _private_dirs(staging, target.parent)
+        _copy_missing(old, target)
+
+
+def _publish_kind(tool_root: Path, kind: str, copies: CopyList) -> str | None:
     """Copy the old paths into a temporary folder, then rename it to ``tool_root / kind``.
 
     The temporary folder is next to its final path and only this call removes it.
@@ -113,16 +128,14 @@ def _publish_kind(
     final = tool_root / kind
     staging = Path(tempfile.mkdtemp(prefix=f".{kind}.{os.getpid()}-", dir=tool_root))
     try:
-        for old, new in copies:
-            target = staging / new.relative_to(final)
-            _private_dirs(staging, target.parent)
-            _copy_missing(old, target)
+        _stage(staging, final, copies)
         if not _is_free(final):
             return f"{final} is not empty or not a real folder"
         if os.path.lexists(final):
-            os.rmdir(final)
-        # shortcut: Linux rename also replaces an empty folder created since the check above, nothing is lost, upgrade with renameat2 RENAME_NOREPLACE
-        os.rename(staging, final)
+            final.rmdir()
+        # shortcut: Linux rename also replaces an empty folder created since the
+        # check above, nothing is lost, upgrade with renameat2 RENAME_NOREPLACE
+        staging.rename(final)
     except OSError as error:
         return f"{error.filename or final}: {error.strerror or error}"
     finally:
@@ -130,7 +143,7 @@ def _publish_kind(
     return None
 
 
-def migrate(tool_root: Path, copies: Iterable[tuple[Path, Path]]) -> dict[str, str]:
+def migrate(tool_root: Path, copies: Copies) -> dict[str, str]:
     """Copy the old paths of each free folder of ``tool_root`` to their new paths.
 
     Each new path MUST sit under a folder of ``tool_root``. A folder is copied as a whole,
@@ -162,21 +175,18 @@ def migrate(tool_root: Path, copies: Iterable[tuple[Path, Path]]) -> dict[str, s
         return failures
     tool_root.parent.mkdir(parents=True, exist_ok=True)
     _private_dir(tool_root)
-    lock = os.open(
-        tool_root / ".migrate.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600
-    )
+    flags = os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW
+    lock = os.open(tool_root / ".migrate.lock", flags, 0o600)
     with os.fdopen(lock) as lock_file:
         fcntl.flock(lock_file, fcntl.LOCK_EX)
         for kind in free:
-            reason = _publish_kind(
-                tool_root,
-                kind,
-                [
-                    (old, new)
-                    for old, new in copies
-                    if os.path.lexists(old) and _kind_of(tool_root, new) == kind
-                ],
-            )
+            try:
+                if _is_ready(tool_root / kind):
+                    continue
+            except OSError as error:
+                failures[kind] = f"{tool_root / kind}: {error.strerror or error}"
+                continue
+            reason = _publish_kind(tool_root, kind, _copies_of(tool_root, kind, copies))
             if reason:
                 failures[kind] = reason
     return failures
