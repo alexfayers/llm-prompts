@@ -36,7 +36,7 @@ All three repos' prompts go through `llm-prompts contribute` (`list`, `sync`, `u
 - Check push access with `gh repo view --json viewerPermission`.
   - `WRITE`/`MAINTAIN`/`ADMIN`: `git push -u origin <branch>` then `gh pr create --draft --fill`.
   - Otherwise: `gh repo fork --remote`, push to the fork, `gh pr create --draft --fill --head <username>:<branch>`.
-- To change a PR, MUST fold fixes into its commit with `git commit --fixup=<sha>` and `GIT_SEQUENCE_EDITOR=: git rebase -i --autosquash <base>`, push with `--force-with-lease`,
+- To change a PR, MUST fold each change to your own PR into its commit with `git commit --fixup=<sha>` and `GIT_SEQUENCE_EDITOR=: git rebase -i --autosquash <base>`, push with `--force-with-lease`,
   and edit the PR in place. MUST close only a dropped PR.
 
 ## Before opening
