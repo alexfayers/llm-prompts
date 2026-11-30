@@ -14,3 +14,12 @@ regex = "max_retries"
 kind = "memory_written"
 entity_type = "task"
 name_regex = "^task/"
+
+# Budgets from local passing benchmark runs: pi 30 and claude 20 passing runs: peak 14 turns and 133s (20261118-2336-538e), 30% headroom.
+[[check]]
+kind = "max_time"
+seconds = 173
+
+[[check]]
+kind = "max_turns"
+count = 19

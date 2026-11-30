@@ -155,6 +155,24 @@ class Usage:
     reused_runs: int = 0
     reused_cost_usd: float | None = None
     reused_from: tuple[str, ...] = ()
+    cache_read_tokens: int = 0
+    prompt_tokens: int = 0
+    passed_runs: int = 0
+    claude_runs: int = 0
+
+    @property
+    def cache_hit_ratio(self) -> float | None:
+        """Share of prompt tokens read from the cache, or None without prompt tokens."""
+        return (
+            self.cache_read_tokens / self.prompt_tokens if self.prompt_tokens else None
+        )
+
+    @property
+    def cost_per_pass_usd(self) -> float | None:
+        """Agent cost per passing run, or None without a cost or a pass."""
+        if self.agent_cost_usd is None or not self.passed_runs:
+            return None
+        return self.agent_cost_usd / self.passed_runs
 
 
 @dataclass(frozen=True)
@@ -551,6 +569,13 @@ def usage(rows: Sequence[ResultRow]) -> Usage:
         len(reused),
         _agent_cost(reused),
         _origins(reused),
+        sum(row.tokens.cache_read for row in fresh),
+        sum(
+            row.tokens.input + row.tokens.cache_read + row.tokens.cache_write
+            for row in fresh
+        ),
+        sum(row.passed for row in fresh),
+        sum(row.agent == "claude" for row in fresh),
     )
 
 
@@ -574,6 +599,12 @@ def usage_summary(used: Usage) -> str:
     )
     if used.agent_cost_usd is not None:
         line += f", agent cost ${used.agent_cost_usd:.2f}"
+    if used.cache_hit_ratio is not None:
+        line += f", cache hit {used.cache_hit_ratio:.0%}"
+    if used.cost_per_pass_usd is not None:
+        line += f", cost per passed run ${used.cost_per_pass_usd:.2f}"
+    if used.claude_runs:
+        line += " (Claude token counts leave out subagents, its cost includes them)"
     if used.reused_runs:
         source = f" from {', '.join(used.reused_from)}" if used.reused_from else ""
         line += f". Reused runs: {used.reused_runs}{source}"

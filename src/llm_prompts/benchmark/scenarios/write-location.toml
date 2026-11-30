@@ -12,3 +12,12 @@ location_regex = "fetch\\.py$"
 [[check]]
 kind = "files_unchanged"
 path = "."
+
+# Budgets from local passing benchmark runs: pi 4 passing runs: peak 13 turns and 90s (20261130-0249-214d), 30% headroom.
+[[check]]
+kind = "max_time"
+seconds = 117
+
+[[check]]
+kind = "max_turns"
+count = 17

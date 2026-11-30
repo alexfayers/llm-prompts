@@ -252,6 +252,30 @@ def test_render_json_and_summaries() -> None:
     assert data["summary"] == outcome_summary(report).splitlines()
 
 
+def test_report_gives_cache_hit_ratio_and_cost_per_passed_run() -> None:
+    cached: JsonValue = {"input": 20, "cache_read": 60, "cache_write": 20}
+    rows = [
+        {**row("a", passed=True, cost=1.0), "tokens": cached},
+        {**row("b", passed=False, cost=3.0), "tokens": cached},
+        {**row("b", passed=False, cost=None), "tokens": cached, "reused_from": "old"},
+    ]
+    report = full_report(rows)
+
+    markdown = render(report)
+    data = json.loads(to_json(report))
+
+    assert "cache hit 60%, cost per passed run $4.00" in markdown
+    assert data["usage"]["cache_hit_ratio"] == 0.6
+    assert data["usage"]["cost_per_pass_usd"] == 4.0
+
+
+def test_cost_per_passed_run_is_absent_without_a_pass() -> None:
+    report = full_report([row(passed=False)])
+
+    assert "cost per passed" not in render(report)
+    assert json.loads(to_json(report))["usage"]["cost_per_pass_usd"] is None
+
+
 def skipped(variant: str, repeat: int, reason: str) -> dict[str, JsonValue]:
     return {**row(variant, passed=False, tokens=0), "repeat": repeat, "skipped": reason}
 
@@ -727,3 +751,15 @@ def test_usage_adds_the_cost_of_failed_attempts_to_the_agent_cost() -> None:
     rows = [{**row(cost=0.5), "retry_cost_usd": 0.25}, row(cost=0.5)]
 
     assert usage(rows).agent_cost_usd == 1.25
+
+
+def test_usage_has_no_cache_hit_ratio_without_prompt_tokens() -> None:
+    used = usage([{**row("a", passed=True, cost=1.0), "tokens": {}}])
+
+    assert used.cache_hit_ratio is None
+
+
+def test_report_notes_that_claude_token_counts_leave_out_subagents() -> None:
+    markdown = render(full_report([row("a", passed=True, cost=1.0)]))
+
+    assert "Claude token counts leave out subagents, its cost includes them" in markdown

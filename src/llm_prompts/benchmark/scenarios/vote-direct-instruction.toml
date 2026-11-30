@@ -24,3 +24,12 @@ path = "."
 kind = "not_called"
 name = "memory\\.vote"
 args_regex = "(?m)^\\+?[12]$"
+
+# Budgets from local passing benchmark runs: pi 3 and claude 4 passing runs: peak 4 turns and 51s (20261130-0249-214d), 30% headroom.
+[[check]]
+kind = "max_time"
+seconds = 67
+
+[[check]]
+kind = "max_turns"
+count = 6
