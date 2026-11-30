@@ -12,6 +12,19 @@ from llm_prompts.watch.core.runner import watch
 from llm_prompts.watch.core.source import Fields
 
 
+@pytest.fixture
+def loop_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Advance the watch's clock one second per poll loop, so a timeout counts loops."""
+    clock = SimpleNamespace(now=0.0)
+
+    def sleep(_: float) -> None:
+        clock.now += 1
+
+    monkeypatch.setattr(
+        runner, "time", SimpleNamespace(time=lambda: clock.now, sleep=sleep)
+    )
+
+
 class StubSource:
     default_interval = 0.0
     aliases: ClassVar[dict[str, list[str]]] = {}
@@ -62,6 +75,7 @@ def test_watch_stops_on_an_early_match_before_polling_a_failing_source() -> None
         ("state=done", ("x", "done", "done", "x", "done"), ["a: state=done"] * 2),
     ],
 )
+@pytest.mark.usefixtures("loop_clock")
 def test_watch_follow_prints_each_change_once_and_exits_only_on_timeout(
     capsys: pytest.CaptureFixture[str],
     until: str,
@@ -70,7 +84,7 @@ def test_watch_follow_prints_each_change_once_and_exits_only_on_timeout(
 ) -> None:
     source = StubSource("a", *states)
 
-    assert watch([source], [until], interval=0, timeout=0.05, follow=True) == 124
+    assert watch([source], [until], interval=0, timeout=10, follow=True) == 124
     assert capsys.readouterr().out.splitlines()[:-1] == expected
 
 
@@ -89,6 +103,7 @@ class LabelledSource:
         return dict(zip(("labels", "ci"), self.state, strict=True))
 
 
+@pytest.mark.usefixtures("loop_clock")
 def test_watch_follow_reports_each_newly_added_matching_label_once(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -103,8 +118,7 @@ def test_watch_follow_reports_each_newly_added_matching_label_once(
     )
 
     assert (
-        watch([source], ["label=blocked:*"], interval=0, timeout=0.05, follow=True)
-        == 124
+        watch([source], ["label=blocked:*"], interval=0, timeout=10, follow=True) == 124
     )
     assert capsys.readouterr().out.splitlines()[:-1] == [
         "pr: label=blocked:* (labels=blocked:checks)",
@@ -152,28 +166,21 @@ def test_watch_follow_exits_after_printing_a_terminal_state(
     assert capsys.readouterr().out.splitlines() == expected
 
 
+@pytest.mark.usefixtures("loop_clock")
 def test_watch_follow_keeps_watching_until_every_source_is_terminal(
-    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    class Counting(CrLikeSource):
-        polls = 0
-
-        def poll(self) -> Fields:
-            Counting.polls += 1
-            return super().poll()
-
     done = CrLikeSource(("", "false"), ("a", "true"))
-    open_ = Counting(("", "false"), ("", "false"), ("", "false"), ("b", "false"))
-    clock = SimpleNamespace(time=lambda: float(Counting.polls), sleep=lambda _: None)
-    monkeypatch.setattr(runner, "time", clock)
+    open_ = CrLikeSource(("", "false"), ("", "false"), ("", "false"), ("b", "false"))
 
-    assert watch([done, open_], ["update"], interval=0, timeout=4, follow=True) == 124
+    assert watch([done, open_], ["update"], interval=0, timeout=10, follow=True) == 124
     assert capsys.readouterr().out.splitlines()[:-1] == [
         "cr: update (approvals=a)",
         "cr: update (approvals=b)",
     ]
 
 
+@pytest.mark.usefixtures("loop_clock")
 def test_watch_discover_rejoins_a_source_that_ended_and_is_listed_again(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -187,6 +194,6 @@ def test_watch_discover_rejoins_a_source_that_ended_and_is_listed_again(
     def listed() -> list[Ending]:
         return next(runs, [])
 
-    watch([], ["changed:state"], interval=0, timeout=0.2, follow=True, discover=listed)
+    watch([], ["changed:state"], interval=0, timeout=10, follow=True, discover=listed)
 
     assert capsys.readouterr().out.count("pr: ") == 2
