@@ -29,4 +29,4 @@ Unless otherwise specified, these MUST apply:
 - MUST reject conflicting CLI options instead of silently ignoring one.
 - MUST NOT assume parsed external input (payload, JSON, env) has the expected type. A `None` or wrong type MUST NOT raise where the code is meant to fail open.
 - MUST NOT annotate with `object` - use a precise type, or `Any` where you genuinely cannot.
-- For external tool interactions, SHOULD research and prefer a library (e.g. `gitpython` for git) - MUST use `subprocess` only where no suitable library exists.
+- For external tool interactions, SHOULD research and prefer a library (e.g. `urllib.request` for HTTP, not `curl`) - MUST use `subprocess` only where no suitable library exists.
