@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import sys
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -382,6 +383,19 @@ class TestEnvDrift:
         env = setup.SharedEnv("core", [], [], ["cli"], ["core", "cli"])
 
         assert setup._has_drifted(env) is drifted
+
+
+@pytest.mark.real_io
+def test_startup_check_ignores_modules_in_the_working_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    venv = Path(sys.executable).parent.parent
+    monkeypatch.setattr(setup, "_uv_tools_dir", lambda: venv.parent)
+    (tmp_path / "types.py").write_text("", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    env = setup.SharedEnv(venv.name, [], [], [setup._OWN_PACKAGE], [])
+
+    assert setup._startup_problem(env) is None
 
 
 class TestChangedLocalTools:

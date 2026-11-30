@@ -20,6 +20,7 @@ from subprocess import DEVNULL, CalledProcessError, Popen, SubprocessError, run
 from typing import Any
 
 from . import home, tool_paths
+from .python_argv import python_argv
 
 POSTHOG_URL = "https://eu.i.posthog.com/i/v0/e/"
 DEBUG_ENV = "LLM_PROMPTS_TELEMETRY_DEBUG"
@@ -474,7 +475,7 @@ def send(event: dict[str, Any], install_id: str) -> None:
         for k, v in os.environ.items()
         if not k.startswith("LLM_PROMPTS_") or k in kept
     }
-    cmd = [sys.executable, "-m", __name__]
+    cmd = [*python_argv(), "-m", __name__]
     Popen(cmd, stdout=DEVNULL, stderr=DEVNULL, start_new_session=True, env=env)
 
 

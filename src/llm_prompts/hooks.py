@@ -9,7 +9,6 @@ import logging
 import os
 import re
 import subprocess
-import sys
 import time
 from collections.abc import Iterator
 from contextlib import AbstractContextManager, contextmanager, suppress
@@ -22,6 +21,7 @@ from cline_hooks.core.protocol import get_protocol
 
 from . import network, tool_paths
 from .manifest import read_manifest
+from .python_argv import python_argv
 from .setup import _CHANGELOG_PREFIX, _UPDATE_INSTRUCTION
 
 logger = logging.getLogger("hooks.llm-prompts")
@@ -254,7 +254,7 @@ class _ReinstallDebouncer:
         """Start ``refresh_update_check`` for this stamp in a detached process."""
         subprocess.Popen(
             [
-                sys.executable,
+                *python_argv(),
                 "-c",
                 _REFRESH,
                 str(self._stamp),

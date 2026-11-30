@@ -20,6 +20,7 @@ from cline_hooks.state.paths import get_data_dir
 from . import home, telemetry
 from .main_sync import UPSTREAM, run_git, unreleased
 from .plugins import _checkout_dir
+from .python_argv import python_argv
 from .setup import _expand, _is_local_path, config_path, read_config
 
 _CHECKOUT_LOCKS = get_data_dir() / "checkout-locks.json"
@@ -240,7 +241,7 @@ def start(fingerprint: str, hold: Sequence[str] = ()) -> str:
         return blocked
     subprocess.Popen(
         [
-            sys.executable,
+            *python_argv(),
             "-c",
             "import sys; from llm_prompts.auto_update import run; run(sys.argv[1], sys.argv[2:])",
             fingerprint,
