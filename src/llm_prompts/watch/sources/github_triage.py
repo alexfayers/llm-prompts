@@ -42,6 +42,10 @@ def is_llm(item: dict[str, Any]) -> bool:
     return bool(item["body"].startswith(LLM_PREFIX))
 
 
+def is_bot(comment: dict[str, Any]) -> bool:
+    return bool((comment.get("user") or {}).get("type") == "Bot")
+
+
 def _is_human(review: dict[str, Any]) -> bool:
     """A review counts when it has a non-[LLM] body or is an approval or change request."""
     body = review["body"].strip()

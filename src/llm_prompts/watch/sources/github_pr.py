@@ -11,7 +11,7 @@ from typing import Any, ClassVar, Self
 
 from ...telemetry_core import read_config
 from ..core.source import Fields, WatchError
-from .github_triage import is_llm
+from .github_triage import is_bot, is_llm
 from .rest import conditional_get
 
 FAILED_CONCLUSIONS = frozenset(
@@ -356,7 +356,7 @@ class GithubPrSource:
                 ("r", f"{pulls}/comments{PAGE}", pull.get("review_comments")),
             )
             for comment in self._comments(path, count or 0)
-            if not is_llm(comment)
+            if not is_llm(comment) and not is_bot(comment)
         ]
         if self._head and not sha.startswith(self._head):
             ci = "pending"
