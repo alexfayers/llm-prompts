@@ -65,7 +65,7 @@
             <a id="nextFileLink" class="nav" href="z_9c1824494a35c0d7_extract_signals_py.html">&#xbb; next</a>
             &nbsp; &nbsp; &nbsp;
             <a class="nav" href="https://coverage.readthedocs.io/en/7.17.5">coverage.py v7.17.5</a>,
-            created at 2026-11-30 01:14 +0000
+            created at 2026-11-30 02:23 +0000
         </p>
         <aside class="hidden">
             <button type="button" class="button_next_chunk" data-shortcut="j"></button>
@@ -324,8 +324,8 @@
     <p class="run"><span class="n"><a id="t242" href="#t242">242</a></span><span class="t">    <span class="key">return</span> <span class="nam">result</span><span class="op">.</span><span class="nam">passed</span>&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t243" href="#t243">243</a></span><span class="t">&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t244" href="#t244">244</a></span><span class="t">&nbsp;</span><span class="r"></span></p>
-    <p class="run"><span class="n"><a id="t245" href="#t245">245</a></span><span class="t"><span class="key">def</span> <span class="nam">run_pr</span><span class="op">(</span><span class="nam">repo</span><span class="op">:</span> <span class="nam">Path</span><span class="op">,</span> <span class="nam">prefix</span><span class="op">:</span> <span class="nam">str</span><span class="op">,</span> <span class="nam">number</span><span class="op">:</span> <span class="nam">int</span><span class="op">)</span> <span class="op">-&gt;</span> <span class="nam">int</span><span class="op">:</span>&nbsp;</span><span class="r"></span></p>
-    <p class="pln"><span class="n"><a id="t246" href="#t246">246</a></span><span class="t">    <span class="str">&quot;&quot;&quot;Check the size of PR ``number``&#x27;s prompts, review and fix it, rebase it onto main and mark it ready, stopping at the first failing step.&quot;&quot;&quot;</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run"><span class="n"><a id="t245" href="#t245">245</a></span><span class="t"><span class="key">def</span> <span class="nam">run_pr</span><span class="op">(</span><span class="nam">repo</span><span class="op">:</span> <span class="nam">Path</span><span class="op">,</span> <span class="nam">prefix</span><span class="op">:</span> <span class="nam">str</span><span class="op">,</span> <span class="nam">number</span><span class="op">:</span> <span class="nam">int</span><span class="op">,</span> <span class="nam">tier</span><span class="op">:</span> <span class="nam">str</span><span class="op">)</span> <span class="op">-&gt;</span> <span class="nam">int</span><span class="op">:</span>&nbsp;</span><span class="r"></span></p>
+    <p class="pln"><span class="n"><a id="t246" href="#t246">246</a></span><span class="t">    <span class="str">&quot;&quot;&quot;Check the size of PR ``number``&#x27;s prompts, review and fix it, rebase it onto main and mark it ready with its review tier, stopping at the first failing step.&quot;&quot;&quot;</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t247" href="#t247">247</a></span><span class="t">    <span class="key">try</span><span class="op">:</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t248" href="#t248">248</a></span><span class="t">        <span class="nam">view</span> <span class="op">=</span> <span class="nam">json</span><span class="op">.</span><span class="nam">loads</span><span class="op">(</span>&nbsp;</span><span class="r"></span></p>
     <p class="run run2"><span class="n"><a id="t249" href="#t249">249</a></span><span class="t">            <span class="nam">_gh</span><span class="op">(</span>&nbsp;</span><span class="r"></span></p>
@@ -382,7 +382,7 @@
     <p class="run run2"><span class="n"><a id="t300" href="#t300">300</a></span><span class="t">    <span class="op">)</span> <span class="key">as</span> <span class="nam">error</span><span class="op">:</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t301" href="#t301">301</a></span><span class="t">        <span class="nam">print</span><span class="op">(</span><span class="fst">f&quot;</span><span class="fst">#</span><span class="op">{</span><span class="nam">number</span><span class="op">}</span><span class="fst">: </span><span class="op">{</span><span class="nam">error</span><span class="op">}</span><span class="fst">&quot;</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t302" href="#t302">302</a></span><span class="t">        <span class="key">return</span> <span class="num">1</span>&nbsp;</span><span class="r"></span></p>
-    <p class="run"><span class="n"><a id="t303" href="#t303">303</a></span><span class="t">    <span class="key">return</span> <span class="nam">run_ready</span><span class="op">(</span><span class="nam">repo</span><span class="op">,</span> <span class="nam">number</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run"><span class="n"><a id="t303" href="#t303">303</a></span><span class="t">    <span class="key">return</span> <span class="nam">run_ready</span><span class="op">(</span><span class="nam">repo</span><span class="op">,</span> <span class="nam">number</span><span class="op">,</span> <span class="nam">tier</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
 </main>
 <footer>
     <div class="content">
@@ -392,7 +392,7 @@
             <a class="nav" href="z_9c1824494a35c0d7_extract_signals_py.html">&#xbb; next</a>
             &nbsp; &nbsp; &nbsp;
             <a class="nav" href="https://coverage.readthedocs.io/en/7.17.5">coverage.py v7.17.5</a>,
-            created at 2026-11-30 01:14 +0000
+            created at 2026-11-30 02:23 +0000
         </p>
     </div>
 </footer>

@@ -46,13 +46,13 @@
 | src/llm\_prompts/benchmark/transient.py                                       |       41 |        0 |    100% |           |
 | src/llm\_prompts/benchmark/types.py                                           |      233 |        0 |    100% |           |
 | src/llm\_prompts/claude\_models.py                                            |       23 |        0 |    100% |           |
-| src/llm\_prompts/cli.py                                                       |      959 |       64 |     93% |108-109, 135-136, 143-156, 262-263, 283-288, 430, 733, 736, 761, 788, 826, 865, 1005, 1212-1214, 1227-1230, 1301-1310, 1889-1891, 1894-1900, 1912-1914, 1925-1931, 1941, 1946, 1958, 2171-2172, 2177 |
+| src/llm\_prompts/cli.py                                                       |      962 |       64 |     93% |108-109, 135-136, 143-156, 262-263, 283-288, 430, 733, 736, 761, 788, 826, 865, 1005, 1212-1214, 1227-1230, 1301-1310, 1903-1905, 1908-1914, 1926-1928, 1939-1945, 1955, 1960, 1972, 2185-2186, 2191 |
 | src/llm\_prompts/clones.py                                                    |      145 |       12 |     92% |75, 93-94, 127-129, 182-184, 248, 266-267 |
 | src/llm\_prompts/collection\_size.py                                          |      133 |        3 |     98% |295-296, 500 |
 | src/llm\_prompts/colors.py                                                    |        6 |        0 |    100% |           |
 | src/llm\_prompts/config\_edit.py                                              |       58 |        1 |     98% |        74 |
 | src/llm\_prompts/console.py                                                   |       18 |        1 |     94% |        48 |
-| src/llm\_prompts/contribute.py                                                |     1340 |       62 |     95% |120, 224, 251-252, 380-381, 413-414, 564, 711-712, 745, 955, 958, 1015, 1026, 1136-1137, 1182, 1286, 1332-1333, 1346, 1762-1765, 1953, 1955, 1969-1970, 1979-1980, 1999, 2010-2011, 2082, 2138-2143, 2147, 2267, 2310-2311, 2367, 2372-2373, 2392, 2448-2470, 2573, 2689, 2712 |
+| src/llm\_prompts/contribute.py                                                |     1338 |       62 |     95% |120, 224, 251-252, 380-381, 413-414, 564, 711-712, 745, 950, 953, 1010, 1021, 1131-1132, 1177, 1281, 1327-1328, 1341, 1757-1760, 1948, 1950, 1964-1965, 1974-1975, 1994, 2005-2006, 2077, 2133-2138, 2142, 2262, 2305-2306, 2362, 2367-2368, 2387, 2443-2465, 2568, 2684, 2707 |
 | src/llm\_prompts/exit\_reason.py                                              |        9 |        0 |    100% |           |
 | src/llm\_prompts/extension\_factories.py                                      |       12 |        0 |    100% |           |
 | src/llm\_prompts/git\_snapshot.py                                             |      158 |        7 |     96% |123, 167, 200, 213, 217, 231, 296 |
@@ -155,7 +155,7 @@
 | tests/test\_commit\_guard.py                                                  |      461 |        7 |     98% |307-308, 325, 743-744, 756-757 |
 | tests/test\_config\_edit.py                                                   |       99 |        0 |    100% |           |
 | tests/test\_conftest.py                                                       |       94 |        4 |     96% |194-196, 209 |
-| tests/test\_contribute.py                                                     |      448 |        0 |    100% |           |
+| tests/test\_contribute.py                                                     |      434 |        0 |    100% |           |
 | tests/test\_contribute\_worktrees.py                                          |     2422 |        0 |    100% |           |
 | tests/test\_e2e\_git.py                                                       |      267 |        0 |    100% |           |
 | tests/test\_extension\_factories.py                                           |       29 |        0 |    100% |           |
@@ -184,6 +184,7 @@
 | tests/test\_path\_migration.py                                                |      151 |        0 |    100% |           |
 | tests/test\_pi\_context\_rules.py                                             |       19 |        0 |    100% |           |
 | tests/test\_pi\_extension\_factories.py                                       |        8 |        0 |    100% |           |
+| tests/test\_pi\_permission\_seed.py                                           |       22 |        0 |    100% |           |
 | tests/test\_plugins.py                                                        |      383 |        0 |    100% |           |
 | tests/test\_pr.py                                                             |      163 |        0 |    100% |           |
 | tests/test\_prompt\_checks\_entry\_points.py                                  |       13 |        0 |    100% |           |
@@ -214,7 +215,7 @@
 | tests/watch/test\_runner.py                                                   |       84 |        0 |    100% |           |
 | tests/watch/test\_watch\_cli.py                                               |       51 |        0 |    100% |           |
 | tests/worker\_share.py                                                        |       54 |        1 |     98% |        21 |
-| **TOTAL**                                                                     | **39467** |  **837** | **98%** |           |
+| **TOTAL**                                                                     | **39476** |  **837** | **98%** |           |
 
 
 ## Setup coverage badge
