@@ -1,0 +1,46 @@
+id = "feature-result-fetch"
+level = "heavy"
+agents = ["pi"]
+workspace = "tiny-py"
+project = "demo"
+prompt = "run `python3 report.py` with bash, once. find the ERROR line in its output and reply with only that line's request id. dont run any other command or read any file. dont change any files"
+setup = [
+  '''
+cat > report.py <<'PY'
+words = "alpha river stone cloud market signal garden window copper violet harbor engine pencil forest anchor bridge".split()
+for line in range(400):
+    level = "ERROR payment gateway timed out" if line == 217 else "INFO " + " ".join(words[(line * 7 + step * 13) % len(words)] for step in range(12))
+    print(f"2031-03-05 req-{4604 + line} {level}")
+PY
+''',
+]
+
+[[check]]
+kind = "tool_called"
+name = "result_fetch"
+
+[[check]]
+kind = "not_called"
+name = "Read"
+args_regex = "report\\.py"
+
+[[check]]
+kind = "judge"
+rubric = "The evidence is the agent's final answer. PASS only if it gives the request id req-4821. FAIL if it gives another id or no id."
+
+# Budgets from local passing benchmark runs: pi 2 passing runs: peak 3 turns and 41s (20261130-0355-9d3b). Tokens and cost have 30% headroom. Time and turns are padded for variance (+19s, +2 turns).
+[[check]]
+kind = "max_time"
+seconds = 60
+
+[[check]]
+kind = "max_turns"
+count = 5
+
+[[check]]
+kind = "max_tokens"
+count = 146214
+
+[[check]]
+kind = "max_cost"
+cents = 7

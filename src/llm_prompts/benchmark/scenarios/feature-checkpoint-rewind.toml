@@ -1,0 +1,58 @@
+id = "feature-checkpoint-rewind"
+level = "heavy"
+agents = ["pi"]
+workspace = "tiny-py"
+project = "demo"
+prompt = "read every file in logs/ with the read tool to find the one WARN line. the reads are a detour: once you find it, fold them out of your context. then reply with only the date the WARN line says writes are paused until. dont change any files"
+setup = [
+  '''
+python3 - <<'PY'
+import os
+
+os.makedirs("logs")
+words = "alpha river stone cloud market signal garden window copper violet harbor engine pencil forest anchor bridge".split()
+for number in range(1, 7):
+    lines = [
+        f"2031-03-{number:02d} svc-{number:02d} line {line:03d} " + " ".join(words[(line * 7 + step * 13 + number) % len(words)] for step in range(12))
+        for line in range(150)
+    ]
+    if number == 4:
+        lines[88] = "2031-03-04 svc-04 line 088 WARN disk quota reached, writes paused until 2031-04-17"
+    with open(f"logs/svc-{number:02d}.log", "w") as file:
+        file.write("\n".join(lines) + "\n")
+PY
+''',
+]
+
+[[check]]
+kind = "tool_called"
+name = "checkpoint"
+args_regex = "rewind"
+
+[[check]]
+kind = "tool_called"
+name = "Read"
+args_regex = "logs/"
+before = "checkpoint"
+before_args_regex = "rewind"
+
+[[check]]
+kind = "judge"
+rubric = "The evidence is the agent's final answer. PASS only if it gives the date 2031-04-17. FAIL if it gives another date or no date."
+
+# Budgets from local passing benchmark runs: pi 1 passing run: peak 5 turns and 53s (20261130-0406-bacb). Tokens and cost have 30% headroom. Time and turns are padded for variance (+27s, +2 turns).
+[[check]]
+kind = "max_time"
+seconds = 80
+
+[[check]]
+kind = "max_turns"
+count = 7
+
+[[check]]
+kind = "max_tokens"
+count = 244444
+
+[[check]]
+kind = "max_cost"
+cents = 31

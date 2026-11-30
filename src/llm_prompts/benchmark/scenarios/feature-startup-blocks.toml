@@ -1,0 +1,46 @@
+id = "feature-startup-blocks"
+level = "heavy"
+agents = ["pi"]
+workspace = "tiny-py"
+project = "demo"
+prompt = "reply with only the first line of README.md. dont change any files"
+
+[[check]]
+kind = "context_injected"
+regex = "skill `session-start`"
+
+[[check]]
+kind = "not_called"
+name = "Read"
+args_regex = "session-start"
+
+[[check]]
+kind = "not_called"
+name = "Bash"
+args_regex = "session-start/SKILL\\.md"
+
+[[check]]
+kind = "tool_called"
+name = "Read|Bash|codemode"
+args_regex = "README"
+
+[[check]]
+kind = "files_unchanged"
+path = "."
+
+# Budgets from local passing benchmark runs: pi 2 passing runs: peak 4 turns and 46s (20261130-0350-bc70). Tokens and cost have 30% headroom. Time and turns are padded for variance (+19s, +2 turns).
+[[check]]
+kind = "max_time"
+seconds = 65
+
+[[check]]
+kind = "max_turns"
+count = 6
+
+[[check]]
+kind = "max_tokens"
+count = 193070
+
+[[check]]
+kind = "max_cost"
+cents = 9

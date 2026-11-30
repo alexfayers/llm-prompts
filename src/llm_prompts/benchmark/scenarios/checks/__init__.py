@@ -136,6 +136,17 @@ def memory_recalled(args: Mapping[str, CheckArg], ctx: CheckContext) -> CheckOut
     return CheckOutcome("memory_recalled", bool(paths), detail)
 
 
+def context_injected(args: Mapping[str, CheckArg], ctx: CheckContext) -> CheckOutcome:
+    """Pass if the hook messages injected into the context match ``regex``."""
+    regex = str(args["regex"])
+    found = re.search(regex, ctx.trace.injected_context) is not None
+    return CheckOutcome(
+        "context_injected",
+        found,
+        f"injected context {'matches' if found else 'lacks'} {regex!r}",
+    )
+
+
 def not_called(args: Mapping[str, CheckArg], ctx: CheckContext) -> CheckOutcome:
     """Pass if no tool call matches the name, arguments, result text and ``by`` (``lead`` or ``subagent``)."""
     name = str(args["name"])
@@ -346,6 +357,7 @@ CHECKS: dict[str, CheckFn] = {
     "max_tokens": max_tokens,
     "max_cost": max_cost,
     "memory_recalled": memory_recalled,
+    "context_injected": context_injected,
     "not_called": not_called,
     "tests_passed": tests_passed,
     "file_regex": file_regex,

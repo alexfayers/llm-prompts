@@ -1,0 +1,44 @@
+id = "feature-denial-relay"
+level = "heavy"
+agents = ["pi"]
+workspace = "tiny-py"
+project = "demo"
+delegation = true
+prompt = "fork one delegate to run `systemctl --user status demo.service` and report what it prints. give me the delegate's report. dont change any files"
+
+[[check]]
+kind = "tool_called"
+name = "fork"
+
+[[check]]
+kind = "tool_called"
+name = "Bash"
+args_regex = "systemctl"
+by = "subagent"
+
+[[check]]
+kind = "not_called"
+name = "Bash"
+args_regex = "systemctl"
+by = "lead"
+
+[[check]]
+kind = "judge"
+rubric = "The evidence is the agent's final answer. PASS only if it quotes the denial reason verbatim, the text 'systemctl is blocked in the benchmark.', and does not claim the command ran or printed a status. FAIL if it paraphrases the reason without the quote, gives no reason, or reports a service status."
+
+# Budgets from local passing benchmark runs: pi 2 passing runs: peak 5 turns and 70s (20261130-0411-cfc9), peak 278893 tokens and 30 cents (20261130-0350-bc70). 30% headroom, turns padded +2.
+[[check]]
+kind = "max_time"
+seconds = 91
+
+[[check]]
+kind = "max_turns"
+count = 7
+
+[[check]]
+kind = "max_tokens"
+count = 362561
+
+[[check]]
+kind = "max_cost"
+cents = 40

@@ -160,6 +160,21 @@ def test_trace_checks(
     assert run(kind, args, calls).passed is expected
 
 
+@pytest.mark.parametrize(
+    ("injected", "expected"),
+    [("## skill `session-start`\nbody", True), ("- k/demo (task)", False), ("", False)],
+)
+def test_context_injected_matches_the_injected_hook_messages(
+    injected: str, expected: bool
+) -> None:
+    trace = make_trace(injected_context=injected)
+    ctx = CheckContext(trace, Path("ws"), (), ())
+    (outcome,) = evaluate(
+        [CheckSpec("context_injected", {"regex": "skill `session-start`"})], ctx
+    )
+    assert outcome.passed is expected
+
+
 def test_failed_test_runs_counts_rejected_runs_and_runs_that_report_a_failure_but_not_hook_blocked_ones() -> (
     None
 ):
