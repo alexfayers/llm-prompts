@@ -700,6 +700,9 @@ def test_gh_pr_author_watch_reports_a_pr_opened_and_merged_between_polls(
     assert "o/r#13" not in out
 
 
+HUMAN = {"login": "octocat", "type": "User"}
+
+
 def test_gh_pr_comments_change_only_on_a_comment_not_from_an_agent(
     github: FakeGithub,
 ) -> None:
@@ -711,21 +714,48 @@ def test_gh_pr_comments_change_only_on_a_comment_not_from_an_agent(
     first = source.poll()["comments"]
 
     pull["comments"] = 1
-    github.bodies[issue] = [{"id": 1, "body": "[LLM] fixed"}]
+    github.bodies[issue] = [{"id": 1, "user": HUMAN, "body": "[LLM] fixed"}]
     assert source.poll()["comments"] == first
 
     pull["comments"] = 2
-    github.bodies[issue] += [{"id": 2, "body": "please rename"}]  # type: ignore[operator]
+    github.bodies[issue] += [{"id": 2, "user": HUMAN, "body": "please rename"}]  # type: ignore[operator]
     second = source.poll()["comments"]
     assert second != first
 
     pull["comments"] = 1
-    github.bodies[issue] = [{"id": 1, "body": "[LLM] fixed"}]
+    github.bodies[issue] = [{"id": 1, "user": HUMAN, "body": "[LLM] fixed"}]
     assert source.poll()["comments"] == first
 
     pull["review_comments"] = 1
-    github.bodies[inline] = [{"id": 3, "body": "nit"}]
+    github.bodies[inline] = [{"id": 3, "user": HUMAN, "body": "nit"}]
     assert source.poll()["comments"] != second
+
+
+def test_gh_pr_comments_skip_a_bot_comment(github: FakeGithub) -> None:
+    github.pr()
+    issue = "repos/o/r/issues/7/comments?per_page=100"
+    inline = "repos/o/r/pulls/7/comments?per_page=100"
+    pull: dict[str, Any] = github.bodies["repos/o/r/pulls/7"]  # type: ignore[assignment]
+    source = GithubPrSource("o/r", 7, None)
+    first = source.poll()["comments"]
+
+    pull["comments"] = 1
+    github.bodies[issue] = [
+        {
+            "id": 1,
+            "user": {"login": "github-actions[bot]", "type": "Bot"},
+            "body": "## Coverage report",
+        }
+    ]
+    pull["review_comments"] = 1
+    github.bodies[inline] = [
+        {"id": 2, "user": {"login": "Copilot", "type": "Bot"}, "body": "nit"}
+    ]
+    assert source.poll()["comments"] == first
+
+    pull["comments"] = 2
+    github.bodies[issue] += [{"id": 3, "user": None, "body": "why?"}]  # type: ignore[operator]
+    assert source.poll()["comments"] == "i3"
 
 
 def test_gh_pr_reads_comments_again_only_when_the_pr_count_changes(
@@ -734,7 +764,7 @@ def test_gh_pr_reads_comments_again_only_when_the_pr_count_changes(
     github.pr()
     issue = "repos/o/r/issues/7/comments?per_page=100"
     github.bodies["repos/o/r/pulls/7"]["comments"] = 1  # type: ignore[index]
-    github.bodies[issue] = [{"id": 1, "body": "please rename"}]
+    github.bodies[issue] = [{"id": 1, "user": HUMAN, "body": "please rename"}]
     watch([GithubPrSource("o/r", 7, None)], ["state=OPEN"], interval=0, timeout=5)
     github.requests.clear()
 
