@@ -133,11 +133,13 @@ describe("a cold reader's rules", () => {
 		return file.content;
 	};
 
-	test("a reader loads the reader rules and a writer the delegate rules", async () => {
+	test("a reader and a writer load the reader rules and a team the delegate rules", async () => {
 		fs.writeFileSync(path.join(scratch, "AGENTS.delegate.md"), "delegate rules");
 		fs.writeFileSync(path.join(scratch, "AGENTS.reader.md"), "reader rules");
+		fs.writeFileSync(path.join(scratch, "AGENTS.writer.md"), "writer rules");
 		assert.equal(await rulesOf("reader"), "reader rules");
-		assert.equal(await rulesOf("writer"), "delegate rules");
+		assert.equal(await rulesOf("writer"), "reader rules");
+		assert.equal(await rulesOf("team"), "delegate rules");
 	});
 
 	test("a reader falls back to the delegate rules without a reader file", async () => {

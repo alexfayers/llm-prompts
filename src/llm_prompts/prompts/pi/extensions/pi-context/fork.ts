@@ -13,7 +13,7 @@ import { replyText } from "./reply.ts";
 import { Background, RESULTS_TYPE, Slots } from "./background.ts";
 import { describeMain, LEAD_PREFIX_FILE, narrowBridge, readBridgeConfig, serveBridge, STUB_PREFIX_FILE, writeLeadPrefix, type BridgeConfig, type BridgeOptions, type MainDescription } from "./bridge.ts";
 import { createWorktree, dropIfClean, gitOut, land, restoreWorktree, resumeWorktree, type Event, type Landing, type Worktree } from "./merge.ts";
-import { checkReadMcp, coldCard, expandHome, forwardCall, isTeam, readHandshake, readOnlyMcp, ROLES, withReadMcp, type ReadMcp, type Role } from "./roles.ts";
+import { checkReadMcp, COLD_CARD, declaredRole, delegateRulesFile, expandHome, forwardCall, isTeam, readHandshake, readOnlyMcp, ROLES, withReadMcp, WRITER_RULES, type ReadMcp, type Role } from "./roles.ts";
 import { findModel, tokens } from "./live-view.ts";
 import { cacheLeftMs, cacheRetentionOf, cacheText, canResume, FINISHED, isLive, isOwnRun, mainToolsContext, MEMBERS_FILE, recordMainTools, registryOf, reloadRequested, sessionFileOf, type ForkMode, type Run, type RunState } from "./registry.ts";
 import type { ForkLimits } from "./cap.ts";
@@ -99,7 +99,7 @@ export function coldLabel(name: string, model: string, resolved: string): string
 
 export type ColdOptions = { model: string; sessionDir: string; cardFile: string; skillsDir: string; session?: string };
 
-/** The arguments of a cold worker: a fresh session, or `session` to continue, on its own model with only the role's skills, the role card in its system prompt and no MCP servers of its own. */
+/** The arguments of a cold worker: a fresh session, or `session` to continue, on its own model with only the role's skills, the cold card in its system prompt and no MCP servers of its own. */
 export function coldArgs(role: Role, { model, sessionDir, cardFile, skillsDir, session }: ColdOptions): string[] {
 	const skills = role.skills.flatMap((skill) => ["--skill", path.join(skillsDir, skill)]);
 	return ["--mode", "rpc", ...(session ? ["--session", session] : ["--session-dir", sessionDir]), "--model", model, "--no-skills", ...skills, "--append-system-prompt", cardFile, "--no-mcp"];
@@ -174,11 +174,12 @@ const STUB_SOURCE = Symbol("stubSource");
 /** Marks the run that builds a stub, which no public fork control reaches. */
 const STUB_BUILD = Symbol("stubBuild");
 
-/** The files a cold worker in `dir` reads into its prompt: the context files pi loads for `dir`, with the agent dir's AGENTS.md replaced by AGENTS.delegate.md as the worker does, and the SYSTEM.md and APPEND_SYSTEM.md files. */
-function promptInputs(dir: string): [string, string | undefined][] {
+/** The files a cold worker of `role` in `dir` reads into its prompt: the context files pi loads for `dir`, with the agent dir's AGENTS.md replaced by its delegate rules as the worker does, and the SYSTEM.md and APPEND_SYSTEM.md files. */
+function promptInputs(role: Role, dir: string): [string, string | undefined][] {
 	const agentDir = getAgentDir();
 	const rules = path.resolve(agentDir, "AGENTS.md");
-	const delegateRules = readText(path.join(agentDir, "AGENTS.delegate.md"));
+	const rulesFile = delegateRulesFile(role.name, agentDir);
+	const delegateRules = rulesFile && readText(rulesFile);
 	const context = loadProjectContextFiles({ cwd: dir, agentDir }).map(({ path: file, content }): [string, string | undefined] => [file, path.resolve(file) === rules ? (delegateRules ?? content) : content]);
 	const system = ["SYSTEM.md", "APPEND_SYSTEM.md"].flatMap((name) => [path.join(dir, ".pi", name), path.join(agentDir, name)]).map((file): [string, string | undefined] => [file, readText(file)]);
 	return [...context, ...system];
@@ -190,9 +191,12 @@ const skillPrompt = (role: Role, dir: string): string => {
 	return formatSkillsForPrompt(loadSkills({ cwd: dir, agentDir, skillPaths: role.skills.map((skill) => path.join(agentDir, "skills", skill)), includeDefaults: false }).skills);
 };
 
-/** The hash that names the stub for a cold worker: it changes with the model and effort, role card, skills, directory and the prompt files, so a changed prompt builds a new stub. */
+/** The role a stub is built as: a team's own, else a reader's, so readers and writers share one stub. */
+const stubRole = (role: Role): Role => (role.name === "team" ? role : ROLES.reader);
+
+/** The hash that names the stub for a cold worker: it changes with the model and effort, stub role, skills, directory and the prompt files, so a changed prompt builds a new stub. */
 const coldStubHash = (role: Role, model: string, dir: string, mcp: MainDescription): string =>
-	createHash("sha256").update(JSON.stringify([model, role.name, coldCard(role), role.skills, dir, promptInputs(dir), skillPrompt(role, dir), mcp.tools.map(({ name }) => name), mcp.section])).digest("hex").slice(0, 16);
+	createHash("sha256").update(JSON.stringify([model, role.name, COLD_CARD, role.skills, dir, promptInputs(role, dir), skillPrompt(role, dir), mcp.tools.map(({ name }) => name), mcp.section])).digest("hex").slice(0, 16);
 
 /** Takes the lock file, or says another build holds it. Shortcut: two processes that both find a stale lock may both build, and the atomic publish keeps one stub, upgrade when builds run long enough to matter. */
 function lockStub(lock: string): boolean {
@@ -310,6 +314,8 @@ export type DelegateOptions = {
 	files?: string;
 	/** Continue the session already in `files` instead of seeding a new one. */
 	resume?: boolean;
+	/** Starts without naming the role: a stub that cold workers of every role copy. */
+	stub?: boolean;
 	/** Keeps the run's files when the delegate ends, so a lost run can resume. */
 	keep?: () => boolean;
 	/** Keeps the run's files for `sweepFinished` to remove after `KEEP_FINISHED_MS`, so the finished run can continue. */
@@ -323,7 +329,7 @@ export type DelegateOptions = {
 };
 
 /** Runs the role's session on a copy of the given entries with main's model, thinking level and directory, or as a cold worker with `model`, and returns its first turn. */
-export async function runDelegate(pi: ExtensionAPI, ctx: ExtensionContext, { role, mode, name, entries = [], message, signal, command, runId = newRunId(), model, mcp, forward, worktree, repo, cwd, files = path.join(getAgentDir(), "pi-context", randomUUID()), resume, keep, continuable, onChild, onWarmup, onTurn }: DelegateOptions): Promise<Turn & Pick<Run, "lastRequestAt" | "context">> {
+export async function runDelegate(pi: ExtensionAPI, ctx: ExtensionContext, { role, mode, name, entries = [], message, signal, command, runId = newRunId(), model, mcp, forward, worktree, repo, cwd, files = path.join(getAgentDir(), "pi-context", randomUUID()), resume, stub, keep, continuable, onChild, onWarmup, onTurn }: DelegateOptions): Promise<Turn & Pick<Run, "lastRequestAt" | "context">> {
 	if (!ctx.model) throw new Error("Cannot start a delegate without a model.");
 	const session = resume && model ? sessionFileOf(files, true) : undefined;
 	if (resume && model && !session) throw new Error("The cold worker's session is gone.");
@@ -348,10 +354,10 @@ export async function runDelegate(pi: ExtensionAPI, ctx: ExtensionContext, { rol
 		const readMcp = [...settings.readMcp, ...readOnlyMcp(withReadMcp(role, settings.readMcp), pi.getAllTools())];
 		const allowed = withReadMcp(role, readMcp);
 		bridge = mcp && (await serveBridge({ role: allowed, execute: mcp }));
-		const main = bridge && describeMain(pi, ctx, model ? allowed : undefined);
+		const main = bridge && describeMain(pi, ctx, model ? (role.name === "team" ? allowed : declaredRole(role)) : undefined);
 		const route = main && bridge ? { ...main, socket: bridge.socket } : forward && narrowBridge(forward, allowed);
-		fs.writeFileSync(handshake, JSON.stringify({ role: role.name, worktree, repo, inherited, ...(!model && warm), ...(model && started && { billedFrom: started.billedFrom, cacheKey: started.cacheKey }), readMcp, bridge: route, section: started ? started.section : (main || describeMain(pi, ctx)).section }), { mode: 0o600 });
-		if (model) fs.writeFileSync(cardFile, coldCard(role), { mode: 0o600 });
+		fs.writeFileSync(handshake, JSON.stringify({ role: role.name, ...(stub && { stub }), worktree, repo, inherited, ...(!model && warm), ...(model && started && { billedFrom: started.billedFrom, cacheKey: started.cacheKey }), readMcp, bridge: route, section: started ? started.section : (main || describeMain(pi, ctx)).section }), { mode: 0o600 });
+		if (model) fs.writeFileSync(cardFile, COLD_CARD, { mode: 0o600 });
 		else if (!resume) {
 			writeLeadPrefix(files);
 			fs.writeFileSync(seed, jsonl([{ ...ctx.sessionManager.getHeader(), id: randomUUID(), ...(cwd && { cwd }), piContextFork: { parentSessionId: ctx.sessionManager.getHeader()?.id, inherited } }, ...entries]), { mode: 0o600 });
@@ -377,8 +383,14 @@ export async function runDelegate(pi: ExtensionAPI, ctx: ExtensionContext, { rol
 			Object.assign(last, { lastRequestAt: Date.now(), context: input + output + cacheRead + cacheWrite });
 			warmed?.();
 		});
-		if (model && !session) warmed = await warmUp(JSON.stringify([model, role.name, coldCard(role), role.skills, childCwd, main ?? route]), onWarmup, signal);
-		const turn = await child.prompt(model || resume ? message : `${role.card}\n\n${message}`);
+		if (model && !session) warmed = await warmUp(JSON.stringify([model, stubRole(role).name, stubRole(role).skills, childCwd, main ?? route]), onWarmup, signal);
+		const roleChanged = started !== undefined && !started.stub && started.role.name !== role.name;
+		const announced = mode === "cold" || roleChanged;
+		const roleChange = roleChanged ? `Your role is now ${role.name}. Earlier role instructions no longer apply.` : "";
+		const coldWriter = model && role.name === "writer";
+		const where = coldWriter && worktree ? `You work in your worktree ${worktree}, not in the directory your system prompt names.` : "";
+		const intro = stub ? undefined : !model && !resume ? role.card : announced ? [roleChange, role.duty, where, coldWriter && readText(path.join(agentDir, WRITER_RULES))].filter(Boolean).join("\n\n") : undefined;
+		const turn = await child.prompt(intro ? `${intro}\n\n${message}` : message);
 		await onTurn?.(turn);
 		return { ...turn, ...last };
 	} finally {
@@ -501,7 +513,7 @@ function freshStartCost(ctx: ExtensionContext, role: Role, task: string, model?:
 		const context = ctx.getContextUsage()?.tokens ?? 0;
 		return (Math.min(context * readPrice(price), (context + COLD_START_TOKENS) * writePrice(price))) / PER_MILLION_TOKENS;
 	}
-	return (Math.ceil((coldCard(role).length + task.length) / CHARS_PER_TOKEN) * price.input) / PER_MILLION_TOKENS;
+	return (Math.ceil((COLD_CARD.length + role.duty.length + task.length) / CHARS_PER_TOKEN) * price.input) / PER_MILLION_TOKENS;
 }
 
 /** Lines naming every finished fork `fork_resume` would pick by name, of `role` in `dir`, with at most `WARM_FORK_MAX_TOKENS` of context, whose prompt cache is still warm and whose context costs less to read from the cache, at its own model's price, than `freshCost`, newest first, each with its context size and cache time left, or undefined. */
@@ -616,7 +628,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 	const slots = new Slots(maxLive);
 
 	/** Starts the delegate of a registered run in the background, which reports its end to `background`. */
-	function startRun(ctx: ExtensionToolContext, run: { id: string; name: string; ref: string; role: Role; tree?: Worktree; target?: string; model?: string; files: string; reloaded?: boolean; mode: ForkMode }, delegate: Pick<DelegateOptions, "entries" | "message" | "resume">) {
+	function startRun(ctx: ExtensionToolContext, run: { id: string; name: string; ref: string; role: Role; tree?: Worktree; target?: string; model?: string; files: string; reloaded?: boolean; mode: ForkMode }, delegate: Pick<DelegateOptions, "entries" | "message" | "resume" | "stub">) {
 		const { id: runId, name, ref, tree } = run;
 		const merged: { landing?: Landing } = {};
 		const runSignal = background.track(runId);
@@ -744,7 +756,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 				else registry.start({ id: runId, name, role: role.name, cacheRetention: cacheRetentionOf(role.name), ...(source && { from: source.from ?? source.name, cacheKey: cacheKeyOf(files) }), ...((params as { [STUB_BUILD]?: true })[STUB_BUILD] && { stub: true }), model, state: "running", task: params.task, ...placed, target, cwd: ctx.cwd, startedAt: Date.now() });
 				const message = `${worktreeLine(tree, role.writes ? home : undefined)}${summary ? `Summary of the session you fork from:\n${summary}\n\n` : ""}Task: ${withNamedRefs(ctx.sessionManager.getBranch(), params.task, source || tooLarge || params.model ? [] : entries)}`;
 				const queued = slots.full;
-				startRun(ctx, { id: runId, name, ref, role, tree, target, model, files, mode: tooLarge || params.model !== undefined || STUB_SOURCE in params ? "cold" : source ? "from" : "warm" }, { entries, message, resume: Boolean(source) });
+				startRun(ctx, { id: runId, name, ref, role, tree, target, model, files, mode: tooLarge || params.model !== undefined || STUB_SOURCE in params ? "cold" : source ? "from" : "warm" }, { entries, message, resume: Boolean(source), stub: (params as { [STUB_BUILD]?: true })[STUB_BUILD] });
 				return queued;
 			};
 			if (tooLarge) {
@@ -767,7 +779,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 			if (process.env.PI_CONTEXT_CHILD || params.model === undefined || params.from !== undefined || params.mode !== undefined || params.branch !== undefined || params.base !== undefined) return forkTool.execute(toolCallId, params, signal, onUpdate, ctx);
 			const model = resolveModel(params.model);
 			const role = ROLES[params.role ?? "reader"];
-			const hash = coldStubHash(role, model, path.resolve(ctx.cwd, expandHome(params.target ?? ".")), describeMain(pi, ctx, role));
+			const hash = coldStubHash(stubRole(role), model, path.resolve(ctx.cwd, expandHome(params.target ?? ".")), describeMain(pi, ctx, declaredRole(role)));
 			const stub = `stub-${hash}`;
 			const dir = path.join(stubsDir(), hash);
 			const lock = `${dir}.lock`;
@@ -785,7 +797,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 					return labelled(textOf(await startChild(child)));
 				}
 				try {
-					const result = await forkTool.execute(toolCallId, { ...common, name: stub, model: params.model, task: stubTask(COLD_STUB_TEXT), [STUB_BUILD]: true } as Static<typeof forkParams>, signal, onUpdate, ctx);
+					const result = await forkTool.execute(toolCallId, { ...common, role: stubRole(role).name, name: stub, model: params.model, task: stubTask(COLD_STUB_TEXT), [STUB_BUILD]: true } as Static<typeof forkParams>, signal, onUpdate, ctx);
 					const stubId = (result.details as { runId: string }).runId;
 					started = textOf(result);
 					const stopWatching = registry.onChange((run) => {

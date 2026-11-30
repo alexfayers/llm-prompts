@@ -6,6 +6,8 @@ import { getAgentDir, type ExtensionAPI, type ExtensionContext, type ToolCallEve
 
 export type Role = {
 	name: "reader" | "writer" | "team" | "orchestrator";
+	/** What the role does, without the opening and the closing a card adds. */
+	duty: string;
 	card: string;
 	/** Allowed non-MCP tool names, as globs. */
 	tools: string[];
@@ -35,13 +37,16 @@ const READ_MCP = [
 ];
 const ALL_MCP = ["mcp__*"];
 
+/** A role's duty, and its card for a warm fork. */
+const cards = (duty: string) => ({ duty, card: `${WARM_OPENING} ${duty} ${OUTCOME}` });
+
 /** Whether this session is a team coordinator, which forks members and waits for them. */
 export const isTeam = (): boolean => process.env.PI_CONTEXT_ROLE === "team";
 
 export const ROLES: Record<Exclude<Role["name"], "orchestrator">, Role> = {
 	reader: {
 		name: "reader",
-		card: `${WARM_OPENING} You are read-only. Investigate and report. Do not change files, git state or memory. ${OUTCOME}`,
+		...cards("You are read-only. Investigate and report. Do not change files, git state or memory."),
 		tools: READ_TOOLS,
 		mcp: READ_MCP,
 		skills: [],
@@ -49,7 +54,7 @@ export const ROLES: Record<Exclude<Role["name"], "orchestrator">, Role> = {
 	},
 	writer: {
 		name: "writer",
-		card: `${WARM_OPENING} You work in your own git worktree. Commit your work there. Do not touch other paths or memory. ${OUTCOME}`,
+		...cards("You work in your own git worktree. Commit your work there. Do not touch other paths or memory."),
 		tools: [...READ_TOOLS, "edit", "write", "process"],
 		mcp: ALL_MCP,
 		skills: [],
@@ -57,7 +62,7 @@ export const ROLES: Record<Exclude<Role["name"], "orchestrator">, Role> = {
 	},
 	team: {
 		name: "team",
-		card: `You are the team coordinator that was asked for, so do not fork a team. Fork each member with the fork tool as a reader or writer, and give each branch its own writer. A member cannot fork. You work in your own git worktree, and your writers' commits land there. A writer given branch, and optionally base and target (another checkout), instead starts on that new branch and lands by pushing it. After you fork them, end your turn without polling or sleeping: each result arrives as a message when its member finishes. Then put any ask of theirs in the asks of your own reply, and report once. ${OUTCOME}`,
+		...cards("You are the team coordinator that was asked for, so do not fork a team. Fork each member with the fork tool as a reader or writer, and give each branch its own writer. A member cannot fork. You work in your own git worktree, and your writers' commits land there. A writer given branch, and optionally base and target (another checkout), instead starts on that new branch and lands by pushing it. After you fork them, end your turn without polling or sleeping: each result arrives as a message when its member finishes. Then put any ask of theirs in the asks of your own reply, and report once."),
 		tools: [...READ_TOOLS, "edit", "write", "process", ...FORK_TOOLS],
 		mcp: ALL_MCP,
 		skills: [],
@@ -68,6 +73,7 @@ export const ROLES: Record<Exclude<Role["name"], "orchestrator">, Role> = {
 /** The top-level session under `--orchestrate`: it delegates the work and reads only rules, skills and its handoff. */
 const ORCHESTRATOR: Role = {
 	name: "orchestrator",
+	duty: "",
 	card: "",
 	tools: [...FORK_TOOLS, "tower_do*", "asks", "ask_user", "checkpoint", "result_fetch", "result_query", "transcript", "compact_now", "reload_now", "codemode", "sleep", "read"],
 	mcp: ["mcp__memory__*"],
@@ -75,8 +81,11 @@ const ORCHESTRATOR: Role = {
 	writes: false,
 };
 
-/** The role card for a worker that has no conversation above it. */
-export const coldCard = ({ card }: Role): string => card.replace(WARM_OPENING, COLD_OPENING);
+/** The system prompt card of a cold worker of any role. Its first message names its role. */
+export const COLD_CARD = `${COLD_OPENING} ${OUTCOME}`;
+
+/** The role whose tools a cold worker declares: a team its own, a reader or writer the writer's, so both send one prompt prefix. Its own role still limits what it may call. */
+export const declaredRole = (role: Role): Role => (role.name === "team" ? role : ROLES.writer);
 
 const globRegExp = (pattern: string) => new RegExp(`^${pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`);
 const matches = (globs: string[], name: string) => globs.some((glob) => globRegExp(glob).test(name));
@@ -252,11 +261,11 @@ export function rewriteForWorktree(toolName: string, input: Record<string, unkno
 const optionalString = (value: unknown) => (typeof value === "string" ? value : undefined);
 
 /** Reads a delegate's handshake. `inherited` is the last entry a warm fork copied from main's session. A cold worker continuing a copied session has `billedFrom`, the last copied entry, and `cacheKey`, its source's prompt cache key. */
-export function readHandshake(file: string): { role: Role; worktree?: string; repo?: string; inherited?: string | null; billedFrom?: string | null; cacheKey?: string; readMcp: ReadMcp[]; model?: string; thinking?: string; section?: string } | undefined {
+export function readHandshake(file: string): { role: Role; worktree?: string; repo?: string; inherited?: string | null; billedFrom?: string | null; cacheKey?: string; readMcp: ReadMcp[]; model?: string; thinking?: string; section?: string; stub?: boolean } | undefined {
 	try {
-		const { role, worktree, repo, inherited, billedFrom, cacheKey, readMcp, model, thinking, section } = JSON.parse(fs.readFileSync(file, "utf8")) as { role?: string; worktree?: unknown; repo?: unknown; inherited?: unknown; billedFrom?: unknown; cacheKey?: unknown; readMcp?: unknown; model?: unknown; thinking?: unknown; section?: unknown };
+		const { role, worktree, repo, inherited, billedFrom, cacheKey, readMcp, model, thinking, section, stub } = JSON.parse(fs.readFileSync(file, "utf8")) as { role?: string; worktree?: unknown; repo?: unknown; inherited?: unknown; billedFrom?: unknown; cacheKey?: unknown; readMcp?: unknown; model?: unknown; thinking?: unknown; section?: unknown; stub?: unknown };
 		if (role === undefined || !Object.hasOwn(ROLES, role)) return undefined;
-		return { role: ROLES[role as keyof typeof ROLES], worktree: optionalString(worktree), repo: optionalString(repo), inherited: inherited === null ? null : optionalString(inherited), billedFrom: billedFrom === null ? null : optionalString(billedFrom), cacheKey: optionalString(cacheKey), readMcp: checkReadMcp(readMcp).valid, model: optionalString(model), thinking: optionalString(thinking), section: optionalString(section) };
+		return { role: ROLES[role as keyof typeof ROLES], worktree: optionalString(worktree), repo: optionalString(repo), inherited: inherited === null ? null : optionalString(inherited), billedFrom: billedFrom === null ? null : optionalString(billedFrom), cacheKey: optionalString(cacheKey), readMcp: checkReadMcp(readMcp).valid, model: optionalString(model), thinking: optionalString(thinking), section: optionalString(section), stub: stub === true };
 	} catch {
 		return undefined;
 	}
@@ -297,10 +306,17 @@ function mayReadDoc(real: string, realCwd: string, agentDir: string, files: stri
 	return real.endsWith(".md") && ["skills", "rules"].map((dir) => realOr(path.join(agentDir, dir))).some((root) => !inside(root, realCwd) && inside(root, real));
 }
 
-/** Puts the agent dir's AGENTS.delegate.md, the rules without the main-session-only ones, in place of its AGENTS.md. A reader gets AGENTS.reader.md, without the writer-only rules too, where it exists. */
+/** The file a writer's first message reads its writer-only rules from. */
+export const WRITER_RULES = "AGENTS.writer.md";
+
+/** The rules file a cold worker of `role` loads in place of AGENTS.md: AGENTS.reader.md, without the main-session-only and writer-only rules, for a reader or writer where it exists, else AGENTS.delegate.md, without the main-session-only rules. */
+export const delegateRulesFile = (role: Role["name"], agentDir = getAgentDir()): string | undefined =>
+	[...(role === "team" ? [] : ["AGENTS.reader.md"]), "AGENTS.delegate.md"].map((name) => path.resolve(agentDir, name)).find((candidate) => fs.existsSync(candidate));
+
+/** Puts the agent dir's `delegateRulesFile` in place of its AGENTS.md. */
 export function registerDelegateRules(pi: ExtensionAPI, role: Role["name"], agentDir = getAgentDir()): void {
 	const rules = path.resolve(agentDir, "AGENTS.md");
-	const delegateRules = [`AGENTS.${role}.md`, "AGENTS.delegate.md"].map((name) => path.resolve(agentDir, name)).find((candidate) => fs.existsSync(candidate));
+	const delegateRules = delegateRulesFile(role, agentDir);
 	pi.on("before_agent_start", ({ systemPromptOptions: { contextFiles } }) => {
 		const file = contextFiles.find((candidate) => path.resolve(candidate.path) === rules);
 		if (file && delegateRules) file.content = fs.readFileSync(delegateRules, "utf8");

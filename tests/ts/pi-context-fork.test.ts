@@ -8,7 +8,7 @@ import { after, afterEach, before, beforeEach, describe, test } from "node:test"
 import { getCurrentTools } from "@earendil-works/pi-ai";
 import { loadExtension, useEnv } from "./helpers.ts";
 import { projectResult } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/outcome.ts";
-import { ROLES } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/roles.ts";
+import { childGuard, COLD_CARD, ROLES } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/roles.ts";
 import { trackPrefix } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/bridge.ts";
 import { isLive, MAIN_TOOLS_WAIT, MEMBERS_FILE, registryOf, type Run } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/registry.ts";
 import { Background } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/background.ts";
@@ -711,6 +711,51 @@ describe("fork tool", () => {
 			const { tools, ctx } = await fork({ task: "STUB_REPORT", role: "writer", name: "wtsrc", target: other });
 			await tools.fork.execute("call-2", { task: "STUB_REPORT", name: "wtkid", from: "wtsrc" }, undefined, undefined, ctx);
 			assert.equal(registryOf().all().find((run) => run.name === "wtkid")!.target, other);
+		});
+
+		describe("in another role", () => {
+			const direct = (name: string) => ({ name, description: name, parameters: {}, exposure: "direct" });
+			const main = { activeTools: ["read", "codemode"], allTools: [...MAIN_TOOLS, direct("edit"), direct("write"), { name: "mcp__memory__create_entities", description: "c", parameters: {}, exposure: "codemode" }] };
+			const writerRules = path.join(agentDir, "AGENTS.writer.md");
+			before(() => fs.writeFileSync(writerRules, "WRITER ONLY RULES"));
+			after(() => fs.rmSync(writerRules));
+			const scratch = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "pi-context-roles-")));
+			const declared = ({ bridge }: any) => [bridge.activeTools, bridge.tools.map(({ name }: any) => name)];
+
+			test("a reader from a cold writer is told it is a reader and declares the writer's tools, which its role blocks", async () => {
+				const { tool: source, tools, ctx } = await fork({ task: "STUB_INSPECT", role: "writer", name: "cwsrc", model: "prov/cheap", target: scratch() }, process.cwd(), main);
+				const kid = inspect(await tools.fork.execute("call-2", { task: "STUB_INSPECT", name: "crkid", from: "cwsrc", role: "reader" }, undefined, undefined, ctx));
+				assert.equal(kid.handshake.role, "reader");
+				assert.equal(kid.card, COLD_CARD);
+				assert.doesNotMatch(kid.card, /Commit your work there/);
+				assert.ok(kid.prompt.startsWith(`Your role is now reader. Earlier role instructions no longer apply.\n\n${ROLES.reader.duty}\n\n`), kid.prompt);
+				assert.doesNotMatch(kid.prompt, /WRITER ONLY RULES/);
+				assert.deepEqual(declared(kid.handshake), declared(inspect(source).handshake));
+				const guard = childGuard(path.join(registryOf().all().find((run) => run.name === "crkid")!.files!, "handshake.json"));
+				for (const name of ["edit", "write"]) assert.match(String((guard({ toolName: name, input: { path: "x" } } as any, { cwd: process.cwd() } as any) as any)?.reason), /role reader may not use/);
+			});
+
+			test("a cold writer's first message holds its role and the writer rules, a cold reader's neither, and both share one stub", async () => {
+				const target = scratch();
+				const writer = inspect((await fork({ task: "STUB_INSPECT", role: "writer", name: "cw1", model: "prov/cheap", target }, process.cwd(), main)).tool);
+				const reader = inspect((await fork({ task: "STUB_INSPECT", name: "cr1", model: "prov/cheap", target }, process.cwd(), main)).tool);
+				assert.ok(writer.prompt.startsWith(`${ROLES.writer.duty}\n\nYou work in your worktree ${writer.handshake.worktree}, not in the directory your system prompt names.\n\nWRITER ONLY RULES\n\n`), writer.prompt);
+				assert.doesNotMatch(reader.prompt, /not in the directory your system prompt names/);
+				assert.doesNotMatch(`${writer.prompt}${reader.prompt}`, /Your role is now/);
+				assert.ok(reader.prompt.startsWith(`${ROLES.reader.duty}\n\n`), reader.prompt);
+				assert.doesNotMatch(reader.prompt, /WRITER ONLY RULES|Commit your work there/);
+				const runs = registryOf().all();
+				assert.deepEqual(runs.filter((run) => run.name.startsWith("stub-")).map((run) => run.role), ["reader"]);
+				assert.equal(runs.find((run) => run.name === "cw1")!.from, runs.find((run) => run.name === "cr1")!.from);
+				assert.deepEqual(declared(writer.handshake), declared(reader.handshake));
+			});
+
+			test("a warm fork from a reader as a writer is told its new role", async () => {
+				const { tools, ctx } = await fork({ task: "STUB_REPORT", name: "wrsrc" });
+				const kid = inspect(await tools.fork.execute("call-2", { task: "STUB_INSPECT", name: "wwkid", from: "wrsrc", role: "writer", target: scratch() }, undefined, undefined, ctx));
+				assert.ok(kid.prompt.startsWith(`Your role is now writer. Earlier role instructions no longer apply.\n\n${ROLES.writer.duty}\n\n`), kid.prompt);
+				assert.doesNotMatch(kid.prompt, /WRITER ONLY RULES/);
+			});
 		});
 	});
 
@@ -1423,16 +1468,21 @@ describe("fork tool", () => {
 			assert.equal(seen.env.cacheRetention, "long");
 		});
 
-		for (const role of ["writer", "team"] as const) {
-			test(`a ${role} child starts from a stub whose worktree is gone`, async () => {
-				const { tool } = await fork({ task: "STUB_REPORT", model: "prov/cheap", role, name: `gone-${role}` }, primary);
-				const stub = registryOf().all().find((run) => run.stub && run.role === role)!;
-				assert.ok(stub.worktree);
-				assert.ok(!fs.existsSync(stub.worktree));
-				assert.doesNotMatch(tool.content[0].text, /child exited|does not exist/);
-				assert.equal(registryOf().all().find((run) => run.name === `gone-${role}`)?.state, "done");
-			});
-		}
+		test("a team child starts from a stub whose worktree is gone", async () => {
+			const { tool } = await fork({ task: "STUB_REPORT", model: "prov/cheap", role: "team", name: "gone-team" }, primary);
+			const stub = registryOf().all().find((run) => run.stub && run.role === "team")!;
+			assert.ok(stub.worktree);
+			assert.ok(!fs.existsSync(stub.worktree));
+			assert.doesNotMatch(tool.content[0].text, /child exited|does not exist/);
+			assert.equal(registryOf().all().find((run) => run.name === "gone-team")?.state, "done");
+		});
+
+		test("a writer child starts from a reader stub, which has no worktree", async () => {
+			await fork({ task: "STUB_REPORT", model: "prov/cheap", role: "writer", name: "stub-writer" }, primary);
+			const stub = registryOf().all().find((run) => run.stub)!;
+			assert.deepEqual([stub.role, stub.worktree], ["reader", undefined]);
+			assert.equal(registryOf().all().find((run) => run.name === "stub-writer")?.state, "done");
+		});
 
 		test("a writer from a reader that ran in a primary checkout makes its own worktree", async () => {
 			await fork({ task: "STUB_REPORT", name: "psrc" }, primary);

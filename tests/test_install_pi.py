@@ -2650,6 +2650,12 @@ class TestPiReaderRules:
         assert "WRITER-MARKER" not in texts["AGENTS.reader.md"]
         assert "CORE-MARKER" in texts["AGENTS.reader.md"]
 
+    @pytest.mark.usefixtures("core_tree")
+    def test_writer_agents_md_holds_only_writer_rules(self, agent_dir: Path) -> None:
+        text = (agent_dir / "AGENTS.writer.md").read_text(encoding="utf-8")
+        assert "WRITER-MARKER" in text
+        assert "CORE-MARKER" not in text
+
 
 class TestPiRoleSizes:
     @pytest.mark.real_prompts
