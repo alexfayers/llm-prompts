@@ -174,7 +174,7 @@
 | tests/test\_install\_claude\_permissions.py                                   |      267 |        1 |     99% |       312 |
 | tests/test\_install\_codex.py                                                 |      273 |        0 |    100% |           |
 | tests/test\_install\_opencode.py                                              |       66 |        0 |    100% |           |
-| tests/test\_install\_pi.py                                                    |     1813 |        1 |     99% |      2585 |
+| tests/test\_install\_pi.py                                                    |     1815 |        1 |     99% |      2587 |
 | tests/test\_jsonfile.py                                                       |       23 |        0 |    100% |           |
 | tests/test\_main\_sync.py                                                     |      318 |        0 |    100% |           |
 | tests/test\_manifest.py                                                       |       83 |        0 |    100% |           |
@@ -214,7 +214,7 @@
 | tests/watch/test\_runner.py                                                   |       84 |        0 |    100% |           |
 | tests/watch/test\_watch\_cli.py                                               |       51 |        0 |    100% |           |
 | tests/worker\_share.py                                                        |       54 |        1 |     98% |        21 |
-| **TOTAL**                                                                     | **39383** |  **837** | **98%** |           |
+| **TOTAL**                                                                     | **39385** |  **837** | **98%** |           |
 
 
 ## Setup coverage badge
