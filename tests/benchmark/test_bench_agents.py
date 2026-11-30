@@ -7,6 +7,7 @@ import pytest
 from benchmark.conftest import pi_settings_path
 from llm_prompts.benchmark.agents import AGENTS, DEFAULT_MODELS
 from llm_prompts.benchmark.agents.adapter import ModelNotSet
+from llm_prompts.benchmark.agents.pi import SUMMARY_USAGE
 from llm_prompts.benchmark.types import Agent
 
 
@@ -66,8 +67,28 @@ def test_pi_installs_the_fork_mode_extension_only_when_the_warm_fork_is_measured
     assert not mode.exists()
 
     AGENTS["pi"].install_features(tmp_path, {"warm-fork": warm})
-    assert json.loads(mode.read_text()) == {"warm": warm}
+    assert json.loads(mode.read_text()) == {"warm": warm, "summary": False}
     assert (agent_dir / "extensions/bench-fork-mode.ts").read_text().startswith("//")
+
+    AGENTS["pi"].install_features(tmp_path, {"warm-fork-summary": warm})
+    assert json.loads(mode.read_text()) == {"warm": warm, "summary": True}
+
+
+def test_pi_rejects_the_warm_fork_and_warm_fork_summary_features_together(
+    tmp_path: Path,
+) -> None:
+    with pytest.raises(ValueError, match="one fork feature at a time"):
+        AGENTS["pi"].install_features(
+            tmp_path, {"warm-fork": True, "warm-fork-summary": True}
+        )
+
+
+def test_the_summary_usage_file_name_is_the_same_in_python_and_typescript() -> None:
+    root = Path(__file__).parents[2]
+    fork = root / "src/llm_prompts/prompts/pi/extensions/pi-context/fork.ts"
+    stub = root / "tests/ts/fixtures/fork-stub.mjs"
+    assert f'"{SUMMARY_USAGE}"' in fork.read_text()
+    assert SUMMARY_USAGE in stub.read_text()
 
 
 def test_pi_turns_cache_warming_off_only_when_the_feature_is_off(

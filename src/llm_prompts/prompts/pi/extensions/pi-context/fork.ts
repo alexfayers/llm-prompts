@@ -5,7 +5,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { buildSessionContext, defineTool, formatSkillsForPrompt, generateSummary, getAgentDir, loadProjectContextFiles, loadSkills, type AgentToolResult, type ExtensionAPI, type ExtensionContext, type ExtensionToolContext, type SessionEntry } from "@earendil-works/pi-coding-agent";
+import type { Usage } from "@earendil-works/pi-ai";
+import { buildSessionContext, defineTool, formatSkillsForPrompt, generateSummaryWithUsage, getAgentDir, loadProjectContextFiles, loadSkills, type AgentToolResult, type ExtensionAPI, type ExtensionContext, type ExtensionToolContext, type SessionEntry } from "@earendil-works/pi-coding-agent";
 import { Type, type Static } from "typebox";
 import { parseOutcome, projectResult } from "./outcome.ts";
 import { replyText } from "./reply.ts";
@@ -78,13 +79,18 @@ const RESUME_REWIND_TOKENS = 80_000;
 
 const thousands = (count: number) => `${Math.round(count / 1000)}K`;
 
-export type Summarize = (ctx: ExtensionContext, entries: SessionEntry[]) => Promise<string>;
+export type Summarize = (ctx: ExtensionContext, entries: SessionEntry[], onUsage?: (usage: Usage) => void) => Promise<string>;
 
-/** Summarises the session entries with main's model. */
-export const summarizeSession: Summarize = async (ctx, entries) => {
+/** The file in a fork's run directory that holds the usage of the summary call it started with. */
+export const SUMMARY_USAGE_FILE = "summary-usage.json";
+
+/** Summarises the session entries with main's model, and passes the call's usage to `onUsage`. */
+export const summarizeSession: Summarize = async (ctx, entries, onUsage) => {
 	const { model } = ctx;
 	if (!model) throw new Error("Cannot summarize without a model.");
-	return generateSummary(buildSessionContext(entries).messages, model, undefined, undefined, undefined, undefined, undefined, undefined, undefined, (model, context, options) => ctx.modelRegistry.streamSimple(model, context, options));
+	const { text, usage } = await generateSummaryWithUsage(buildSessionContext(entries).messages, model, undefined, undefined, undefined, undefined, undefined, undefined, undefined, (model, context, options) => ctx.modelRegistry.streamSimple(model, context, options));
+	if (usage) onUsage?.(usage);
+	return text;
 };
 
 export function coldLabel(name: string, model: string, resolved: string): string {
@@ -575,9 +581,9 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 	const summaries = new Map<string, Promise<string>>();
 
 	/** The summary of the session up to `entries`. Forks of the same snapshot share the call that is running. Shortcut: the call has no abort signal, so a cancelled fork lets it finish, upgrade when a call can be shared by refcount. */
-	function summaryOf(ctx: ExtensionContext, entries: SessionEntry[]): Promise<string> {
+	function summaryOf(ctx: ExtensionContext, entries: SessionEntry[], onUsage: (usage: Usage) => void): Promise<string> {
 		const key = `${ctx.sessionManager.getHeader()?.id}:${entries.at(-1)?.id}`;
-		const running = summaries.get(key) ?? summarize(ctx, entries).finally(() => summaries.delete(key));
+		const running = summaries.get(key) ?? summarize(ctx, entries, onUsage).finally(() => summaries.delete(key));
 		summaries.set(key, running);
 		return running;
 	}
@@ -650,6 +656,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 		branch: Type.Optional(Type.String({ description: "Writer only: a new branch for its worktree to start on, which it pushes instead of landing on the current branch" })),
 		from: Type.Optional(Type.String({ pattern: "^[a-z0-9-]{1,24}$", description: "Name of a finished fork: run on a new copy of its session, at its model and effort, instead of on this session" })),
 		model: Type.Optional(Type.String({ pattern: "^[A-Za-z0-9][\\w./:@-]*$", description: "Run as a cold worker on this model: provider/id (optionally :thinking) or a tier name such as sol or opus. Any model starts an empty session with no context and no prompt cache from you, so the task must be self-contained" })),
+		mode: Type.Optional(Type.Literal("cold", { description: "cold, without model or from: start cold on your model with a summary of this session instead of a copy" })),
 	});
 	const forkTool = defineTool({
 		name: "fork",
@@ -663,6 +670,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 			assertMayFork();
 			if (!ctx.model) throw new Error("Cannot fork without a model.");
 			sweepFinished();
+			if (params.mode !== undefined && (params.model !== undefined || params.from !== undefined)) throw new Error(`mode cold starts on your model: drop ${params.model !== undefined ? "model" : "from"}`);
 			if (params.from !== undefined && params.model !== undefined) throw new Error("from runs at the source's model and effort: drop model");
 			const source = (params as { [STUB_SOURCE]?: Run & { files: string } })[STUB_SOURCE] ?? (params.from === undefined ? undefined : finishedRun(registry.all(), params.from));
 			if (source) await background.ended(source.id);
@@ -678,15 +686,15 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 			if (isTeam() && role.writes && params.branch === undefined) assertInside(base, home);
 			const target = sameDir(home, ctx.cwd) ? undefined : home;
 			const entries = seedEntries(ctx.sessionManager.getBranch(), toolCallId);
-			const tooLarge = !source && !params.model && (ctx.getContextUsage()?.tokens ?? 0) > WARM_FORK_MAX_TOKENS;
+			const tooLarge = !source && !params.model && (params.mode === "cold" || (ctx.getContextUsage()?.tokens ?? 0) > WARM_FORK_MAX_TOKENS);
 			const model = source ? source.model : tooLarge ? `${ctx.model.provider}/${ctx.model.id}:${pi.getThinkingLevel()}` : params.model && resolveModel(params.model);
 			const runId = newRunId();
 			const ref = `rc-fork-${name}-${toolCallId}`;
-			const cold = tooLarge ? `fork ${name} cold on ${model} with a summary: context over ${WARM_FORK_MAX_TOKENS} tokens` : params.model && model ? coldLabel(name, params.model, model) : undefined;
+			const cold = tooLarge ? `fork ${name} cold on ${model} with a summary${params.mode === "cold" ? "" : `: context over ${WARM_FORK_MAX_TOKENS} tokens`}` : params.model && model ? coldLabel(name, params.model, model) : undefined;
 			const hint = source ? undefined : cachedHint(registry.all(), role.name, target ?? ctx.cwd, (run) => savedPrice(ctx, run), freshStartCost(ctx, role, params.task, model));
 			const withHint = (text: string) => (hint ? `${text}\n${hint}` : text);
 			let queued = false;
-			const launch = async (summary?: string, cancelled?: AbortSignal) => {
+			const launch = async (summary?: string, cancelled?: AbortSignal, summaryUsage?: Usage) => {
 				if (cancelled?.aborted) return false;
 				const files = path.join(getAgentDir(), "pi-context", randomUUID());
 				if (source) copySession(source.files, files, Boolean(source.model));
@@ -696,7 +704,12 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 				}) : undefined;
 				if (cancelled?.aborted) {
 					if (tree) await dropIfClean(tree);
+					fs.rmSync(files, { recursive: true, force: true });
 					return false;
+				}
+				if (summaryUsage) {
+					fs.mkdirSync(files, { recursive: true, mode: 0o700 });
+					fs.writeFileSync(path.join(files, SUMMARY_USAGE_FILE), JSON.stringify(summaryUsage), { mode: 0o600 });
 				}
 				const placed = { worktree: tree?.path, branch: tree?.branch, tree };
 				if (tooLarge) registry.update(runId, placed);
@@ -713,7 +726,8 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 				const cancelOnAbort = () => void background.cancelRun(runId);
 				signal?.addEventListener("abort", cancelOnAbort, { once: true });
 				const onFail = (error: unknown) => !cancelled.aborted && background.finish(ctx, runId, { state: "failed" }, error instanceof Error ? error.message : String(error));
-				void summaryOf(ctx, entries).then((summary) => launch(summary, cancelled)).catch(onFail).finally(() => signal?.removeEventListener("abort", cancelOnAbort));
+				let summaryUsage: Usage | undefined;
+				void summaryOf(ctx, entries, (usage) => (summaryUsage = usage)).then((summary) => launch(summary, cancelled, summaryUsage)).catch(onFail).finally(() => signal?.removeEventListener("abort", cancelOnAbort));
 			} else queued = await launch();
 			return { content: [{ type: "text", text: withHint(`${queued ? "queued" : "started"} ${cold ?? `fork ${name}`} (background)${queued ? ": starts when a running fork finishes" : ""}`) }], details: { name, runId } };
 		},
@@ -722,7 +736,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 	const coldTool = {
 		...forkTool,
 		async execute(toolCallId: string, params: Static<typeof forkParams>, signal: AbortSignal | undefined, onUpdate: Parameters<typeof forkTool.execute>[3], ctx: Parameters<typeof forkTool.execute>[4]): Promise<AgentToolResult<unknown>> {
-			if (process.env.PI_CONTEXT_CHILD || params.model === undefined || params.from !== undefined || params.branch !== undefined || params.base !== undefined) return forkTool.execute(toolCallId, params, signal, onUpdate, ctx);
+			if (process.env.PI_CONTEXT_CHILD || params.model === undefined || params.from !== undefined || params.mode !== undefined || params.branch !== undefined || params.base !== undefined) return forkTool.execute(toolCallId, params, signal, onUpdate, ctx);
 			const model = resolveModel(params.model);
 			const role = ROLES[params.role ?? "reader"];
 			const hash = coldStubHash(role, model, path.resolve(ctx.cwd, expandHome(params.target ?? ".")), describeMain(pi, ctx, role));
