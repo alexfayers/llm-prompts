@@ -13,6 +13,7 @@ Rules for changing this repo. The README and `docs/` are for users.
 
 Rules, skills, workflows and agents live under `src/llm_prompts/prompts/`.
 
+- Every line under `src/llm_prompts/prompts/` MUST hold for any repo, tool and user. Put anything specific in memory.
 - `tests/test_prompt_sizes.py` enforces a size budget per file. The auto-reinstall hook also blocks a write that pushes a file over its budget. Compress the wording. Do not split the file or raise the budget.
 - A `no_long_lines` block names a prose line over the length limit: wrap it.
 - A `no_lazy_continuations` block names a column-0 line right after a list item: indent it under the item.
