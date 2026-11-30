@@ -14,7 +14,7 @@
 
 The guard hooks (`CommitGuard`, `PrimaryCheckoutGuard`, `ShellRules`, `ReviewLimitGuard`) block risky commands. `src/llm_prompts/guards/` holds them, and `commit_guard.py` holds `CommitGuard` and `PrimaryCheckoutGuard`. `CommitGuard` also blocks a push of HEAD during a rebase, merge, cherry-pick, revert or bisect. It blocks a push of a commit with nothing beyond the default branch to another remote branch that has commits beyond it.
 
-The seeded `pi-permission-system` config asks before `git push`, `gh pr` and `gh issue` writes, llm-prompts install, setup, update, uninstall and contribute, and edits to rule files. `net-guard` is best effort and not a security boundary. `pane-reaper` never uses `--force` or `-D`.
+The seeded `pi-permission-system` config asks before `git push`, `gh pr` and `gh issue` writes, llm-prompts install, setup, update, uninstall and contribute, and edits to rule files. `git commit` never asks, so a commit message holding `push` or `-f` runs. Install adds that rule once to an existing config. `net-guard` is best effort and not a security boundary. `pane-reaper` never uses `--force` or `-D`.
 
 ## Extensions
 

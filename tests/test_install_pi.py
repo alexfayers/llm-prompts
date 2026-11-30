@@ -1397,6 +1397,103 @@ class TestPiSeedFiles:
 
         assert json.loads(seeded.read_text(encoding="utf-8")) == config
 
+    def test_install_allows_git_commit_once_after_the_git_ask_rules(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv("PI_CODING_AGENT_DIR", raising=False)
+        home = tmp_path / "home"
+        home.mkdir()
+        manifest = tmp_path / "installed.json"
+        seeded = home / _SEED_RELATIVE
+        _install(home, manifest)
+        config = json.loads(seeded.read_text(encoding="utf-8"))
+        bash = config["permission"]["bash"]
+        assert list(bash).index("git commit *") == 1 + max(
+            i
+            for i, (key, action) in enumerate(bash.items())
+            if key.startswith("git ") and action == "ask"
+        )
+        del bash["git commit *"]
+        bash["git commit --no-verify *"] = "ask"
+        seeded.write_text(json.dumps(config), encoding="utf-8")
+        record = json.loads(manifest.read_text(encoding="utf-8"))
+        del record["agents"]["pi"]["pi_seeded_keys"]
+        manifest.write_text(json.dumps(record), encoding="utf-8")
+
+        _install(home, manifest)
+        keys = list(
+            json.loads(seeded.read_text(encoding="utf-8"))["permission"]["bash"]
+        )
+        assert keys.index("git * --force*") + 1 == keys.index("git commit *")
+        assert keys[-1] == "git commit --no-verify *"
+
+        config = json.loads(seeded.read_text(encoding="utf-8"))
+        del config["permission"]["bash"]["git commit *"]
+        seeded.write_text(json.dumps(config), encoding="utf-8")
+        _install(home, manifest)
+        assert json.loads(seeded.read_text(encoding="utf-8")) == config
+
+    def test_permission_fix_follows_an_overlay_seed_and_keeps_the_files_format(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv("PI_CODING_AGENT_DIR", raising=False)
+        home = tmp_path / "home"
+        home.mkdir()
+        manifest = tmp_path / "installed.json"
+        seeded = home / _SEED_RELATIVE
+        overlay = tmp_path / "overlay"
+        overlay_seed = (
+            overlay / "pi" / "seed" / seeded.relative_to(home / ".pi" / "agent")
+        )
+        overlay_seed.parent.mkdir(parents=True)
+        overlay_seed.write_text(
+            json.dumps({"permission": {"bash": {"git commit *": "ask"}}}),
+            encoding="utf-8",
+        )
+        user: dict[str, Any] = {
+            "note": "caf\u00e9",
+            "permission": {"bash": {"git push *": "ask"}},
+        }
+        seeded.parent.mkdir(parents=True)
+        seeded.write_text(
+            json.dumps({**user, "yoloMode": True}, indent="\t", ensure_ascii=False),
+            encoding="utf-8",
+        )
+        record = {
+            "agents": {
+                "pi": {
+                    "pi_seeded_keys": {
+                        seeded.relative_to(home / ".pi" / "agent").as_posix(): ["*"]
+                    }
+                }
+            }
+        }
+        manifest.write_text(json.dumps(record), encoding="utf-8")
+
+        _install(home, manifest, [overlay])
+
+        text = seeded.read_text(encoding="utf-8")
+        assert '\t"note": "caf\u00e9"' in text
+        assert json.loads(text)["permission"]["bash"] == user["permission"]["bash"]
+        assert "yoloMode" not in text
+
+    def test_permission_fix_skips_a_permission_value_that_is_not_an_object(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv("PI_CODING_AGENT_DIR", raising=False)
+        home = tmp_path / "home"
+        home.mkdir()
+        manifest = tmp_path / "installed.json"
+        seeded = home / _SEED_RELATIVE
+        _install(home, manifest)
+        seeded.write_text(
+            json.dumps({"permission": "ask", "yoloMode": True}), encoding="utf-8"
+        )
+
+        _install(home, manifest)
+
+        assert json.loads(seeded.read_text(encoding="utf-8")) == {"permission": "ask"}
+
     def test_compact_tools_seed_collapses_every_tool_including_codemode(
         self, pi_home: Path
     ) -> None:
