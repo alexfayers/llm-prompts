@@ -4,6 +4,7 @@ import threading
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -664,3 +665,29 @@ def test_agent_launches_are_spaced_out_so_parallel_cells_do_not_ask_for_credenti
     assert len(pauses) == 2
     assert 2.5 < pauses[0] <= 3
     assert 5.5 < pauses[1] <= 6
+
+
+def test_a_startup_warning_is_not_the_failure_reason(tmp_path: Path) -> None:
+    (tmp_path / "agent.log").write_text(
+        "boom\n"
+        "Warning: No project session found with id 'bench-base'; creating a new session with that id.\n"
+        "pi-context: systemd-run --user --scope is unavailable, so forks start without a memory or CPU cap\n"
+    )
+
+    reason = scheduler._reason(SimpleNamespace(root=tmp_path), trace())  # type: ignore[arg-type]
+
+    assert reason == "boom"
+
+
+def test_a_pi_context_failure_stays_the_failure_reason(tmp_path: Path) -> None:
+    (tmp_path / "agent.log").write_text("boom\npi-context: could not stop x\n")
+
+    reason = scheduler._reason(SimpleNamespace(root=tmp_path), trace())  # type: ignore[arg-type]
+
+    assert reason == "pi-context: could not stop x"
+
+
+def test_a_signal_exit_names_the_signal(go: Go, fake_agent: FakeAgent) -> None:
+    fake_agent.script("killed", trace=trace(exit_code=-9))
+
+    assert go("killed").error == "agent exit -9 (SIGKILL): log"

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import signal
 import tempfile
 import threading
 import time
@@ -62,6 +63,9 @@ TERMINAL_ESCAPE = re.compile(
     r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]"
 )
 HOOK_FAILURE = re.compile(r"^\S+ hook \[.*\] failed: ")
+NON_FATAL_WARNING = re.compile(
+    r"^(Warning: |pi-context: systemd-run --user --scope is unavailable)"
+)
 
 
 class Scored(NamedTuple):
@@ -117,6 +121,14 @@ def _error(exc: Exception) -> str:
     return f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
 
 
+def _exit_status(code: int) -> str:
+    return (
+        f"{code} ({signal.Signals(-code).name})"
+        if code < 0 and -code in signal.valid_signals()
+        else str(code)
+    )
+
+
 def _reason(prepared: PreparedCell, trace: Trace) -> str:
     if trace.error:
         return trace.error[:MAX_REASON_CHARS]
@@ -124,7 +136,11 @@ def _reason(prepared: PreparedCell, trace: Trace) -> str:
     text = TERMINAL_ESCAPE.sub("", log.read_text()) if log.exists() else ""
     stripped = (line.strip() for line in text.splitlines())
     plain = [line for line in stripped if line and not line.startswith("{")]
-    other = [line for line in plain if not HOOK_FAILURE.match(line)]
+    other = [
+        line
+        for line in plain
+        if not (HOOK_FAILURE.match(line) or NON_FATAL_WARNING.match(line))
+    ]
     final = trace.final_text.strip().splitlines()
     return (other or plain or final or [""])[-1][:MAX_REASON_CHARS]
 
@@ -268,7 +284,7 @@ def _execute(
         scored = _score(prepared, trace, settings, base_trace)
         if trace.exit_code:
             reason = _reason(prepared, trace)
-            error = f"agent exit {trace.exit_code}"
+            error = f"agent exit {_exit_status(trace.exit_code)}"
             if reason:
                 error = f"{error}: {reason}"
             if transient.is_transient(trace):
