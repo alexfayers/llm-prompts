@@ -73,7 +73,7 @@
 | src/llm\_prompts/mcp.py                                                       |       85 |        1 |     99% |        91 |
 | src/llm\_prompts/network.py                                                   |       50 |        0 |    100% |           |
 | src/llm\_prompts/overlay\_merge.py                                            |       52 |        2 |     96% |   71, 109 |
-| src/llm\_prompts/path\_migration.py                                           |       94 |        2 |     98% |    24, 54 |
+| src/llm\_prompts/path\_migration.py                                           |      112 |        6 |     95% |28-29, 57, 186-188 |
 | src/llm\_prompts/plugins.py                                                   |      194 |       14 |     93% |47, 134-135, 139-140, 164-168, 184, 214, 243, 293, 303, 411, 467 |
 | src/llm\_prompts/pr.py                                                        |      138 |        9 |     93% |107-123, 150, 291-292 |
 | src/llm\_prompts/prompts/claude-code/skills/retrospective/extract\_signals.py |      181 |       97 |     46% |44-49, 54-69, 80-124, 186, 197, 200, 209, 254-264, 269-286, 297-332, 336 |
@@ -97,7 +97,7 @@
 | src/llm\_prompts/squash\_subject.py                                           |        6 |        0 |    100% |           |
 | src/llm\_prompts/telemetry.py                                                 |      167 |        2 |     99% |   400-401 |
 | src/llm\_prompts/telemetry\_core.py                                           |      334 |       13 |     96% |81-82, 90-91, 227, 308-309, 496-497, 535-537, 620 |
-| src/llm\_prompts/tool\_paths.py                                               |       14 |        0 |    100% |           |
+| src/llm\_prompts/tool\_paths.py                                               |       15 |        0 |    100% |           |
 | src/llm\_prompts/watch/\_\_init\_\_.py                                        |        0 |        0 |    100% |           |
 | src/llm\_prompts/watch/core/\_\_init\_\_.py                                   |        0 |        0 |    100% |           |
 | src/llm\_prompts/watch/core/condition.py                                      |       44 |        3 |     93% | 51, 78-79 |
@@ -181,7 +181,7 @@
 | tests/test\_mcp.py                                                            |       27 |        2 |     93% |     43-44 |
 | tests/test\_network.py                                                        |       42 |        0 |    100% |           |
 | tests/test\_overlay\_merge.py                                                 |       19 |        0 |    100% |           |
-| tests/test\_path\_migration.py                                                |      151 |        0 |    100% |           |
+| tests/test\_path\_migration.py                                                |      168 |        0 |    100% |           |
 | tests/test\_pi\_context\_rules.py                                             |       19 |        0 |    100% |           |
 | tests/test\_pi\_extension\_factories.py                                       |        8 |        0 |    100% |           |
 | tests/test\_pi\_permission\_seed.py                                           |       22 |        0 |    100% |           |
@@ -215,7 +215,7 @@
 | tests/watch/test\_runner.py                                                   |       84 |        0 |    100% |           |
 | tests/watch/test\_watch\_cli.py                                               |       51 |        0 |    100% |           |
 | tests/worker\_share.py                                                        |       54 |        1 |     98% |        21 |
-| **TOTAL**                                                                     | **39778** |  **838** | **98%** |           |
+| **TOTAL**                                                                     | **39814** |  **842** | **98%** |           |
 
 
 ## Setup coverage badge
