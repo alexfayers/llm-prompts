@@ -20,7 +20,7 @@ from typing import Any
 from cline_hooks.core.plugin import HookResult, HooksPlugin, UserFacingNote
 from cline_hooks.core.protocol import get_protocol
 
-from . import network
+from . import network, tool_paths
 from .manifest import read_manifest
 from .setup import _CHANGELOG_PREFIX, _UPDATE_INSTRUCTION
 
@@ -160,7 +160,9 @@ def _moved_stamp(stamp_name: str) -> Path:
     from cline_hooks.state.paths import get_data_dir
     from platformdirs import user_data_dir
 
-    old, new = Path(user_data_dir("cline-hooks")), get_data_dir()
+    shared_state = tool_paths.old_tool_dir("cline-hooks", "state")
+    old = shared_state if shared_state.is_dir() else Path(user_data_dir("cline-hooks"))
+    new = get_data_dir()
     if old != new:
         for suffix in ("", ".notice", ".shown"):
             with suppress(OSError):

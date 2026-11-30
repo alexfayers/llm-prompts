@@ -21,7 +21,7 @@ llm-prompts --help             # all commands and flags
 
 ## Config
 
-`~/.local/share/llm-prompts/llm-prompts/config/config.toml` lists the tools and plugins to install. `llm-prompts settings` edits it. See [Config](docs/reference.md#config).
+`~/.config/llm-prompts/config.toml` lists the tools and plugins to install. `llm-prompts settings` edits it. See [Config](docs/reference.md#config).
 
 Telemetry is anonymous. Turn it off with `DO_NOT_TRACK=1` or `LLM_PROMPTS_NO_TELEMETRY=1`.
 

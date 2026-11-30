@@ -19,7 +19,7 @@ With `--absolute`, only ref B runs. The gate checks each scenario's pass rate ag
 
 ## Output
 
-A run ends with a table comparing A and B per scenario and agent. The run folder under `~/.local/share/llm-prompts/llm-prompts/state/benchmark/runs/` holds `results.jsonl` (one row per run), `report.md` and `report.json` (the comparison and gate result), and one folder per run with its agent log, trace, memory and workspace.
+A run ends with a table comparing A and B per scenario and agent. The run folder under `~/.local/state/llm-prompts/benchmark/runs/` holds `results.jsonl` (one row per run), `report.md` and `report.json` (the comparison and gate result), and one folder per run with its agent log, trace, memory and workspace.
 
 ## Scenarios
 

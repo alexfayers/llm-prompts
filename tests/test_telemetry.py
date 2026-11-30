@@ -32,7 +32,6 @@ from llm_prompts import (
     setup,
     telemetry,
     telemetry_core,
-    tool_paths,
 )
 from llm_prompts.cli import _pull_local_sources
 from llm_prompts.exit_reason import REASONS, ExitReason, Reason
@@ -1090,7 +1089,7 @@ handlers.session_shutdown({ reason: "quit" });
 @pytest.mark.skipif(shutil.which("node") is None, reason="node missing")
 @pytest.mark.parametrize(
     "env",
-    [{}, {"XDG_DATA_HOME": "data"}, {"LLM_PROMPTS_HOME": "~/root"}, "old-paths"],
+    [{}, {"XDG_STATE_HOME": "state"}, {"LLM_PROMPTS_HOME": "~/root"}, "old-paths"],
     ids=["default", "xdg", "home-env", "old-paths"],
 )
 def test_the_pi_extension_spools_where_the_flush_reads(
@@ -1100,11 +1099,10 @@ def test_the_pi_extension_spools_where_the_flush_reads(
     env: dict[str, str] | str,
 ) -> None:
     if env == "old-paths":
-        root = tool_paths.root()
-        monkeypatch.setattr("llm_prompts.home._HOME._on_old_paths", {(root, "state")})
+        monkeypatch.setattr("llm_prompts.home._HOME._on_old_paths", {(None, "state")})
     for name, value in (env if isinstance(env, dict) else {}).items():
         monkeypatch.setenv(
-            name, str(isolated_home / value) if value == "data" else value
+            name, str(isolated_home / value) if value == "state" else value
         )
     extension = (
         Path(telemetry.__file__).parent / "prompts/pi/extensions/session-telemetry.ts"

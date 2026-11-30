@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
 from platformdirs import user_data_dir
 
 from . import tool_paths
-from .path_migration import migrate, unready_kinds
+from .path_migration import MARKER, migrate, unready_kinds
 
 TOOL = "llm-prompts"
 _KIND_OF_OLD_CONFIG_FILE = {
@@ -56,8 +57,9 @@ class Home:
     def __init__(self) -> None:
         """Start without an install root."""
         self.root: Path | None = None
-        self._migrated: set[Path] = set()
-        self._on_old_paths: set[tuple[Path, str]] = set()
+        self._migrated: set[Path | None] = set()
+        self._pre_root: set[Path | None] = set()
+        self._on_old_paths: set[tuple[Path | None, str]] = set()
 
     def user_home(self) -> Path:
         """Return the install root, defaulting to the user's home directory."""
@@ -71,78 +73,97 @@ class Home:
         """Return ``name`` in the llm-prompts ``kind`` folder, under the install root when one is set."""
         if self.root is None:
             return self.live_dir(kind, name)
-        return self._location(
-            self.root / ".local" / "share" / TOOL, self.root, kind, name
-        )
+        return self._location(self.root, self.root, kind, name)
 
     def live_dir(self, kind: str, name: str = "") -> Path:
         """Return ``name`` in the user's llm-prompts ``kind`` folder, ignoring any install root."""
-        return self._location(tool_paths.root(), Path.home(), kind, name)
+        return self._location(None, Path.home(), kind, name)
 
     def config_dir(self) -> Path:
         """Return the llm-prompts config directory under the install root."""
         return self.tool_dir("config")
 
-    def _location(self, base: Path, old_home: Path, kind: str, name: str) -> Path:
+    def _location(
+        self, home: Path | None, old_home: Path, kind: str, name: str
+    ) -> Path:
         """Return ``name`` in the ``kind`` folder, or its old place while the old files are not copied."""
-        if base not in self._migrated:
-            self._migrated.add(base)
-            self._migrate(base, old_home)
-        if (base, kind) in self._on_old_paths:
-            return _legacy_path(old_home, kind, name)
-        return tool_paths.tool_dir(TOOL, kind, base) / name
+        if home not in self._migrated:
+            self._migrated.add(home)
+            self._migrate(home, old_home)
+        if (home, kind) in self._on_old_paths:
+            if home in self._pre_root:
+                return _legacy_path(old_home, kind, name)
+            return tool_paths.old_tool_dir(TOOL, kind, home=home) / name
+        return tool_paths.tool_dir(TOOL, kind, home=home) / name
 
-    def _migrate(self, base: Path, old_home: Path) -> None:
+    def _migrate(self, home: Path | None, old_home: Path) -> None:
         from .setup import _running_as_installed_tool
 
-        tool_root = base / TOOL
-        copies: list[tuple[Path, Path]] = []
+        folders = {
+            kind: tool_paths.tool_dir(TOOL, kind, home=home)
+            for kind in tool_paths.KINDS
+        }
+        copies = [
+            (tool_paths.old_tool_dir(TOOL, kind, home=home), folders[kind])
+            for kind in tool_paths.KINDS
+        ]
         try:
-            copies = self._old_paths(base, old_home)
+            if self._before_root(home):
+                self._pre_root.add(home)
+                if not all(
+                    (folders[kind] / MARKER).is_file()
+                    for kind in ("data", "state", "cache")
+                ):
+                    copies += self._old_paths(folders, old_home)
             # shortcut: a run from outside the installed tool uses the new empty folders, and its first
             # write marks them ready, so the old files are never copied. Copy here too if that is reported.
-            if not unready_kinds(tool_root, copies) or not _running_as_installed_tool():
+            if not unready_kinds(folders, copies) or not _running_as_installed_tool():
                 return
-            failures = migrate(tool_root, copies)
+            failures = migrate(folders, copies)
         except OSError as error:
             failures = dict.fromkeys(
-                unready_kinds(tool_root, copies) or tool_paths.KINDS,
-                f"{tool_root}: {error.strerror or error}",
+                unready_kinds(folders, copies) or tool_paths.KINDS,
+                f"{error.filename or old_home}: {error.strerror or error}",
             )
-        self._on_old_paths |= {(base, kind) for kind in failures}
+        self._on_old_paths |= {(home, kind) for kind in failures}
         if failures:
             print(
-                f"llm-prompts could not copy its old files to {tool_root}. "
+                "llm-prompts could not copy its old files to its folders. "
                 "It keeps using the old folders until the copy works:",
                 *failures.values(),
                 sep="\n  ",
                 file=sys.stderr,
             )
 
-    def _old_paths(self, base: Path, old_home: Path) -> list[tuple[Path, Path]]:
-        def new(kind: str, name: str) -> Path:
-            return tool_paths.tool_dir(TOOL, kind, base) / name
+    def _before_root(self, home: Path | None) -> bool:
+        """Return whether the files may still be where they were before the shared root."""
+        if home is None and os.environ.get(tool_paths.ROOT_ENV):
+            return False
+        return not os.path.exists(tool_paths.old_tool_dir(TOOL, "config", home=home))
 
+    def _old_paths(
+        self, folders: dict[str, Path], old_home: Path
+    ) -> list[tuple[Path, Path]]:
         old_config = old_home / ".config" / TOOL
         copies = [
-            (old, new(_old_config_kind(old.name), old.name))
+            (old, folders[_old_config_kind(old.name)] / old.name)
             for old in (sorted(old_config.iterdir()) if old_config.is_dir() else [])
         ]
         if old_home == Path.home():
             old_data = Path(user_data_dir(TOOL))
             copies += [
-                (old_data / name, new("state", name)) for name in _OLD_DATA_FILES
+                (old_data / name, folders["state"] / name) for name in _OLD_DATA_FILES
             ]
             old_cache = old_home / ".cache" / TOOL
             copies += [
-                (old_cache / "watch", new("cache", "watch")),
+                (old_cache / "watch", folders["cache"] / "watch"),
                 (
                     old_cache / "benchmark" / "variants",
-                    new("cache", "benchmark/variants"),
+                    folders["cache"] / "benchmark/variants",
                 ),
                 (
                     old_home / ".local" / "state" / TOOL / "benchmark",
-                    new("state", "benchmark"),
+                    folders["state"] / "benchmark",
                 ),
             ]
         return copies
