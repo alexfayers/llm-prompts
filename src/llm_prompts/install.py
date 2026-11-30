@@ -4062,8 +4062,39 @@ def _running_pi_version() -> str:
     return _path_pi_version(Path(which)) if which else ""
 
 
-def _warn_pi_version_drift(sources: Iterable[str]) -> None:
-    """Print a dim note when the pi that runs differs from the pinned version.
+def _pinned_pi_install_command(pinned: str) -> list[str]:
+    """Return the npm command that installs pi ``pinned`` into the pi agent npm directory.
+
+    Honours the ``npmCommand`` pi setting. Returns an empty list where the
+    command is not npm, so a caller falls back to ``pi update --self``.
+    """
+    settings_path = _pi_agent_dir() / "settings.json"
+    configured = (
+        json.loads(_read_text(settings_path)).get("npmCommand")
+        if settings_path.exists()
+        else None
+    )
+    base = configured or [shutil.which("npm") or ""]
+    if Path(base[0]).name.removesuffix(".cmd").removesuffix(".exe") != "npm":
+        return []
+    return [
+        *base,
+        "install",
+        "--prefix",
+        str((_pi_agent_dir() / "npm").resolve()),
+        f"{_PI_PACKAGE}@{pinned}",
+        "--legacy-peer-deps",
+        "--no-audit",
+        "--no-fund",
+    ]
+
+
+def _sync_pi_version(sources: Iterable[str]) -> None:
+    """Update a pi behind the pinned version, else note how it differs from it.
+
+    A pi in the npm install under the pi agent directory is reinstalled at the
+    pinned version. Any other pi runs ``pi update --self``, which installs the
+    latest release.
 
     A version is only reported for the pi that ``pi`` on PATH resolves to. Where
     that is not the npm install under the pi agent directory, a warning names the
@@ -4102,8 +4133,27 @@ def _warn_pi_version_drift(sources: Iterable[str]) -> None:
         return
     if _version_key(installed) == _version_key(pinned):
         return
+    updated_ok = True
+    pinned_install: list[str] = []
     if _version_key(installed) < _version_key(pinned):
-        message = f"pi {installed} is behind the tested {pinned}, run pi update"
+        pinned_install = (
+            _pinned_pi_install_command(pinned)
+            if launcher.resolve().is_relative_to(npm_dir.resolve())
+            else []
+        )
+        command = pinned_install or [which, "update", "--self"]
+        updated_ok = not _run_tool(command, _pi_env(), progress_on_stderr=True)
+        clear_read_cache()
+        updated = _running_pi_version() or installed
+        if _version_key(updated) == _version_key(pinned):
+            log("success", f"[pi] Updated pi from {installed} to {updated}.")
+            return
+        installed = updated
+    if _version_key(installed) < _version_key(pinned):
+        outcome = "is still behind" if updated_ok else "is behind"
+        failed = "" if updated_ok else " and the update failed"
+        retry = shlex.join(pinned_install) if pinned_install else "pi update"
+        message = f"pi {installed} {outcome} the tested {pinned}{failed}, run {retry}"
     else:
         message = (
             f"pi {installed} is newer than tested {pinned} - if extensions break, "
@@ -5641,7 +5691,7 @@ def main(
             )
             pi_failed_sources, newly_owned = _install_pi_packages(pi_packages, added)
             _migrate_curl_pi()
-            _warn_pi_version_drift(pi_packages)
+            _sync_pi_version(pi_packages)
             pi_packages += held_packages
             pi_installed_packages = sorted(
                 (previous_owned & wanted_names) | newly_owned | retained

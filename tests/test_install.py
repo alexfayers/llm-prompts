@@ -6,6 +6,7 @@ import importlib.resources
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -43,8 +44,8 @@ from llm_prompts.install import (
     _passes_gate,
     _pi_definitions,
     _rendered_content,
+    _sync_pi_version,
     _targets_agent,
-    _warn_pi_version_drift,
     get_source_for_managed_file,
     partial_source,
     prompts_dir,
@@ -3024,13 +3025,14 @@ class TestPiVersionDrift:
     @pytest.fixture(autouse=True)
     def reset_root(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr("llm_prompts.home._HOME.root", None)
+        monkeypatch.setattr("llm_prompts.install._run_tool", lambda *_a, **_k: 1)
 
     @pytest.mark.parametrize(
         ("installed", "expected"),
         [
             (
                 "1.1.9",
-                "[llm-prompts] pi 1.1.9 is behind the tested 1.2.0, run pi update",
+                "[llm-prompts] pi 1.1.9 is behind the tested 1.2.0 and the update failed, run pi update",
             ),
             (
                 "1.10.0",
@@ -3064,7 +3066,7 @@ class TestPiVersionDrift:
             version_file.parent.mkdir(parents=True)
             version_file.write_text(installed, encoding="utf-8")
 
-        _warn_pi_version_drift(["npm:@earendil-works/pi-coding-agent@1.2.0"])
+        _sync_pi_version(["npm:@earendil-works/pi-coding-agent@1.2.0"])
 
         err = capsys.readouterr().err
         assert (expected in err) if expected else (err == "")
@@ -3094,7 +3096,7 @@ class TestPiVersionDrift:
             lambda command: str(bin_dir / command) if command == "pi" else None,
         )
 
-        _warn_pi_version_drift(["npm:@earendil-works/pi-coding-agent@1.2.0"])
+        _sync_pi_version(["npm:@earendil-works/pi-coding-agent@1.2.0"])
 
         assert capsys.readouterr().err == ""
 
@@ -3129,7 +3131,7 @@ class TestPiVersionDrift:
             lambda command: str(launcher) if command == "pi" else None,
         )
 
-        _warn_pi_version_drift(["npm:@earendil-works/pi-coding-agent@1.2.1"])
+        _sync_pi_version(["npm:@earendil-works/pi-coding-agent@1.2.1"])
 
         err = capsys.readouterr().err
         assert err == (
@@ -3150,7 +3152,7 @@ class TestPiVersionDrift:
         version_file.parent.mkdir(parents=True)
         version_file.write_text("1.1.8\n", encoding="utf-8")
 
-        _warn_pi_version_drift(["npm:@earendil-works/pi-coding-agent@1.2.0"])
+        _sync_pi_version(["npm:@earendil-works/pi-coding-agent@1.2.0"])
 
         assert capsys.readouterr().err == ""
 
@@ -3172,7 +3174,7 @@ class TestPiVersionDrift:
             lambda command: str(other) if command == "pi" else None,
         )
 
-        _warn_pi_version_drift(["npm:@earendil-works/pi-coding-agent@1.2.0"])
+        _sync_pi_version(["npm:@earendil-works/pi-coding-agent@1.2.0"])
 
         assert capsys.readouterr().err == ""
 
@@ -3192,9 +3194,169 @@ class TestPiVersionDrift:
             lambda command: str(bin_dir / command) if command == "pi" else None,
         )
 
-        _warn_pi_version_drift(["npm:@earendil-works/pi-coding-agent@1.2.0"])
+        _sync_pi_version(["npm:@earendil-works/pi-coding-agent@1.2.0"])
 
         assert "pi 1.1.9 is behind the tested 1.2.0" in capsys.readouterr().err
+
+    @pytest.mark.parametrize(
+        ("returncode", "moved_to", "expected"),
+        [
+            (0, "1.2.0", "Updated pi from 1.1.9 to 1.2.0"),
+            (0, "1.1.9", "pi 1.1.9 is still behind the tested 1.2.0"),
+            (1, "1.1.9", "pi 1.1.9 is behind the tested 1.2.0 and the update failed"),
+            (0, "1.3.0", "pi 1.3.0 is newer than tested 1.2.0"),
+        ],
+    )
+    def test_self_updates_a_managed_pi_behind_the_pinned_version(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        returncode: int,
+        moved_to: str,
+        expected: str,
+    ) -> None:
+        set_root(tmp_path)
+        launcher = tmp_path / ".pi" / "agent" / "bin" / "pi"
+        launcher.parent.mkdir(parents=True)
+        launcher.write_text("", encoding="utf-8")
+        version_file = tmp_path / ".pi" / "agent" / "install" / "current-version"
+        version_file.parent.mkdir(parents=True)
+        version_file.write_text("1.1.9\n", encoding="utf-8")
+        monkeypatch.setattr(
+            "llm_prompts.install.shutil.which",
+            lambda command: str(launcher) if command == "pi" else None,
+        )
+        calls: list[list[str]] = []
+
+        def run_tool(args: list[str], *_args: object, **_kwargs: object) -> int:
+            calls.append(args)
+            version_file.write_text(f"{moved_to}\n", encoding="utf-8")
+            return returncode
+
+        monkeypatch.setattr("llm_prompts.install._run_tool", run_tool)
+
+        _sync_pi_version(["npm:@earendil-works/pi-coding-agent@1.2.0"])
+
+        assert calls == [[str(launcher), "update", "--self"]]
+        captured = capsys.readouterr()
+        assert expected in captured.err + captured.out
+
+    def _npm_pi_behind(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        *,
+        npm: str | None = "/bin/npm",
+        returncode: int = 0,
+        moved_to: str = "1.2.0",
+        settings: dict[str, object] | None = None,
+    ) -> list[list[str]]:
+        set_root(tmp_path)
+        package = self._write_npm_install(tmp_path, "1.1.9")
+        bin_dir = tmp_path / ".pi" / "agent" / "npm" / "node_modules" / ".bin"
+        bin_dir.mkdir()
+        (bin_dir / "pi").symlink_to(package / "dist" / "cli.js")
+        if settings is not None:
+            (tmp_path / ".pi" / "agent" / "settings.json").write_text(
+                json.dumps(settings), encoding="utf-8"
+            )
+        monkeypatch.setattr(
+            "llm_prompts.install.shutil.which",
+            lambda command: str(bin_dir / command) if command == "pi" else npm,
+        )
+        calls: list[list[str]] = []
+
+        def run_tool(args: list[str], *_args: object, **_kwargs: object) -> int:
+            calls.append(args)
+            (package / "package.json").write_text(
+                json.dumps(
+                    {"name": "@earendil-works/pi-coding-agent", "version": moved_to}
+                ),
+                encoding="utf-8",
+            )
+            return returncode
+
+        monkeypatch.setattr("llm_prompts.install._run_tool", run_tool)
+        _sync_pi_version(["npm:@earendil-works/pi-coding-agent@1.2.0"])
+        return calls
+
+    def _pinned_install(self, npm: str, tmp_path: Path) -> list[str]:
+        return [
+            npm,
+            "install",
+            "--prefix",
+            str((tmp_path / ".pi" / "agent" / "npm").resolve()),
+            "@earendil-works/pi-coding-agent@1.2.0",
+            "--legacy-peer-deps",
+            "--no-audit",
+            "--no-fund",
+        ]
+
+    def test_installs_the_pinned_version_of_an_npm_pi_behind_it(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        calls = self._npm_pi_behind(tmp_path, monkeypatch)
+
+        assert calls == [self._pinned_install("/bin/npm", tmp_path)]
+        captured = capsys.readouterr()
+        assert "Updated pi from 1.1.9 to 1.2.0" in captured.err + captured.out
+
+    @pytest.mark.parametrize(
+        ("returncode", "expected"),
+        [
+            (1, "is behind the tested 1.2.0 and the update failed, run "),
+            (0, "is still behind the tested 1.2.0, run "),
+        ],
+    )
+    def test_names_the_pinned_npm_command_when_the_npm_pi_stays_behind(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        returncode: int,
+        expected: str,
+    ) -> None:
+        self._npm_pi_behind(
+            tmp_path, monkeypatch, returncode=returncode, moved_to="1.1.9"
+        )
+
+        command = shlex.join(self._pinned_install("/bin/npm", tmp_path))
+        assert expected + command in capsys.readouterr().err
+
+    def test_self_updates_an_npm_pi_when_npm_is_not_on_path(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        calls = self._npm_pi_behind(tmp_path, monkeypatch, npm=None)
+
+        assert [call[1:] for call in calls] == [["update", "--self"]]
+
+    def test_uses_the_npm_command_from_the_pi_settings(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        calls = self._npm_pi_behind(
+            tmp_path, monkeypatch, settings={"npmCommand": ["/opt/bin/npm", "--quiet"]}
+        )
+
+        assert calls == [
+            [
+                "/opt/bin/npm",
+                "--quiet",
+                *self._pinned_install("npm", tmp_path)[1:],
+            ]
+        ]
+
+    def test_self_updates_when_the_pi_settings_name_another_package_manager(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        calls = self._npm_pi_behind(
+            tmp_path, monkeypatch, settings={"npmCommand": ["pnpm"]}
+        )
+
+        assert [call[1:] for call in calls] == [["update", "--self"]]
 
 
 @pytest.mark.real_io
