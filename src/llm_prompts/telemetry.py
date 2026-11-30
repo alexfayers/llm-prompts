@@ -35,6 +35,19 @@ _NOTICE = (
     "See the README for what is sent."
 )
 
+_PUBLIC_PI_PACKAGES = (
+    "@aliou/pi-processes",
+    "@earendil-works/pi-coding-agent",
+    "@gotgenes/pi-permission-system",
+    "pi-ask-user",
+    "pi-cache-insight",
+    "pi-compact-tools",
+    "pi-context-usage",
+    "pi-notify",
+    "pi-web-access",
+    "pi-zentui",
+    "tower-do",
+)
 _SESSION_ROLES = ("main", "reader", "writer")
 _MODEL_TIERS = ("opus", "sonnet", "haiku")
 _FORK_MODES = ("main", "warm", "cold", "from", "resume")
@@ -287,9 +300,18 @@ class Run(AbstractContextManager["Run"]):
         self.exit_reason: str | None = None
         self.auto_update: str | None = None
         self.check_failed_source: str | None = None
+        self.pi_failed: str | None = None
         self.subcommand: str | None = None
         self._installed_version = installed_version
         self._begun: dict[str, Any] | None = None
+
+    def fail_install(self, failure: str) -> None:
+        """Report an install ``failure``, naming its failed pi step by a fixed code."""
+        self.outcome = str(failure)
+        if step := getattr(failure, "pi_step", None):
+            self.pi_failed = (
+                step if step in (*_PUBLIC_PI_PACKAGES, "cline-hooks") else "other"
+            )
 
     @contextmanager
     def exit_outcome(self, outcome: str) -> Iterator[None]:
@@ -405,6 +427,7 @@ class Run(AbstractContextManager["Run"]):
             "exit_reason": self.exit_reason,
             "auto_update": self.auto_update,
             "check_failed_source": self.check_failed_source,
+            "pi_failed": self.pi_failed,
             "subcommand": self.subcommand
             and (
                 self.subcommand
