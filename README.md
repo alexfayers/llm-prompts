@@ -214,10 +214,10 @@
 | tests/test\_worktrees.py                                                      |       82 |        0 |    100% |           |
 | tests/watch/sources/test\_github\_pr.py                                       |      345 |        0 |    100% |           |
 | tests/watch/sources/test\_github\_triage.py                                   |       92 |        0 |    100% |           |
-| tests/watch/test\_runner.py                                                   |       84 |        0 |    100% |           |
+| tests/watch/test\_runner.py                                                   |       87 |        0 |    100% |           |
 | tests/watch/test\_watch\_cli.py                                               |       51 |        0 |    100% |           |
 | tests/worker\_share.py                                                        |       54 |        1 |     98% |        21 |
-| **TOTAL**                                                                     | **40460** |  **841** | **98%** |           |
+| **TOTAL**                                                                     | **40463** |  **841** | **98%** |           |
 
 
 ## Setup coverage badge
