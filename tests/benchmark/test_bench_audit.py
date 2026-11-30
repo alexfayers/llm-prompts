@@ -40,8 +40,11 @@ def test_audit_reports_live_paths_ports_and_symlinks(
         }
     )
     write(
-        live / ".config" / "systemd" / "user" / "mcp-memory.service",
+        tmp_path / "mcp-memory.service",
         'Environment="MCP_MEMORY_PORT=41000"\n',
+    )
+    monkeypatch.setattr(
+        "llm_prompts.services.SYSTEMD_UNIT", tmp_path / "mcp-memory.service"
     )
     root = tmp_path / "root"
     text = write(root / "a.txt", f"{live}/.claude/hooks")

@@ -45,9 +45,11 @@ def isolated_env(home: Path, venv: Path) -> dict[str, str]:
         HOME=str(home),
         CLAUDE_CONFIG_DIR=str(home / ".claude"),
         PI_CODING_AGENT_DIR=str(home / ".pi" / "agent"),
-        CLINE_HOOKS_DATA_DIR=str(home / ".cline-hooks"),
         GIT_CONFIG_GLOBAL=str(home / ".gitconfig"),
+        XDG_CONFIG_HOME=str(home / ".config"),
+        XDG_CACHE_HOME=str(home / ".cache"),
         XDG_DATA_HOME=str(home / ".local" / "share"),
+        XDG_STATE_HOME=str(home / ".local" / "state"),
         DO_NOT_TRACK="1",
         LLM_PROMPTS_NO_TELEMETRY="1",
         LLM_PROMPTS_NO_UPDATE_CHECK="1",
@@ -55,6 +57,7 @@ def isolated_env(home: Path, venv: Path) -> dict[str, str]:
     )
     env.pop("MCP_MEMORY_CALL_METRICS_ENABLED", None)
     env.pop(tool_paths.ROOT_ENV, None)
+    env.pop("CLINE_HOOKS_DATA_DIR", None)
     for name in (*MEMORY_VARS, *HOST_PI_VARS):
         env.pop(name, None)
     return with_venv(env, venv)

@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from llm_prompts import tool_paths
 from llm_prompts.benchmark.cell.env import HOST_PI_VARS, MEMORY_VARS, isolated_env
 
 HOME = Path("/sandbox/home")
@@ -17,6 +18,7 @@ def test_config_dirs_point_inside_home(monkeypatch: pytest.MonkeyPatch) -> None:
         "CLINE_HOOKS_DATA_DIR",
         "GIT_CONFIG_GLOBAL",
         "XDG_DATA_HOME",
+        "XDG_CACHE_HOME",
     ):
         monkeypatch.setenv(name, f"/live/{name}")
 
@@ -25,9 +27,12 @@ def test_config_dirs_point_inside_home(monkeypatch: pytest.MonkeyPatch) -> None:
     assert env["HOME"] == str(HOME)
     assert env["CLAUDE_CONFIG_DIR"] == str(HOME / ".claude")
     assert env["PI_CODING_AGENT_DIR"] == str(HOME / ".pi" / "agent")
-    assert env["CLINE_HOOKS_DATA_DIR"] == str(HOME / ".cline-hooks")
+    monkeypatch.setattr(os, "environ", env)
+    assert "CLINE_HOOKS_DATA_DIR" not in env
+    assert tool_paths.tool_dir("cline-hooks", "state").is_relative_to(HOME)
     assert env["GIT_CONFIG_GLOBAL"] == str(HOME / ".gitconfig")
     assert env["XDG_DATA_HOME"] == str(HOME / ".local" / "share")
+    assert env["XDG_CACHE_HOME"] == str(HOME / ".cache")
 
 
 def test_telemetry_off_and_call_metrics_not_disabled(
