@@ -5,11 +5,11 @@ Covers llm-prompts, cline-hooks and mcp-memory. Read the TARGET repo's AGENTS.md
 - MUST open every PR as a draft. MUST NOT request reviewers unasked.
 - MUST NOT rewrite commits backing an approved or in-review PR. New work MUST get its own commit and PR. MUST ask if unsure.
 - MUST get different-model review and fix notes until re-review has none. Then MUST mark ready and enable squash auto-merge. MUST NOT use `--admin`.
-- A `watch gh-pr` on ready PRs MUST add `--until 'label=blocked*'`.
+- `watch gh-pr` MUST add `--until comments`, on ready PRs also `--until 'label=blocked*'`.
 
 ## Rule/skill/workflow/agent sources (any repo's `**/prompts/**`)
 
-All three repos' prompts go through `llm-prompts contribute` (`list`, `sync`, `update`), never a manual branch. Each worktree branch is one PR:
+All three repos' prompts use `llm-prompts contribute` (`list`, `sync`, `update`), never a manual branch. Each worktree branch is one PR:
 
 - MUST work in a `git worktree` on your own branch, any number of commits ahead of `origin/main`.
   `list` flags a worktree whose combined diff exceeds the line guideline in `.github/pr-body.json`.
