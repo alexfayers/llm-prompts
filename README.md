@@ -108,8 +108,8 @@
 | src/llm\_prompts/watch/core/store.py                                          |       61 |        1 |     98% |        43 |
 | src/llm\_prompts/watch/sources/\_\_init\_\_.py                                |        0 |        0 |    100% |           |
 | src/llm\_prompts/watch/sources/command.py                                     |       36 |        1 |     97% |        55 |
-| src/llm\_prompts/watch/sources/github\_pr.py                                  |      200 |        9 |     96% |68, 103, 124, 216-220, 225 |
-| src/llm\_prompts/watch/sources/github\_triage.py                              |      106 |        6 |     94% |126, 154, 172, 231, 242-243 |
+| src/llm\_prompts/watch/sources/github\_pr.py                                  |      215 |        9 |     96% |70, 105, 126, 219-223, 228 |
+| src/llm\_prompts/watch/sources/github\_triage.py                              |      107 |        6 |     94% |136, 164, 182, 241, 252-253 |
 | src/llm\_prompts/watch/sources/rest.py                                        |       20 |        2 |     90% |     27-28 |
 | src/llm\_prompts/worktrees.py                                                 |       89 |        3 |     97% |119, 148-149 |
 | tests/benchmark/\_\_init\_\_.py                                               |        0 |        0 |    100% |           |
@@ -212,12 +212,12 @@
 | tests/test\_uninstall.py                                                      |      186 |        0 |    100% |           |
 | tests/test\_worker\_share.py                                                  |       74 |        0 |    100% |           |
 | tests/test\_worktrees.py                                                      |       82 |        0 |    100% |           |
-| tests/watch/sources/test\_github\_pr.py                                       |      306 |        0 |    100% |           |
+| tests/watch/sources/test\_github\_pr.py                                       |      345 |        0 |    100% |           |
 | tests/watch/sources/test\_github\_triage.py                                   |       92 |        0 |    100% |           |
 | tests/watch/test\_runner.py                                                   |       84 |        0 |    100% |           |
 | tests/watch/test\_watch\_cli.py                                               |       51 |        0 |    100% |           |
 | tests/worker\_share.py                                                        |       54 |        1 |     98% |        21 |
-| **TOTAL**                                                                     | **40405** |  **841** | **98%** |           |
+| **TOTAL**                                                                     | **40460** |  **841** | **98%** |           |
 
 
 ## Setup coverage badge
