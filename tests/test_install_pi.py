@@ -2538,7 +2538,8 @@ class TestPiReaderRules:
             "---\naudience: writer\nroles: lead\n---\n\n# zz_writer\n\nWRITER-MARKER\n",
             encoding="utf-8",
         )
-        _install(tmp_path / "home", tmp_path / "installed.json", [overlay])
+        failure = _install(tmp_path / "home", tmp_path / "installed.json", [overlay])
+        assert failure is None, f"install failed: {failure}"
         return tmp_path / "home" / ".pi" / "agent"
 
     @pytest.mark.usefixtures("core_tree")
@@ -2565,7 +2566,8 @@ class TestPiRoleSizes:
             zz_worker=("worker", "WORKER-MARKER"),
         )
         home = tmp_path / "home"
-        _install(home, tmp_path / "installed.json", [overlay])
+        failure = _install(home, tmp_path / "installed.json", [overlay])
+        assert failure is None, f"install failed: {failure}"
         agent_dir = home / ".pi" / "agent"
 
         with patch(
