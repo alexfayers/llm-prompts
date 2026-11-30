@@ -2911,6 +2911,28 @@ def _pi_extension_entries(package: Path) -> list[Path]:
     return [path for entry in declared if (path := package / entry).is_file()]
 
 
+def _pi_installed_extensions(agent_dir: Path) -> list[Path]:
+    """List the extension files from pi's settings packages and agent directory.
+
+    A package entry whose ``extensions`` filter is empty loads none.
+    """
+    settings = agent_dir / "settings.json"
+    sources = (
+        json.loads(_read_text(settings)).get("packages", [])
+        if settings.is_file()
+        else []
+    )
+    extensions = agent_dir / "extensions"
+    return [
+        entry
+        for source in sources
+        if not (isinstance(source, dict) and source.get("extensions") == [])
+        for entry in _pi_extension_entries(
+            _pi_package_path(_package_source(source), agent_dir)
+        )
+    ] + sorted([*extensions.glob("*.[tj]s"), *extensions.glob("*/index.[tj]s")])
+
+
 def _pi_provider_extensions(agent_dir: Path) -> list[str]:
     """Find the extension files that register a model provider.
 
@@ -2921,25 +2943,36 @@ def _pi_provider_extensions(agent_dir: Path) -> list[str]:
         Paths of the extension files, from the packages in pi's settings and
         from the agent directory, that call ``registerProvider(``.
     """
-    settings = agent_dir / "settings.json"
-    sources = (
-        json.loads(_read_text(settings)).get("packages", [])
-        if settings.is_file()
-        else []
-    )
-    entries = [
-        entry
-        for source in sources
-        for entry in _pi_extension_entries(
-            _pi_package_path(_package_source(source), agent_dir)
-        )
-    ] + sorted(
-        [
-            *(agent_dir / "extensions").glob("*.[tj]s"),
-            *(agent_dir / "extensions").glob("*/index.[tj]s"),
-        ]
-    )
-    return [str(e) for e in entries if "registerProvider(" in _read_text(e)]
+    return [
+        str(e)
+        for e in _pi_installed_extensions(agent_dir)
+        if "registerProvider(" in _read_text(e)
+    ]
+
+
+_MCP_NAME_ARGUMENT = re.compile(
+    r"""registerMcpServer\(\s*(?:(["'`])([^"'`$]+)\1|(\w+))\s*[,)]"""
+)
+
+
+def _pi_extension_mcp_names(agent_dir: Path) -> set[str]:
+    """Find the MCP server names installed pi extensions register.
+
+    A name is a string literal, or an identifier set by a ``const`` string
+    literal in the same file.
+    """
+    names: set[str] = set()
+    for entry in _pi_installed_extensions(agent_dir):
+        text = _read_text(entry)
+        for _, literal, identifier in _MCP_NAME_ARGUMENT.findall(text):
+            if literal:
+                names.add(literal)
+            elif constant := re.search(
+                rf"""\bconst\s+{identifier}\s*(?::\s*string\s*)?=\s*(["'`])([^"'`$]+)\1""",
+                text,
+            ):
+                names.add(constant.group(2))
+    return names
 
 
 def _pi_extension_paths(
@@ -4678,37 +4711,66 @@ def _wrapped_stdio_server(entry: dict[str, Any], wrapper: list[str]) -> dict[str
     return {**entry, "command": wrapper[0], "args": [*wrapper[1:], command, *args]}
 
 
+def _pi_mcp_entry(entry: dict[str, Any], wrapper: list[str]) -> dict[str, Any] | None:
+    """Return the pi entry for a Claude server, or None where pi cannot run it."""
+    if entry.get("type") == "sse" or not (entry.get("command") or entry.get("url")):
+        return None
+    return _wrapped_stdio_server(
+        {k: entry[k] for k in _PI_MCP_KEYS if k in entry}, wrapper
+    )
+
+
 def _sync_pi_mcp_servers(wrapper: list[str]) -> None:
     """Add the MCP servers from Claude's user config and enabled plugins that pi's lacks.
 
     Existing pi entries are never changed, and Claude's user config wins over
-    plugins. Servers pi cannot run are skipped. Stdio servers run through the
-    overlay's wrapper command when it is on PATH. Only server names are logged,
-    since entries may hold secrets.
+    plugins. Servers pi cannot run are skipped. An installed pi extension that
+    registers a server owns it: the sync skips it, and removes an existing pi
+    entry only when it equals what the sync would write. Any other entry of that
+    name is kept and named in a warning. Stdio servers run through the overlay's
+    wrapper command when it is on PATH. Only server names are logged, since
+    entries may hold secrets.
     """
     mcp_path = _pi_agent_dir() / "mcp.json"
     config: dict[str, Any] = (
         json.loads(_read_text(mcp_path)) if mcp_path.exists() else {}
     )
     servers: dict[str, Any] = config.setdefault("mcpServers", {})
+    registered = _pi_extension_mcp_names(_pi_agent_dir())
+    claude: dict[str, dict[str, Any]] = {}
+    for _, source in _claude_mcp_sources():
+        for name, entry in source.items():
+            if pi_entry := _pi_mcp_entry(entry, wrapper):
+                claude.setdefault(name, pi_entry)
+            elif name not in servers and name not in registered:
+                log("warn", f"[pi] Skipping unsupported MCP server {name}.")
     added = []
-    for name, entry in [
-        item for _, source in _claude_mcp_sources() for item in source.items()
-    ]:
-        if name in servers:
-            continue
-        if entry.get("type") == "sse" or not (entry.get("command") or entry.get("url")):
-            log("warn", f"[pi] Skipping unsupported MCP server {name}.")
-            continue
-        servers[name] = _wrapped_stdio_server(
-            {k: entry[k] for k in _PI_MCP_KEYS if k in entry}, wrapper
+    removed = []
+    for name, pi_entry in claude.items():
+        if name in registered and servers.get(name) == pi_entry:
+            del servers[name]
+            removed.append(name)
+        elif name not in servers and name not in registered:
+            servers[name] = pi_entry
+            added.append(name)
+    for name in sorted(registered & servers.keys()):
+        log(
+            "warn",
+            f"[pi] MCP server {name} in {mcp_path} overrides the one a pi "
+            "extension registers. Remove it there.",
         )
-        added.append(name)
-    if not added:
+    if not (added or removed):
         return
     mcp_path.parent.mkdir(parents=True, exist_ok=True)
     _write_text(mcp_path, json.dumps(config, indent=2) + "\n")
-    log("success", f"[pi] Added MCP servers {', '.join(added)} to {mcp_path}.")
+    if added:
+        log("success", f"[pi] Added MCP servers {', '.join(added)} to {mcp_path}.")
+    if removed:
+        log(
+            "success",
+            f"[pi] Removed MCP servers {', '.join(removed)} from {mcp_path}, "
+            "as a pi extension registers them.",
+        )
 
 
 def try_install_hooks_pi() -> bool:
