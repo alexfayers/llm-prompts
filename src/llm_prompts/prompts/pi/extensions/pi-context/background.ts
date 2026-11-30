@@ -1,14 +1,25 @@
 // Tracks background fork runs: wakes an idle main session when one finishes, delivers results that arrive during a run at the end of its turn, holds a session without a UI until they finish and notes a fork that runs long.
 // Config: llmPrompts.forks.checkInMinutes in pi settings (minutes a fork runs before the next tool result names it, default 5; 0 turns the note off)
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext, MessageRenderer } from "@earendil-works/pi-coding-agent";
+import { Box, Text } from "@earendil-works/pi-tui";
 import { canResume, isLive, isOwnRun, registryOf, reloadRequested, sessionFileOf, type Registry, type Run } from "./registry.ts";
 import type { LiveView, Watchable } from "./live-view.ts";
 import type { Reply } from "./reply.ts";
 import { isTeam } from "./roles.ts";
-import { digestLine, wakeReason } from "./wake.ts";
+import { collapseDigest, digestLine, wakeReason, type DigestDetails } from "./wake.ts";
 import { foldBoard, readyTasks } from "../tower-do-patch.ts";
 
 export const RESULTS_TYPE = "pi-context-results";
+
+const digestFork = ({ name, outcome, state, ref }: Run): DigestDetails["forks"][number] => ({ name, outcome, state, ref });
+
+/** Shows a results message collapsed to one line per fork with an expand hint, on the default custom message background. Expanded, or without details, pi draws its full text. */
+export const renderResults: MessageRenderer<DigestDetails> = (message, { expanded, outputPad, keyHint }, theme) => {
+	if (expanded || !message.details) return undefined;
+	const box = new Box(outputPad, 1, (text) => theme.bg("customMessageBg", text));
+	box.addChild(new Text(`${theme.fg("customMessageText", collapseDigest(message.details))} ${keyHint("app.tools.expand", "to expand")}`, 0, 0));
+	return box;
+};
 
 type Steerable = Watchable & { steer(text: string): Promise<string | undefined> };
 const MAX_HOLD_MS = 2 * 60 * 60 * 1000;
@@ -162,16 +173,16 @@ export class Background {
 		return this.registry.update(run.id, { state: "cancelled", endedAt: Date.now() });
 	}
 
-	/** The digest lines of the runs that finished since main last received them and the live fork count, or undefined. A line stays unread until the run that received it settles. */
-	digest(): string | undefined {
+	/** The digest lines of the runs that finished since main last received them and the live fork count, as a results message, or undefined. A line stays unread until the run that received it settles. The forks and footer for the collapsed view are in `details`. */
+	digestMessage(): { customType: string; content: string; display: true; details: DigestDetails } | undefined {
 		const unread = this.registry.all().filter((run) => run.unread && this.delivered.get(run.id) !== run.unread).sort((a, b) => (a.endedAt ?? 0) - (b.endedAt ?? 0));
 		if (!unread.length) return undefined;
-		const lines = unread.map((run) => run.unread!);
 		for (const run of unread) this.delivered.set(run.id, run.unread!);
 		this.view?.refresh();
 		const live = this.registry.live().length;
-		lines.push(`${live} fork${live === 1 ? "" : "s"} still running.${this.slotsNote(live)}`);
-		return lines.join("\n");
+		const footer = `${live} fork${live === 1 ? "" : "s"} still running.${this.slotsNote(live)}`;
+		const details = { forks: unread.map(digestFork), footer };
+		return { customType: RESULTS_TYPE, content: [...unread.map((run) => run.unread!), footer].join("\n"), display: true, details };
 	}
 
 	/** ` [slots: N free | ready: a, b]`, without the ready part when no task is ready, or "" with no capacity. */
@@ -250,8 +261,8 @@ export class Background {
 
 	/** Steers the digest into main's turn, or starts a turn with it when main is idle. */
 	wake() {
-		const content = this.digest();
-		if (content) this.pi.sendMessage({ customType: RESULTS_TYPE, content, display: true }, { deliverAs: "steer", triggerTurn: true });
+		const message = this.digestMessage();
+		if (message) this.pi.sendMessage(message, { deliverAs: "steer", triggerTurn: true });
 	}
 }
 
@@ -304,7 +315,7 @@ export function registerBackgroundHooks(pi: ExtensionAPI, background: Background
 		for (const run of lost) {
 			save(run);
 			if (event.reason === "reload" && reloadRequested() && run.endedBy === "reload" && canResume(run)) continue;
-			pi.sendMessage({ customType: RESULTS_TYPE, content: digestLine(run, lostNote(run)), display: true }, { deliverAs: "nextTurn" });
+			pi.sendMessage({ customType: RESULTS_TYPE, content: digestLine(run, lostNote(run)), display: true, details: { forks: [digestFork(run)] } }, { deliverAs: "nextTurn" });
 		}
 		stopSaving = registry.onChange(save);
 	});
@@ -318,8 +329,8 @@ export function registerBackgroundHooks(pi: ExtensionAPI, background: Background
 	});
 
 	pi.on("before_agent_start", () => {
-		const content = background.digest();
-		return content ? { message: { customType: RESULTS_TYPE, content, display: true } } : undefined;
+		const message = background.digestMessage();
+		return message ? { message } : undefined;
 	});
 
 	pi.on("tool_result", (event) => {
@@ -341,8 +352,8 @@ export function registerBackgroundHooks(pi: ExtensionAPI, background: Background
 
 	pi.on("agent_before_settle", async (event, ctx) => {
 		if (!ctx.hasUI || isTeam()) await background.hold();
-		const content = background.digest();
-		if (!content) return undefined;
-		return { entries: [...event.entries, { type: "custom_message" as const, customType: RESULTS_TYPE, content, display: true }], continue: true };
+		const message = background.digestMessage();
+		if (!message) return undefined;
+		return { entries: [...event.entries, { type: "custom_message" as const, ...message }], continue: true };
 	});
 }

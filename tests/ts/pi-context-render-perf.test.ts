@@ -43,11 +43,11 @@ test("the results digest never scans the session across many digests", () => {
 	const { registry, view, state } = session();
 	const background = new Background({ sendMessage: () => undefined } as any, registry);
 	background.view = view;
-	const digested = background.digest();
+	const digested = background.digestMessage()?.content;
 	assert.equal(digested?.split("\n").length, FINISHED_RUNS + 1);
 	for (let digest = 0; digest < FRAMES; digest++) {
 		registry.update(`r${digest}`, { unread: `[fork run${digest}] again` });
-		background.digest();
+		background.digestMessage()?.content;
 	}
 	assert.equal(state.scans, 0);
 	view.release();

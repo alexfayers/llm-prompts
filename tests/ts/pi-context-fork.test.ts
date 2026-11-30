@@ -769,7 +769,7 @@ describe("fork tool", () => {
 			const { tool, sent, appended } = await start({ task: "STUB_REPORT", name: "bg" });
 			assert.equal(tool.content[0].text, "started fork bg (background)");
 			await eventually(() => sent.length > 0);
-			assert.deepEqual(sent, [[{ customType: "pi-context-results", content: "[fork bg done] body line ref rc-fork-bg-call-id\n0 forks still running.", display: true }, { deliverAs: "steer", triggerTurn: true }]]);
+			assert.deepEqual(sent, [[{ customType: "pi-context-results", content: "[fork bg done] body line ref rc-fork-bg-call-id\n0 forks still running.", display: true, details: { forks: [{ name: "bg", outcome: "done", state: "done", ref: "rc-fork-bg-call-id" }], footer: "0 forks still running." } }, { deliverAs: "steer", triggerTurn: true }]]);
 			assert.equal(registryOf().all().find((run) => run.name === "bg")?.state, "done");
 			assert.deepEqual(appended, [["result-cap", { ref: "rc-fork-bg-call-id", text: "OUTCOME done ref:rc-fork-x\nbody line" }]]);
 		});
@@ -781,7 +781,7 @@ describe("fork tool", () => {
 			assert.equal(stub.state, "done");
 			assert.deepEqual(sent.map(([message]) => (message as { content: string }).content.split(" ")[1]), ["quiet"]);
 			assert.deepEqual(appended.map(([, entry]) => (entry as { ref: string }).ref), ["rc-fork-quiet-call-id"]);
-			assert.doesNotMatch(background.digest() ?? "", /stub-/);
+			assert.doesNotMatch(background.digestMessage()?.content ?? "", /stub-/);
 		});
 
 		test("a stub that fails reports its diagnostic under a saved ref", async () => {
@@ -1212,7 +1212,7 @@ describe("fork tool", () => {
 			assert.equal(steered.content[0].text, "continued fork done (background)");
 			await eventually(() => registryOf().all().find((run) => run.name === "done")?.state === "failed");
 			assert.equal(JSON.parse((appended.at(-1)![1] as { text: string }).text.replace(/^echo: /, "")).prompt, "Task: STUB_INSPECT");
-			assert.equal(background.digest()?.match(/^\[fork done /gm)?.length, 2);
+			assert.equal(background.digestMessage()?.content?.match(/^\[fork done /gm)?.length, 2);
 		});
 
 		test("a warm fork gets main's latest prefix, and fork_resume with a task keeps the one it started with", async () => {

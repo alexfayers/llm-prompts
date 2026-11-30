@@ -77,11 +77,11 @@ test("a fork leaves the widget once its result reaches main, whatever its outcom
 		background.finish(ctx, name, { state, lastRequestAt: Date.now() }, `OUTCOME ${state} ref:rc`);
 	}
 	assert.equal(view.lines()?.length, 2);
-	background.digest();
+	background.digestMessage()?.content;
 	assert.equal(view.lines(), undefined);
 	background.settle(true);
 	assert.equal(view.lines()?.length, 2);
-	assert.equal(background.digest()?.split("\n").length, 5);
+	assert.equal(background.digestMessage()?.content?.split("\n").length, 5);
 	assert.equal(view.lines(), undefined);
 	background.settle(false);
 	assert.equal(view.lines(), undefined);

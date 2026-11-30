@@ -138,6 +138,7 @@ function makePi(state: Partial<FakePi>, flags: Record<string, boolean | string> 
 		sendUserMessage: async (...args: unknown[]) => void pi.sent.push(args),
 		appendEntry: (customType: string, data: unknown) => void pi.appended.push([customType, data]),
 		registerEntryRenderer: () => {},
+		registerMessageRenderer: () => {},
 	};
 	return pi as FakePi & ExtensionAPI;
 }
