@@ -2728,6 +2728,17 @@ class TestPiLoadWhenRules:
             )
 
     @pytest.mark.usefixtures("core_tree")
+    def test_install_records_the_telemetry_spool_folder(
+        self, herdsman_home: Path
+    ) -> None:
+        recorded = json.loads(
+            (herdsman_home / "telemetry-spool.json").read_text(encoding="utf-8")
+        )
+        assert Path(recorded["dir"]) == (
+            herdsman_home.parents[1] / ".local/state/llm-prompts/telemetry-spool"
+        )
+
+    @pytest.mark.usefixtures("core_tree")
     def test_rule_with_load_when_is_listed_instead_of_loaded(
         self, herdsman_home: Path
     ) -> None:
@@ -3001,6 +3012,30 @@ class TestPiRoleLifecycle:
         recorded = json.loads(manifest.read_text(encoding="utf-8"))["agents"]["pi"]
         assert all(str(p) in recorded["files"] for p in sentinels)
         assert "zz_core.md" in recorded["pi_rule_roles"]
+
+    @pytest.mark.usefixtures("core_tree")
+    def test_kept_previous_bundle_still_records_the_telemetry_spool_folder(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv("PI_CODING_AGENT_DIR", raising=False)
+        overlay, manifest = self._overlay(tmp_path), tmp_path / "installed.json"
+        home = tmp_path / "home"
+        _install(home, manifest, [overlay])
+        spool_file = home / ".pi" / "agent" / "telemetry-spool.json"
+        spool_file.unlink()
+        shutil.rmtree(manifest_module.rendered_rules_dir() / "pi")
+        skipped = overlay / "shared" / "rules" / "zz_core.md"
+        violation = Violation(RULE_BYTES, "pi", "zz_core.md", 9, 1, skipped)
+
+        with patch(
+            "llm_prompts.size_guard.check",
+            return_value=CheckResult(False, [], [violation], ""),
+        ):
+            _install(home, manifest, [overlay])
+
+        assert json.loads(spool_file.read_text(encoding="utf-8"))["dir"]
+        recorded = json.loads(manifest.read_text(encoding="utf-8"))["agents"]["pi"]
+        assert str(spool_file) in recorded["files"]
 
 
 class TestExpandedDefinition:

@@ -20,6 +20,7 @@ from subprocess import DEVNULL, CalledProcessError, Popen, SubprocessError, run
 from typing import Any
 
 from . import home, tool_paths
+from .config_file import config_path, load_config
 from .python_argv import python_argv
 
 POSTHOG_URL = "https://eu.i.posthog.com/i/v0/e/"
@@ -54,9 +55,6 @@ _CODE_ROOT = _ROOT
 TRACKED = ("llm-prompts", "cline-hooks", "mcp-memory")
 _CHECKOUT_KEY = "checkout"
 _INSTALLED_KEY = "installed"
-_GITHUB_REPO = re.compile(
-    r"^(?:git\+)?(?:https://|ssh://git@|git@)github\.com[/:]([^/]+)/([^/@#?]+?)(?:\.git)?(?:[@#?].*)?$"
-)
 
 
 def is_set(name: str) -> bool:
@@ -66,11 +64,7 @@ def is_set(name: str) -> bool:
 
 def read_config() -> dict[str, Any]:
     """Return the parsed llm-prompts config file, or an empty dict when it does not exist."""
-    path = home.config_dir() / "config.toml"
-    if not path.exists():
-        return {}
-    config: dict[str, Any] = tomllib.loads(path.read_text(encoding="utf-8"))
-    return config
+    return load_config(config_path())
 
 
 def enabled() -> bool:
@@ -213,9 +207,12 @@ def _is_public(source: str) -> bool:
 
     import truststore
 
-    if not (match := _GITHUB_REPO.match(source)):
+    from .github_api import parse_remote
+
+    parsed = parse_remote(source)
+    if not (parsed and parsed[0] == "github.com"):
         return False
-    request = Request(f"https://api.github.com/repos/{match[1]}/{match[2]}")
+    request = Request(f"https://api.github.com/repos/{parsed[1]}/{parsed[2]}")
     try:
         with urlopen(
             request,

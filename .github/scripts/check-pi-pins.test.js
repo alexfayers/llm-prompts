@@ -20,6 +20,7 @@ function command(source) {
 const healthy = {
   pins,
   piVersion: '1.0.0',
+  typeCheckVersion: '1.0.0',
   installed: new Map([
     ['pi-one', '2.0.0'],
     ['@scope/pi-two', '3.0.0'],
@@ -33,6 +34,10 @@ test('reads scoped and object npm pins only', () => {
 
 test('accepts packages that match their pins', () => {
   assert.deepEqual(findProblems(healthy), []);
+});
+
+test('reports a type-check version other than the pin', () => {
+  assert.match(findProblems({ ...healthy, typeCheckVersion: '^1.0.0' })[0], /package\.json has \^1\.0\.0/);
 });
 
 test('reports a version other than the pin', () => {

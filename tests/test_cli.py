@@ -1835,10 +1835,10 @@ class TestUpdateRestartsMemoryOnlyWhenItChanged:
             patch(
                 "llm_prompts.cli._get_installed_dist",
                 side_effect=[
+                    (Path("env"), "hookscommit"),
                     (Path("env"), "oldcommit"),
                     (Path("env"), "hookscommit"),
                     (Path("env"), "newcommit"),
-                    (Path("env"), "hookscommit"),
                 ],
             ),
             patch("llm_prompts.cli._auto_migrate_memory_db"),
@@ -2001,10 +2001,10 @@ class TestUpdateReconfiguresOnlyAfterASuccessfulPull:
             patch(
                 "llm_prompts.cli._get_installed_dist",
                 side_effect=[
-                    (Path("env"), "memcommit"),
                     (Path("env"), "oldhooks"),
                     (Path("env"), "memcommit"),
                     (Path("env"), "newhooks"),
+                    (Path("env"), "memcommit"),
                 ],
             ),
             patch("llm_prompts.plugins.pull_plugin_sources"),

@@ -1,9 +1,10 @@
 // Spools one session's totals (model calls, cost, context, cache reads, compactions, wall time and its split into model calls, tool calls and user waits) when the session ends, then runs `llm-prompts session-telemetry` to post them. Sends a `pr_opened` event after each `gh pr create` call that returns a PR URL. `llm-prompts session-telemetry` applies the telemetry opt-out and sends only numbers.
+// Config: telemetry-spool.json in the pi agent directory, written by llm-prompts install
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, renameSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 type Clock = { inference?: number; tools: number; userTools: number; prompts: number; last: number; idleSince?: number; prCalls: Set<string> };
@@ -24,14 +25,18 @@ const send = (stats?: object) =>
 	spawn("llm-prompts", ["session-telemetry", ...(stats ? [JSON.stringify(stats)] : [])], { detached: true, stdio: "ignore" })
 		.on("error", () => {})
 		.unref();
-/** Returns the llm-prompts telemetry spool folder, as `tool_paths.tool_dir` and `telemetry_core.spool_dir` place it. */
-const spoolDir = (root = process.env.LLM_PROMPTS_HOME?.replace(/^~(?=$|\/)/, os.homedir())) =>
-	root
-		? path.join(root, "llm-prompts", "state", "telemetry-spool")
-		: path.join(process.env.XDG_STATE_HOME || path.join(os.homedir(), ".local", "state"), "llm-prompts", "telemetry-spool");
+/** Returns the telemetry spool folder `llm-prompts install` recorded, or "" when none is recorded. */
+const spoolDir = (): string => {
+	try {
+		return JSON.parse(readFileSync(path.join(getAgentDir(), "telemetry-spool.json"), "utf8")).dir ?? "";
+	} catch {
+		return "";
+	}
+};
 /** Writes a session's stats to the spool under a name that starts with the time in nanoseconds, through a hidden scratch file. */
 const spool = (stats: object) => {
 	const [at, uuid, folder] = [Date.now(), randomUUID(), spoolDir()];
+	if (!folder) return;
 	const name = `${at}000000-${uuid}.json`;
 	try {
 		mkdirSync(folder, { recursive: true });

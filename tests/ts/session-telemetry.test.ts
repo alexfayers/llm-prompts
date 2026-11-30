@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
@@ -12,12 +12,13 @@ function spawn(command: string, args: string[], options: Record<string, unknown>
 	spawned.push(entry);
 	return child;
 }
-const load = () => loadExtension("session-telemetry", { mocks: { "node:child_process": { spawn } } });
-const ext = await load();
 const home = mkdtempSync(path.join(os.tmpdir(), "spool-"));
-const spoolDir = path.join(home, "llm-prompts", "state", "telemetry-spool");
+const spoolDir = path.join(home, "telemetry-spool");
+writeFileSync(path.join(home, "telemetry-spool.json"), JSON.stringify({ dir: spoolDir }));
+const load = () => loadExtension("session-telemetry", { agentDir: home, mocks: { "node:child_process": { spawn } } });
+const ext = await load();
 after(() => rmSync(home, { recursive: true }));
-useEnv({ PI_CONTEXT_ROLE: "writer", PI_CONTEXT_FORK_MODE: "cold", LLM_PROMPTS_HOME: home });
+useEnv({ PI_CONTEXT_ROLE: "writer", PI_CONTEXT_FORK_MODE: "cold" });
 /** Returns and removes the spooled session stats, oldest first. */
 const spooled = () => {
 	const files = readdirSync(spoolDir).sort();

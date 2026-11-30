@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, Self
 from urllib.parse import urlparse
 
-from . import github_api, telemetry
+from . import github_api, telemetry, telemetry_core
 from .console import log
 from .exit_reason import ExitReason, Reason
 from .home import set_root
@@ -53,7 +53,7 @@ _MEMORY_TOOL = "mcp-memory"
 _OWN_TOOL = "llm-prompts"
 _MEMORY_FLUSH_TIMEOUT_SECONDS = 10
 _ARGPARSE_USAGE_ERROR = 2
-_RUN_SETUP_TRACKED_TOOLS = (_MEMORY_TOOL, "cline-hooks")
+_RUN_SETUP_TRACKED_TOOLS = telemetry_core.TRACKED[1:]
 _UPDATE_RESUME_ENV = "LLM_PROMPTS_UPDATE_RESUME"
 _INSTALLING_COMMANDS = frozenset({"install", "setup", "update"})
 _URL_CREDENTIALS = re.compile(r"(://)[^/@\s]+@")
@@ -534,10 +534,10 @@ def _is_github_remote_url(url: str) -> bool:
 
 def _changelog_url(url: str, tag: str) -> str | None:
     """Return the GitHub page of a remote's CHANGELOG.md at ``tag``, or None for a non-GitHub remote."""
-    match = github_api._REMOTE_REPO.search(url)
-    if not (match and _is_github_remote_url(url)):
+    parsed = github_api.parse_remote(url)
+    if not (parsed and _is_github_remote_url(url)):
         return None
-    return f"https://github.com/{match[1]}/{match[2]}/blob/{tag}/CHANGELOG.md"
+    return f"https://github.com/{parsed[1]}/{parsed[2]}/blob/{tag}/CHANGELOG.md"
 
 
 def _has_github_remote(repo: Path) -> bool:
