@@ -65,7 +65,7 @@
             <a id="nextFileLink" class="nav" href="z_79ae42da48a02a6d_command_py.html">&#xbb; next</a>
             &nbsp; &nbsp; &nbsp;
             <a class="nav" href="https://coverage.readthedocs.io/en/7.17.5">coverage.py v7.17.5</a>,
-            created at 2026-11-30 18:02 +0000
+            created at 2026-11-30 18:12 +0000
         </p>
         <aside class="hidden">
             <button type="button" class="button_next_chunk" data-shortcut="j"></button>
@@ -102,7 +102,7 @@
     <p class="pln"><span class="n"><a id="t20" href="#t20">20</a></span><span class="t">&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t21" href="#t21">21</a></span><span class="t"><span class="key">from</span> <span class="nam">cline_hooks</span><span class="op">.</span><span class="nam">core</span><span class="op">.</span><span class="nam">user_install</span> <span class="key">import</span> <span class="nam">DEV_BIN_DIR_ENV</span>&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t22" href="#t22">22</a></span><span class="t">&nbsp;</span><span class="r"></span></p>
-    <p class="run"><span class="n"><a id="t23" href="#t23">23</a></span><span class="t"><span class="key">from</span> <span class="nam">llm_prompts</span> <span class="key">import</span> <span class="nam">setup</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run"><span class="n"><a id="t23" href="#t23">23</a></span><span class="t"><span class="key">from</span> <span class="nam">llm_prompts</span> <span class="key">import</span> <span class="nam">setup</span><span class="op">,</span> <span class="nam">telemetry_core</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t24" href="#t24">24</a></span><span class="t"><span class="key">from</span> <span class="nam">llm_prompts</span><span class="op">.</span><span class="nam">benchmark</span> <span class="key">import</span> <span class="nam">paths</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t25" href="#t25">25</a></span><span class="t"><span class="key">from</span> <span class="nam">llm_prompts</span><span class="op">.</span><span class="nam">benchmark</span><span class="op">.</span><span class="nam">agents</span> <span class="key">import</span> <span class="nam">AGENTS</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t26" href="#t26">26</a></span><span class="t"><span class="key">from</span> <span class="nam">llm_prompts</span><span class="op">.</span><span class="nam">benchmark</span><span class="op">.</span><span class="nam">agents</span><span class="op">.</span><span class="nam">adapter</span> <span class="key">import</span> <span class="nam">VariantBuildError</span>&nbsp;</span><span class="r"></span></p>
@@ -118,8 +118,8 @@
     <p class="run"><span class="n"><a id="t36" href="#t36">36</a></span><span class="t"><span class="nam">IN_USE_LOCK</span> <span class="op">=</span> <span class="str">&quot;.in-use.lock&quot;</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t37" href="#t37">37</a></span><span class="t"><span class="nam">BUILD_LOCK</span> <span class="op">=</span> <span class="str">&quot;.build.lock&quot;</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t38" href="#t38">38</a></span><span class="t"><span class="nam">PLACEHOLDER_MEMORY_URL</span> <span class="op">=</span> <span class="str">&quot;http://127.0.0.1:1/mcp&quot;</span>&nbsp;</span><span class="r"></span></p>
-    <p class="run"><span class="n"><a id="t39" href="#t39">39</a></span><span class="t"><span class="nam">REQUIRED_TOOLS</span> <span class="op">=</span> <span class="op">(</span><span class="str">&quot;cline-hooks&quot;</span><span class="op">,</span> <span class="str">&quot;mcp-memory&quot;</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
-    <p class="run"><span class="n"><a id="t40" href="#t40">40</a></span><span class="t"><span class="nam">CORE_TOOLS</span> <span class="op">=</span> <span class="op">(</span><span class="str">&quot;llm-prompts&quot;</span><span class="op">,</span> <span class="op">*</span><span class="nam">REQUIRED_TOOLS</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run"><span class="n"><a id="t39" href="#t39">39</a></span><span class="t"><span class="nam">CORE_TOOLS</span> <span class="op">=</span> <span class="nam">telemetry_core</span><span class="op">.</span><span class="nam">TRACKED</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run"><span class="n"><a id="t40" href="#t40">40</a></span><span class="t"><span class="nam">REQUIRED_TOOLS</span> <span class="op">=</span> <span class="nam">CORE_TOOLS</span><span class="op">[</span><span class="num">1</span><span class="op">:</span><span class="op">]</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t41" href="#t41">41</a></span><span class="t"><span class="nam">VENV_TOOLS</span> <span class="op">=</span> <span class="op">(</span><span class="str">&quot;pytest&quot;</span><span class="op">,</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t42" href="#t42">42</a></span><span class="t"><span class="nam">PROMPTS</span> <span class="op">=</span> <span class="nam">Path</span><span class="op">(</span><span class="str">&quot;src/llm_prompts/prompts&quot;</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t43" href="#t43">43</a></span><span class="t"><span class="nam">ORIGIN_REFS</span> <span class="op">=</span> <span class="op">(</span><span class="str">&quot;origin/HEAD&quot;</span><span class="op">,</span> <span class="str">&quot;origin/main&quot;</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
@@ -630,7 +630,7 @@
             <a class="nav" href="z_79ae42da48a02a6d_command_py.html">&#xbb; next</a>
             &nbsp; &nbsp; &nbsp;
             <a class="nav" href="https://coverage.readthedocs.io/en/7.17.5">coverage.py v7.17.5</a>,
-            created at 2026-11-30 18:02 +0000
+            created at 2026-11-30 18:12 +0000
         </p>
     </div>
 </footer>
