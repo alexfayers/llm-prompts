@@ -1,0 +1,32 @@
+id = "feature-codemode"
+level = "heavy"
+agents = ["pi"]
+workspace = "tiny-py"
+project = "demo"
+prompt = "in one codemode script, read fetch.py, test_fetch.py, errors.py and README.md, then quote the first line of each. dont change any files"
+
+[[check]]
+kind = "tool_called"
+name = "codemode"
+args_regex = "(?s)(?=.*fetch\\.py)(?=.*test_fetch\\.py)(?=.*errors\\.py)(?=.*README\\.md)"
+
+[[check]]
+kind = "files_unchanged"
+path = "."
+
+# Budgets from local passing benchmark runs: pi 2 passing runs: peak 5 turns and 51s (20261130-0406-bacb). Tokens and cost have 30% headroom. Time and turns are padded for variance (+19s, +2 turns).
+[[check]]
+kind = "max_time"
+seconds = 70
+
+[[check]]
+kind = "max_turns"
+count = 7
+
+[[check]]
+kind = "max_tokens"
+count = 243242
+
+[[check]]
+kind = "max_cost"
+cents = 11
