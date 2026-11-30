@@ -62,7 +62,7 @@ const usageOf = (usage: Event | undefined): Usage | undefined => {
 const usageText = (usage: Usage | undefined, window: number | undefined, paint: Paint): string => {
 	if (!usage) return "";
 	const bigContext = window !== undefined && usage.context > window / 2;
-	return (bigContext ? paint.fg("warning", ` · ctx ${tokens(usage.context)}/${tokens(window)}`) : "") + (usage.cache < LOW_CACHE ? paint.fg("error", ` · cache ${Math.round(usage.cache * 100)}%`) : "");
+	return paint.fg(bigContext ? "warning" : "dim", ` · ctx ${tokens(usage.context)}${window ? `/${tokens(window)}` : ""}`) + (usage.cache < LOW_CACHE ? paint.fg("error", ` · cache ${Math.round(usage.cache * 100)}%`) : "");
 };
 /** A cold worker's model, found through its provider/id string. */
 export const findModel = (model: string, registry: ExtensionContext["modelRegistry"] | undefined) => {
@@ -166,9 +166,9 @@ export class LiveView {
 			if (!isLive(run)) return fit(paint.fg("dim", `${prefix}${FINISH_GLYPH[run.state] ?? "\u2717"} ${run.name} ${roleTag(run, PLAIN)} ${run.state}`));
 			const activity = this.activity.get(run.id);
 			const turns = activity?.turns ?? 0;
-			const glyph = run.state === "landing" ? paint.fg("success", "↳") : paint.fg("accent", frame);
+			const glyph = run.queued ? paint.fg("dim", "○") : run.state === "landing" ? paint.fg("success", "↳") : paint.fg("accent", frame);
 			const counted = this.registry.get(run.id) ? ` · ${turns} turn${turns === 1 ? "" : "s"}` : "";
-			const meta = paint.fg("dim", `${elapsed(now - run.startedAt)}${counted}${targetText(run)}`) + usageText(activity?.usage, windowFor(run, this.modelRegistry, this.window), paint) + (run.state === "landing" ? paint.fg("dim", " · landing") : "") + (run.next ? paint.fg("dim", ` · next: ${run.next}`) : "");
+			const meta = paint.fg("dim", `${run.queued ? "queued" : `${elapsed(now - run.startedAt)}${counted}`}${targetText(run)}`) + usageText(activity?.usage, windowFor(run, this.modelRegistry, this.window), paint) + (run.state === "landing" ? paint.fg("dim", " · landing") : "") + (run.next ? paint.fg("dim", ` · next: ${run.next}`) : "");
 			const head = `${prefix}${glyph} ${paint.fg("accent", paint.bold(run.name))} ${roleTag(run, paint)}`;
 			const details = `${meta}${activity?.last ? `  ${paint.fg("muted", activity.last)}` : ""}`;
 			return fit(Number.isFinite(width) ? `${head} ${truncateToWidth(details, Math.max(0, width - visibleWidth(head) - 1))}` : `${head} ${details}`);

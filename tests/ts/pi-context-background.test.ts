@@ -38,6 +38,13 @@ describe("Background", () => {
 		assert.deepEqual((sent[0][0] as any).details, { forks: [{ name: "a", outcome: "done", state: "done", ref: "rc" }], footer: "1 fork still running." });
 	});
 
+	test("the digest footer counts queued forks apart from running ones", () => {
+		registry.start(run("c", { queued: { message: "m", resume: false } }));
+		background.capacity = { limit: () => 2, ready: () => [] };
+		background.finish(ctx(), "a", done(), "OUTCOME done ref:rc");
+		assert.equal(sent[0][0].content, "[fork a done] ref rc\n1 fork still running, 1 queued. [slots: 1 free]");
+	});
+
 	test("the asks of a finished run are left in its digest line and not pinned, as they are for main", () => {
 		background.finish(ctx(), "a", { state: "blocked", outcome: "blocked-on-user", ref: "rc" }, "OUTCOME blocked-on-user ref:rc\nASK: A or B?\nASK: keep it?");
 		assert.deepEqual(openAsks(appended), []);
@@ -364,6 +371,12 @@ describe("hooks", () => {
 			assert.equal(notes(), undefined);
 			mock.timers.setTime(112 * MINUTE);
 			assert.match(notes()?.[0], /after 12m/);
+		});
+
+		test("a queued fork is not noted while it waits for a slot", () => {
+			registry.update("a", { queued: { message: "m", resume: false } });
+			mock.timers.setTime(120 * MINUTE);
+			assert.equal(notes(), undefined);
 		});
 
 		test("a fork is not noted while an llm-prompts watch call runs, and is again once it ends", () => {
