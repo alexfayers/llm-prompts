@@ -16,7 +16,9 @@ from urllib.request import Request, urlopen
 from .exit_reason import ExitReason
 
 _CREDENTIAL_QUERY = "protocol=https\nhost=github.com\n\n"
-_REMOTE_REPO = re.compile(r"[/:]([^/:]+)/([^/:]+?)(?:\.git)?/?$")
+_REMOTE_REPO = re.compile(
+    r"^(?:git\+)?(?:[a-z+]+://)?(?:[^/@]+@)?([^/:@]+)[/:]([^/:]+)/([^/:@#?]+?)(?:\.git)?/?(?:[@#?].*)?$"
+)
 _API_URL = "https://api.github.com"
 _API_VERSION = "2022-11-28"
 _REQUEST_TIMEOUT_SECONDS = 30
@@ -64,6 +66,12 @@ def _remote_url(repo: Path, remote: str) -> str | None:
     return completed.stdout.strip() if completed.returncode == 0 else None
 
 
+def parse_remote(url: str) -> tuple[str, str, str] | None:
+    """Return the (host, owner, name) of a git remote or tool source URL, or None when it names no repo."""
+    match = _REMOTE_REPO.match(url)
+    return match.groups() if match else None  # type: ignore[return-value]
+
+
 def base_remote_url(repo: Path) -> str:
     """Return the URL of ``repo``'s upstream remote, else origin, else ""."""
     return _remote_url(repo, "upstream") or _remote_url(repo, "origin") or ""
@@ -72,13 +80,13 @@ def base_remote_url(repo: Path) -> str:
 @cache
 def base_repo(repo: Path) -> tuple[str, str]:
     """Return the (owner, name) of ``repo``'s upstream remote, else origin."""
-    match = _REMOTE_REPO.search(base_remote_url(repo))
-    if match is None:
+    parsed = parse_remote(base_remote_url(repo))
+    if parsed is None:
         raise ExitReason(
             "no_github_remote",
             f"Cannot find the GitHub repository of {repo} from its remotes.",
         )
-    return match.group(1), match.group(2)
+    return parsed[1], parsed[2]
 
 
 def request(method: str, path: str, payload: Any = None) -> Any:

@@ -41,8 +41,7 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm type-check
+      - run: just type-check-ts
 
   test:
     if: github.head_ref != 'release-please--branches--main'
@@ -128,7 +127,7 @@ jobs:
           persist-credentials: false
       - id: changed
         run: |
-          if git diff --quiet HEAD^1 HEAD -- src/llm_prompts/prompts/pi/settings.json .github/scripts/check-pi-pins.js; then
+          if git diff --quiet HEAD^1 HEAD -- src/llm_prompts/prompts/pi/settings.json .github/scripts/check-pi-pins.js package.json; then
             echo "run=false" >> "$GITHUB_OUTPUT"
           else
             echo "run=true" >> "$GITHUB_OUTPUT"

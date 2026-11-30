@@ -20,7 +20,7 @@ from typing import Any, Literal
 
 from cline_hooks.core.user_install import DEV_BIN_DIR_ENV
 
-from llm_prompts import setup
+from llm_prompts import setup, telemetry_core
 from llm_prompts.benchmark import paths
 from llm_prompts.benchmark.agents import AGENTS
 from llm_prompts.benchmark.agents.adapter import VariantBuildError
@@ -36,8 +36,8 @@ REF_MARKER = ".ref"
 IN_USE_LOCK = ".in-use.lock"
 BUILD_LOCK = ".build.lock"
 PLACEHOLDER_MEMORY_URL = "http://127.0.0.1:1/mcp"
-REQUIRED_TOOLS = ("cline-hooks", "mcp-memory")
-CORE_TOOLS = ("llm-prompts", *REQUIRED_TOOLS)
+CORE_TOOLS = telemetry_core.TRACKED
+REQUIRED_TOOLS = CORE_TOOLS[1:]
 VENV_TOOLS = ("pytest",)
 PROMPTS = Path("src/llm_prompts/prompts")
 ORIGIN_REFS = ("origin/HEAD", "origin/main")

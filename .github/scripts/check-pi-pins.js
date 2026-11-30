@@ -3,6 +3,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
+const PACKAGE_JSON = path.join(__dirname, '../../package.json');
 const SETTINGS = path.join(__dirname, '../../src/llm_prompts/prompts/pi/settings.json');
 const PI_PACKAGE = '@earendil-works/pi-coding-agent';
 const NPM_PREFIX = 'npm:';
@@ -22,8 +23,11 @@ function readPins(settings) {
   );
 }
 
-function findProblems({ pins, piVersion, installed, commands }) {
+function findProblems({ pins, piVersion, typeCheckVersion, installed, commands }) {
   const problems = [];
+  if (typeCheckVersion !== pins.get(PI_PACKAGE)) {
+    problems.push(`${PI_PACKAGE} is pinned to ${pins.get(PI_PACKAGE)} but package.json has ${typeCheckVersion}`);
+  }
   for (const [name, version] of pins) {
     const actual = name === PI_PACKAGE ? piVersion : installed.get(name);
     if (actual !== version) {
@@ -94,7 +98,8 @@ function main() {
         return [name, fs.existsSync(manifest) ? JSON.parse(fs.readFileSync(manifest, 'utf8')).version : undefined];
       }),
     );
-    const problems = findProblems({ pins, piVersion, installed, commands: reply.data.commands });
+    const typeCheckVersion = JSON.parse(fs.readFileSync(PACKAGE_JSON, 'utf8')).devDependencies[PI_PACKAGE];
+    const problems = findProblems({ pins, piVersion, typeCheckVersion, installed, commands: reply.data.commands });
     if (problems.length > 0) {
       throw new Error(problems.join('\n'));
     }

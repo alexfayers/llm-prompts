@@ -35,7 +35,7 @@ from urllib.request import url2pathname
 
 from jinja2 import TemplateError
 
-from . import console
+from . import console, telemetry_core
 from .claude_models import catalogue
 from .colors import paint
 from .console import LogLevel, log
@@ -1025,7 +1025,16 @@ _GATING_FRONTMATTER_KEYS = {
     *(_override_key(t, k) for t in AGENT_CLASSES for k in _TARGET_GATING_KEYS),
 }
 
-_AGENT_ROLES = ("coordinator", "reasoner", "worker", "surveyor", "reviewer")
+_AGENT_ROLES = tuple(
+    sorted(
+        {
+            frontmatter["name"]
+            for source in (Path(__file__).parent / "prompts").glob("*/agents/*.md")
+            if (frontmatter := parse_frontmatter(source.read_text(encoding="utf-8"))[1])
+            and frontmatter.get("omitClaudeMd") != "true"
+        }
+    )
+)
 _RULE_ROLES = frozenset({"lead", *_AGENT_ROLES})
 _MAIN_AUDIENCE = "main"
 _WRITER_AUDIENCE = "writer"
@@ -1034,6 +1043,7 @@ _LOAD_WHEN_PREFIX = "when:"
 _PATHS_PREFIX = "paths:"
 _MAIN_ONLY_KEY = "audience:main"
 _CONDITIONAL_RULES_FILE = "conditional-rules.json"
+_TELEMETRY_SPOOL_FILE = "telemetry-spool.json"
 
 
 def _migrated(declared: dict[str, Any], label: str = "") -> dict[str, Any]:
@@ -3592,6 +3602,24 @@ def _install_pi_lead_rules(agent: _Agent, bundle: _PiRuleBundle) -> set[str]:
     return installed
 
 
+def _write_pi_telemetry_spool(agent: _Agent) -> str:
+    """Record the telemetry spool folder for pi's session-telemetry extension.
+
+    Args:
+        agent: The pi agent configuration.
+
+    Returns:
+        The written filename.
+    """
+    _write_if_changed(
+        agent.dest_dir("rules") / _TELEMETRY_SPOOL_FILE,
+        json.dumps({"dir": str(telemetry_core.spool_dir())}, indent=2) + "\n",
+        _TELEMETRY_SPOOL_FILE,
+        "rules",
+    )
+    return _TELEMETRY_SPOOL_FILE
+
+
 def _previous_pi_bundle_files(
     previous_manifest: "dict[str, AgentManifest]", agents_dir: Path, agents_md: Path
 ) -> list[str]:
@@ -5958,7 +5986,7 @@ def main(
                         & {Path(f).name for f in previous_pi_bundle}
                         if pi_bundle_held
                         else _install_pi_lead_rules(agent, pi_bundle)
-                    )
+                    ) | {_write_pi_telemetry_spool(agent)}
                 elif subdir == "rules":
                     installed = agent.install_rules(
                         shared_src,

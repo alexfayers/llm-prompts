@@ -1,5 +1,3 @@
-import shutil
-import subprocess
 import sys
 from pathlib import Path
 
@@ -8,11 +6,6 @@ import pytest
 from llm_prompts import tool_paths
 from llm_prompts.benchmark.cell import audit
 from llm_prompts.services import services
-
-TELEMETRY_TS = (
-    Path(__file__).parents[1]
-    / "src/llm_prompts/prompts/pi/extensions/session-telemetry.ts"
-)
 
 
 @pytest.fixture(autouse=True)
@@ -75,38 +68,3 @@ def test_audit_falls_back_to_the_existing_database() -> None:
 
 def test_audit_falls_back_to_the_shared_root_database() -> None:
     assert audit.live_memory()[0] == services().memory_databases[0]
-
-
-@pytest.mark.real_io
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
-@pytest.mark.parametrize(
-    "env",
-    [
-        {},
-        {"XDG_DATA_HOME": "/xdg"},
-        {"XDG_STATE_HOME": "/xdg-state"},
-        {"LLM_PROMPTS_HOME": "/override"},
-        {"LLM_PROMPTS_HOME": "~/under-home"},
-        {"LLM_PROMPTS_HOME": "/override", "XDG_DATA_HOME": "/xdg"},
-    ],
-)
-def test_pi_telemetry_spool_matches_tool_paths(
-    env: dict[str, str], fake_home: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    source = TELEMETRY_TS.read_text()
-    start = source.index("const spoolDir = ")
-    spool_dir = source[start : source.index(";\n", start)].removeprefix("const ")
-    script = (
-        'const path = require("path"), os = require("os");'
-        f"const {spool_dir}; process.stdout.write(spoolDir());"
-    )
-    for name, value in env.items():
-        monkeypatch.setenv(name, value)
-
-    spool = subprocess.run(
-        ["node", "-e", script], capture_output=True, text=True, check=True
-    ).stdout
-
-    assert (
-        Path(spool) == tool_paths.tool_dir("llm-prompts", "state") / "telemetry-spool"
-    )

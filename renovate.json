@@ -22,6 +22,14 @@
       "groupName": "pi extensions",
       "groupSlug": "pi-extensions",
       "separateMajorMinor": false
+    },
+    {
+      "matchPackageNames": [
+        "@earendil-works/pi-coding-agent"
+      ],
+      "groupName": "pi extensions",
+      "groupSlug": "pi-extensions",
+      "separateMajorMinor": false
     }
   ]
 }

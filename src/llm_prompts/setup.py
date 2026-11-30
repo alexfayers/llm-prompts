@@ -20,16 +20,13 @@ from typing import Any, NamedTuple
 from urllib.parse import unquote, urlparse
 
 from . import home, telemetry_core
+from .config_file import config_path, load_config
 from .exit_reason import ExitReason
 from .network import run_with_retries
 from .python_argv import python_argv
 from .squash_subject import squash_pr_number
 
-
-def config_path() -> Path:
-    """Return the path of the llm-prompts config file."""
-    return home.config_dir() / "config.toml"
-
+__all__ = ["config_path"]
 
 GIT_TIMEOUT = 30
 _OWN_PACKAGE = "llm-prompts"
@@ -59,18 +56,11 @@ _DEFAULT_CONFIG = """\
 # Agent sessions run `llm-prompts update` in the background when updates exist.
 # Add `[update]` with `auto = false` to turn that off.
 
-[[tools]]
-name = "llm-prompts"
-source = "git+https://github.com/alexfayers/llm-prompts.git"
-
-[[tools]]
-name = "cline-hooks"
-source = "git+https://github.com/alexfayers/cline-hooks.git"
-
-[[tools]]
-name = "mcp-memory"
-source = "git+https://github.com/alexfayers/mcp-memory.git"
 """
+_DEFAULT_CONFIG += "\n".join(
+    f'[[tools]]\nname = "{name}"\nsource = "git+https://github.com/alexfayers/{name}.git"\n'
+    for name in telemetry_core.TRACKED
+)
 
 
 def _is_local_path(source: str) -> bool:
@@ -1020,17 +1010,12 @@ def _repair_unstartable(env: SharedEnv) -> bool:
 
 def read_config() -> dict[str, Any]:
     """Return the parsed config file, or an empty dict when it does not exist."""
-    if not config_path().exists():
-        return {}
     try:
-        config: dict[str, Any] = tomllib.loads(
-            config_path().read_text(encoding="utf-8")
-        )
+        return load_config(config_path())
     except tomllib.TOMLDecodeError as error:
         raise ExitReason(
             "config_invalid", f"{config_path()} is not valid TOML: {error}"
         ) from None
-    return config
 
 
 _URL_USERINFO = re.compile(r"(?<=://)[^/@\s]+(?=@)")

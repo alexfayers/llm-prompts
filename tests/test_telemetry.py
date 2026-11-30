@@ -9,7 +9,6 @@ import json
 import os
 import platform
 import re
-import shutil
 import subprocess
 import sys
 import time
@@ -1072,57 +1071,6 @@ SESSION = {
 def _fresh_record(isolated_config_dir: Path) -> None:
     record = {"install_id": "synthetic-id", "opted_out": False, "at": time.time()}
     (isolated_config_dir / "telemetry.json").write_text(json.dumps(record))
-
-
-_SPOOL_SESSION = """
-const { default: ext } = await import(process.argv[1]);
-const handlers = {};
-ext({ on: (name, fn) => (handlers[name] = fn) });
-handlers.session_start({ reason: "startup" });
-const usage = { input: 1, cacheRead: 0, cacheWrite: 0, cost: { total: 0 } };
-handlers.message_end({ message: { role: "assistant", provider: "p", model: "m", usage } });
-handlers.session_shutdown({ reason: "quit" });
-"""
-
-
-@pytest.mark.real_io
-@pytest.mark.skipif(shutil.which("node") is None, reason="node missing")
-@pytest.mark.parametrize(
-    "env",
-    [{}, {"XDG_STATE_HOME": "state"}, {"LLM_PROMPTS_HOME": "~/root"}, "old-paths"],
-    ids=["default", "xdg", "home-env", "old-paths"],
-)
-def test_the_pi_extension_spools_where_the_flush_reads(
-    isolated_home: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    env: dict[str, str] | str,
-) -> None:
-    if env == "old-paths":
-        monkeypatch.setattr("llm_prompts.home._HOME._on_old_paths", {(None, "state")})
-    for name, value in (env if isinstance(env, dict) else {}).items():
-        monkeypatch.setenv(
-            name, str(isolated_home / value) if value == "state" else value
-        )
-    extension = (
-        Path(telemetry.__file__).parent / "prompts/pi/extensions/session-telemetry.ts"
-    )
-
-    subprocess.run(
-        [
-            shutil.which("node") or "node",
-            "--input-type=module",
-            "-e",
-            _SPOOL_SESSION,
-            str(extension),
-        ],
-        env={**os.environ, "PATH": str(tmp_path)},
-        cwd=tmp_path,
-        check=True,
-    )
-
-    [spooled] = telemetry_core.spool_dir().glob("*.json")
-    assert json.loads(spooled.read_text())["kind"] == "pi-stats"
 
 
 def test_a_spooled_pi_session_posts_its_numbers_under_its_own_id_and_time(
