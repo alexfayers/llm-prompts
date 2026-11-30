@@ -12,6 +12,7 @@ from typing import Literal
 from llm_prompts import size_report
 from llm_prompts.benchmark.agents import AGENTS
 from llm_prompts.benchmark.fail_fast import SETUP_ERROR
+from llm_prompts.benchmark.scenarios.checks import BUDGET_CHECKS
 from llm_prompts.benchmark.types import Agent, Gate, Level, ResultRow
 from llm_prompts.size_limits import COLLECTION_BYTES
 
@@ -202,6 +203,8 @@ class Report:
     b_drop: tuple[str, ...] = ()
     features: tuple[str, ...] = ()
     ablation: AblationVerdict | None = None
+    min_pass_rate: float | None = None
+    absolute_breaches: tuple[str, ...] = ()
 
 
 def b_label(report: Report) -> str:
@@ -521,6 +524,41 @@ def verdict(rows: Sequence[ResultRow], deltas: Sequence[ScenarioDelta]) -> Verdi
     ):
         return "incomplete"
     return "regressed" if regressed(deltas) else "ok"
+
+
+def absolute_breaches(
+    rows: Sequence[ResultRow], min_pass_rate: float
+) -> tuple[str, ...]:
+    """Return one line per scenario and agent whose pass rate is below ``min_pass_rate``, with the details of its failed budget checks."""
+    groups: dict[tuple[str, Agent], list[ResultRow]] = defaultdict(list)
+    for row in rows:
+        if not row.skipped and not row.startup_error:
+            groups[row.scenario, row.agent].append(row)
+    lines = []
+    for (scenario, agent), group in groups.items():
+        passed = sum(row.passed for row in group)
+        if passed < min_pass_rate * len(group):
+            over = dict.fromkeys(
+                check.detail
+                for row in group
+                for check in row.checks
+                if check.kind in BUDGET_CHECKS and not check.passed
+            )
+            lines.append(
+                f"{scenario} {agent}: pass rate {passed}/{len(group)} below minimum {min_pass_rate:.0%}"
+                + "".join(f", {detail}" for detail in over)
+            )
+    return tuple(lines)
+
+
+def absolute_verdict(
+    rows: Sequence[ResultRow],
+    deltas: Sequence[ScenarioDelta],
+    breaches: Sequence[str],
+) -> Verdict:
+    """Return the gate verdict for a run without an A side: ``regressed`` when any ``breaches`` remain."""
+    result = verdict(rows, deltas)
+    return "regressed" if result == "ok" and breaches else result
 
 
 def ablation_verdict(

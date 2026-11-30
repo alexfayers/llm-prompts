@@ -45,6 +45,7 @@ def footer_text(report: Report) -> str:
     """Return the usage, prompt size and outcome lines that end the console summary."""
     return "\n".join(
         [
+            *(f"Gate breach: {line}" for line in report.absolute_breaches),
             usage_summary(report.usage),
             "Prompt size: not compared"
             if report.prompt_size_missing

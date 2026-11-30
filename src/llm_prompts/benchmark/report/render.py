@@ -268,15 +268,17 @@ def render(report: Report) -> str:
         else "No scenarios ran."
     )
     gate = GATE_TEXT.get(report.verdict, report.verdict)
+    breaches = (*found.breaches, *report.absolute_breaches)
     parts = [
-        f"# Benchmark {report.a} -> {b_label(report)}",
+        f"# Benchmark {b_label(report)}"
+        if report.min_pass_rate is not None
+        else f"# Benchmark {report.a} -> {b_label(report)}",
         (
             f"Run {report.run_id}, level {report.level}, agents {', '.join(report.agents)}. Gate: {gate}."
             + (f" Ablation: {report.ablation}." if report.ablation else "")
             + (
-                "\n\n"
-                + "\n".join(["Gate breaches:", *(f"- {b}" for b in found.breaches)])
-                if found.breaches
+                "\n\n" + "\n".join(["Gate breaches:", *(f"- {b}" for b in breaches)])
+                if breaches
                 else ""
             )
             + (
@@ -303,9 +305,10 @@ def to_json(report: Report) -> str:
         "schema": 1,
         **asdict(report),
         "summary": outcome_summary(report).splitlines(),
-        "gate_breaches": gate_breaches(report.scenarios),
+        "gate_breaches": [*gate_breaches(report.scenarios), *report.absolute_breaches],
         "gate_notes": gate_notes(report.scenarios),
     }
+    del data["absolute_breaches"]
     data["usage"]["cache_hit_ratio"] = report.usage.cache_hit_ratio
     data["usage"]["cost_per_pass_usd"] = report.usage.cost_per_pass_usd
     for entry, delta in zip(data["scenarios"], report.scenarios, strict=True):

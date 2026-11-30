@@ -13,6 +13,8 @@ from llm_prompts.benchmark.report.compare import (
     Usage,
     Verdict,
     ablation_verdict,
+    absolute_breaches,
+    absolute_verdict,
     gate_breaches,
     gate_notes,
     outcome_summary,
@@ -22,7 +24,7 @@ from llm_prompts.benchmark.report.compare import compare as compare_rows
 from llm_prompts.benchmark.report.compare import usage as usage_of
 from llm_prompts.benchmark.report.compare import verdict as verdict_of
 from llm_prompts.benchmark.report.render import render, to_json
-from llm_prompts.benchmark.report.terminal import summary, summary_table
+from llm_prompts.benchmark.report.terminal import footer_text, summary, summary_table
 from llm_prompts.benchmark.types import DEFAULT_GATE, JsonValue, ResultRow
 
 Rows = list[dict[str, JsonValue]]
@@ -65,6 +67,42 @@ def full_report(
 ) -> Report:
     deltas = compare(rows)
     return Report("r2", "a", "b", "light", ("pi",), verdict(rows, deltas), tuple(deltas), sizes, None, usage(rows))  # fmt: skip
+
+
+def absolute_report(rows: Rows, rate: float) -> Report:
+    breaches = absolute_breaches(parsed(rows), rate)
+    deltas = compare(rows)
+    return replace(
+        full_report(rows),
+        a="",
+        verdict=absolute_verdict(parsed(rows), deltas, breaches),
+        min_pass_rate=rate,
+        absolute_breaches=breaches,
+    )
+
+
+def test_a_partial_pass_rate_that_meets_the_minimum_is_ok() -> None:
+    rows = [row("b"), row("b"), row("b", passed=False)]
+
+    assert absolute_breaches(parsed(rows), 0.6) == ()
+    assert absolute_report(rows, 0.6).verdict == "ok"
+
+
+def test_an_absolute_breach_names_the_failed_budget_and_shows_in_every_output() -> None:
+    over: JsonValue = [
+        {"kind": "max_cost", "passed": False, "detail": "cost $2, limit $1"}
+    ]
+    rows = [{**row("b", passed=False), "checks": over}]
+    report = absolute_report(rows, 1.0)
+    line = "s1 claude: pass rate 0/1 below minimum 100%, cost $2, limit $1"
+
+    assert report.absolute_breaches == (line,)
+    assert report.verdict == "regressed"
+    markdown = render(report)
+    assert markdown.startswith("# Benchmark b\n")
+    assert f"Gate breaches:\n- {line}" in markdown
+    assert f"Gate breach: {line}" in footer_text(report)
+    assert json.loads(to_json(report))["gate_breaches"] == [line]
 
 
 def test_compare_summarises_completed_rows_per_variant() -> None:

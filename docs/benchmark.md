@@ -9,10 +9,12 @@ llm-prompts benchmark --help   # every option and its default
 
 Run it from an llm-prompts checkout. A ref is a commit, a branch or `:worktree`. Side B defaults to `HEAD`, the committed tree. Pass `--b :worktree` to run uncommitted and untracked files too. Each run has its own memory server and config, so yours are never touched. Runs need `sandbox-exec` (macOS) or `bwrap` (Linux), unless `--no-os-sandbox` is given.
 
+With `--absolute`, only ref B runs. The gate checks each scenario's pass rate against `--min-pass-rate`, a fraction above 0 and at most 1 (default 1). Without `--repeats` each scenario runs once, so pass `--repeats` for a rate below 1 to differ from 1. A failed budget check counts as a failure. Prompt size is not compared.
+
 ## Exit codes
 
 - `0`: no regression.
-- `1`: a regression.
+- `1`: a regression, or in an `--absolute` run a pass rate below the minimum.
 - `2`: the run stopped, every run errored, or one side only had startup errors.
 
 ## Output

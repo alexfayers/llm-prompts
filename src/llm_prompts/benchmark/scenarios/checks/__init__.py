@@ -336,6 +336,8 @@ def byte_size(args: Mapping[str, CheckArg], ctx: CheckContext) -> CheckOutcome:
     )
 
 
+BUDGET_CHECKS = ("max_time", "max_turns", "max_tokens", "max_cost")
+
 CHECKS: dict[str, CheckFn] = {
     "judge": judge,
     "tool_called": tool_called,
