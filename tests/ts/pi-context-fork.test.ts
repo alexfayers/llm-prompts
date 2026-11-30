@@ -12,7 +12,7 @@ import { ROLES } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/ro
 import { trackPrefix } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/bridge.ts";
 import { isLive, MAIN_TOOLS_WAIT, MEMBERS_FILE, registryOf, type Run } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/registry.ts";
 import { Background } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/background.ts";
-import { briefReason, coldArgs, coldLabel, KEEP_FINISHED_MS, registerFork, WARM_FORK_MAX_TOKENS, resolveModel, seedEntries, summarizeSession, sweepFinished, NAMED_REF_MAX_CHARS, withNamedRefs } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/fork.ts";
+import { briefReason, coldArgs, coldLabel, KEEP_FINISHED_MS, registerFork, WARM_FORK_MAX_TOKENS, resolveModel, seedEntries, summarizeSession, sweepFinished, NAMED_REF_MAX_CHARS, withNamedRefs, type Summarize } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/fork.ts";
 import { LONG_CACHE_MS } from "../../src/llm_prompts/prompts/pi/extensions/context-fold.ts";
 
 const user = (id: string) => ({ type: "message", id, message: { role: "user", content: id } });
@@ -120,6 +120,15 @@ describe("summarizeSession", () => {
 		assert.equal(await summarizeSession({ model, modelRegistry } as any, [user("u1")] as any), "SUMMARY");
 		assert.deepEqual(streamed, [model]);
 	});
+
+	test("passes the usage of the summary call to onUsage", async () => {
+		const model = { provider: "acme", id: "m", api: "acme-api", maxTokens: 1000, reasoning: false };
+		const usage = { input: 7, output: 3, cacheRead: 0, cacheWrite: 0, totalTokens: 10, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.25 } };
+		const modelRegistry = { streamSimple: () => ({ result: async () => ({ role: "assistant", content: [{ type: "text", text: "SUMMARY" }], stopReason: "stop", usage }) }) };
+		const seen: unknown[] = [];
+		await summarizeSession({ model, modelRegistry } as any, [user("u1")] as any, (used) => seen.push(used));
+		assert.deepEqual(seen, [usage]);
+	});
 });
 
 describe("coldArgs", () => {
@@ -194,7 +203,7 @@ async function settle(started: any, appended: unknown[][], sent: any[][]): Promi
 	return { content: [{ type: "text", text }], details: { ...started.details, ...run, digest } };
 }
 
-async function start(params: Record<string, unknown>, cwd = process.cwd(), main = { activeTools: ["read", "codemode"], allTools: MAIN_TOOLS }, appendEntry?: () => void, contextTokens?: number, summarize: () => Promise<string> = async () => "SUMMARY OF MAIN", signal?: AbortSignal) {
+async function start(params: Record<string, unknown>, cwd = process.cwd(), main = { activeTools: ["read", "codemode"], allTools: MAIN_TOOLS }, appendEntry?: () => void, contextTokens?: number, summarize: Summarize = async () => "SUMMARY OF MAIN", signal?: AbortSignal) {
 	const tools: Record<string, any> = {};
 	const appended: unknown[][] = [];
 	const sent: any[][] = [];
@@ -328,6 +337,23 @@ describe("fork tool", () => {
 		assert.match(tool.details.model, /prov\/mod:high/);
 	});
 
+	test("a fork with mode cold starts cold on main's model with a summary of the session", async () => {
+		const { tool } = await fork({ task: "STUB_INSPECT", mode: "cold" });
+		const seen = JSON.parse(tool.content[0].text.split("\n")[0].replace(/^echo: /, ""));
+		assert.equal(seen.args[seen.args.indexOf("--model") + 1], "prov/mod:high");
+		assert.equal(seen.seed, undefined);
+		assert.match(seen.prompt, /SUMMARY OF MAIN[\s\S]*STUB_INSPECT$/);
+		assert.equal(seen.env.mode, "cold");
+		assert.equal((await start({ task: "STUB_INSPECT", name: "labelled", mode: "cold" })).tool.content[0].text, "started fork labelled cold on prov/mod:high with a summary (background)");
+	});
+
+	test("a fork with mode cold and model or from is rejected", async () => {
+		await fork({ task: "STUB_REPORT", name: "modesrc" });
+		for (const other of [{ model: "prov/cheap" }, { from: "modesrc" }]) {
+			assert.match(String((await fork({ task: "x", mode: "cold", ...other })).tool), /mode cold starts on your model: drop (model|from)/);
+		}
+	});
+
 	test("a large fork returns before its summary is written, and forks of one snapshot share the summary call", async () => {
 		let calls = 0;
 		let written!: (summary: string) => void;
@@ -340,6 +366,19 @@ describe("fork tool", () => {
 		const [first, other] = await Promise.all([settle(tool, appended, sent), settle(second, appended, sent)]);
 		assert.equal(calls, 1);
 		for (const reply of [first, other]) assert.match(JSON.parse(reply.content[0].text.split("\n")[0].replace(/^echo: /, "")).prompt, /SHARED SUMMARY/);
+	});
+
+	test("the fork that starts a summary call records its usage in its run files, and a fork sharing the call does not", async () => {
+		let written!: (summary: string) => void;
+		const pending = new Promise<string>((resolve) => (written = resolve));
+		const usage = { input: 7, output: 3, cacheRead: 0, cacheWrite: 0, totalTokens: 10, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.25 } };
+		const summarize: Summarize = (_ctx, _entries, onUsage) => pending.then((text) => (onUsage?.(usage), text));
+		const { tool, launch, appended, sent } = await start({ task: "STUB_INSPECT", name: "used1", mode: "cold" }, process.cwd(), undefined, undefined, undefined, summarize);
+		const second = await launch({ task: "STUB_INSPECT", name: "used2", mode: "cold" }, "call-id");
+		written("SUMMARY");
+		const replies = await Promise.all([settle(tool, appended, sent), settle(second, appended, sent)]);
+		const recorded = replies.map((reply) => JSON.parse(reply.content[0].text.split("\n")[0].replace(/^echo: /, "")).summaryUsage);
+		assert.deepEqual(recorded, [usage, undefined]);
 	});
 
 	test("a large fork keeps running when its tool call aborts after it launched", async () => {
@@ -1393,6 +1432,20 @@ describe("fork tool", () => {
 			written("LATE");
 			await new Promise((resolve) => setTimeout(resolve, 200));
 			assert.equal(git(repo, "branch", "--list", "fork/bigw"), "");
+		});
+
+		test("a large writer cancelled while its worktree is made leaves no run files", async () => {
+			let written!: (summary: string) => void;
+			const usage = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.1 } };
+			const summarize: Summarize = (_ctx, _entries, onUsage) => new Promise<string>((resolve) => (written = (text) => (onUsage?.(usage), resolve(text))));
+			const runs = path.join(agentDir, "pi-context");
+			const before = new Set(fs.readdirSync(runs));
+			const { tools, ctx } = await start({ task: "STUB_WRITE", role: "writer", name: "bigfiles", mode: "cold" }, repo, undefined, undefined, undefined, summarize);
+			written("LATE");
+			await new Promise((resolve) => setImmediate(resolve));
+			await tools.fork_cancel.execute("c", { name: "bigfiles" }, undefined, undefined, ctx);
+			await new Promise((resolve) => setTimeout(resolve, 500));
+			assert.deepEqual(fs.readdirSync(runs).filter((entry) => !before.has(entry) && entry !== "worktrees"), []);
 		});
 
 		test("fork_resume with a task continues a cancelled writer in its kept worktree, with its session", async () => {

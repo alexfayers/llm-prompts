@@ -59,6 +59,19 @@ def test_a_cold_run_gives_a_plain_fork_the_model_and_thinking_of_the_session(
     assert out == {"result": None, "input": {"task": "t", "model": "p/m:low"}}
 
 
+def test_a_cold_summary_run_starts_a_plain_fork_cold_with_a_summary(
+    tmp_path: Path,
+) -> None:
+    out = _call(
+        tmp_path,
+        "fork",
+        {"task": "t", "model": "x"},
+        '{"warm": false, "summary": true}',
+    )
+
+    assert out == {"result": None, "input": {"task": "t", "mode": "cold"}}
+
+
 def test_a_warm_run_takes_the_model_off_a_plain_fork(tmp_path: Path) -> None:
     out = _call(tmp_path, "fork", {"task": "t", "model": "x"}, '{"warm": true}')
 

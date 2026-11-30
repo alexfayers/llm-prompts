@@ -383,6 +383,24 @@ def test_each_fork_reports_its_own_cost_and_model_calls(tmp_path: Path) -> None:
     ]
 
 
+def test_a_fork_adds_the_summary_call_it_started_with_to_its_cost(
+    tmp_path: Path,
+) -> None:
+    files = _fork_files(
+        tmp_path, None, {"type": "message", "id": "f0", "message": _reply(0.5)}
+    )
+    summary = {"input": 4, "output": 2, "cost": {"total": 0.25}}
+    (files / "summary-usage.json").write_text(json.dumps(summary))
+
+    trace = PiAdapter().add_delegates(make_trace(cost_usd=1.0), tmp_path, 0)
+
+    assert (trace.fork_costs_usd, trace.cost_usd, trace.tokens.input) == (
+        (0.75,),
+        1.75,
+        5,
+    )
+
+
 def test_a_fork_with_a_call_of_unknown_cost_reports_no_cost(tmp_path: Path) -> None:
     unpriced = {**_reply(0.0), "usage": {"input": 1, "output": 2}}
     _fork_files(

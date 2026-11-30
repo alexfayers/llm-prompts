@@ -80,6 +80,7 @@ async function replyTo(text) {
 		seed: seed && readFileSync(seed, "utf8").trim().split("\n").map((line) => JSON.parse(line)),
 		card: card && readFileSync(card, "utf8"),
 		leadPrefix: existsSync(`${dirname(handshake)}/lead-prefix.json`) ? JSON.parse(readFileSync(`${dirname(handshake)}/lead-prefix.json`, "utf8")) : undefined,
+		summaryUsage: existsSync(`${dirname(handshake)}/summary-usage.json`) ? JSON.parse(readFileSync(`${dirname(handshake)}/summary-usage.json`, "utf8")) : undefined,
 		prompt: text,
 		env: { role: process.env.PI_CONTEXT_ROLE, runId: process.env.PI_CONTEXT_RUN_ID, mode: process.env.PI_CONTEXT_FORK_MODE, worktree: process.env.PI_CONTEXT_WORKTREE, permissionParent: process.env.PI_SUBAGENT_PARENT_SESSION, membersFile: process.env.PI_CONTEXT_MEMBERS_FILE, cacheRetention: process.env.PI_CACHE_RETENTION },
 	});

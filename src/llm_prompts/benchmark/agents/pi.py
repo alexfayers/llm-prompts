@@ -47,6 +47,7 @@ HOOK_MESSAGE_TYPE = "cline-hooks"
 DELEGATION_TOOLS = ("fork", "fork_resume", "fork_steer", "fork_cancel")
 FEATURE_EXTENSIONS = ("test-output-fold",)
 FORK_MODE = "warm-fork"
+FORK_SUMMARY_MODE = "warm-fork-summary"
 FEATURE_OFF_ENV = {
     "context-fold": {"CONTEXT_FOLD": "off"},
     "delegate-checkpoint-nudge": {"PI_CONTEXT_CHECKPOINT_NUDGE": "off"},
@@ -55,12 +56,14 @@ CACHE_WARMING = "cache-warming"
 FEATURES = (
     *FEATURE_EXTENSIONS,
     FORK_MODE,
+    FORK_SUMMARY_MODE,
     *FEATURE_OFF_ENV,
     CACHE_WARMING,
 )
 PERMISSION_CONFIG = Path(".pi/agent/extensions/pi-permission-system/config.json")
 PATH_EDIT_TOOLS = ("edit", "write", "path_write")
 FORK_FILES = Path(".pi/agent/pi-context")
+SUMMARY_USAGE = "summary-usage.json"
 USAGE_KEYS = ("input", "output", "cacheRead", "cacheWrite")
 CONTEXT_KEYS = ("input", "cacheRead", "cacheWrite")
 
@@ -186,7 +189,7 @@ class PiAdapter:
         )
 
     def install_features(self, home: Path, features: Mapping[str, bool]) -> None:
-        """Drop the extensions of the features that ``features`` turns off, turn cache warming off when it turns that off, and run every fork warm or cold as ``features`` sets the warm fork."""
+        """Drop the extensions of the features that ``features`` turns off, turn cache warming off when it turns that off, and run every fork warm, cold, or cold with a summary as ``features`` sets the warm fork."""
         agent_dir = home / ".pi" / "agent"
         if features.get(CACHE_WARMING, True) is False:
             settings = read_json(agent_dir / "settings.json")
@@ -195,14 +198,22 @@ class PiAdapter:
         for name in FEATURE_EXTENSIONS:
             if features.get(name, True) is False:
                 (agent_dir / "extensions" / f"{name}.ts").unlink(missing_ok=True)
-        if FORK_MODE in features:
+        fork_modes = [
+            name for name in (FORK_MODE, FORK_SUMMARY_MODE) if name in features
+        ]
+        if len(fork_modes) > 1:
+            raise ValueError(
+                f"pi measures one fork feature at a time: drop {fork_modes[1]} or {fork_modes[0]}"
+            )
+        for name in fork_modes:
             extension = resources.files("llm_prompts.benchmark.guard") / "fork_mode.ts"
             (agent_dir / "extensions").mkdir(parents=True, exist_ok=True)
             (agent_dir / "extensions" / "bench-fork-mode.ts").write_text(
                 extension.read_text()
             )
             write_json(
-                agent_dir / "bench-fork-mode.json", {"warm": features[FORK_MODE]}
+                agent_dir / "bench-fork-mode.json",
+                {"warm": features[name], "summary": name == FORK_SUMMARY_MODE},
             )
 
     def copy_logins(self, home: Path) -> tuple[Path, ...]:
@@ -275,7 +286,7 @@ class PiAdapter:
         ]
 
     def add_delegates(self, trace: Trace, home: Path, since: float) -> Trace:
-        """Return ``trace`` with the usage and tool calls that forks wrote to their sessions in ``home`` since ``since``, and the seconds from each fork's spawn, when it wrote its handshake, to its first model call."""
+        """Return ``trace`` with the usage and tool calls that forks wrote to their sessions in ``home`` since ``since``, with the summary call each started with, and the seconds from each fork's spawn, when it wrote its handshake, to its first model call."""
         log = CallLog(BUILTIN_TOOLS)
         usage = list(dataclasses.astuple(trace.tokens))
         cost_usd = trace.cost_usd
@@ -325,6 +336,9 @@ class PiAdapter:
                                     count(message, "timestamp") / 1000,
                                     subagent=True,
                                 )
+            if summary := read_json(handshake.parent / SUMMARY_USAGE, strict=False):
+                cost_usd = _add_usage(usage, summary, cost_usd)
+                fork_cost = _plus(fork_cost, summary)
             if calls:
                 fork_costs.append(fork_cost)
                 fork_calls.append(len(calls))
