@@ -1,7 +1,7 @@
-// Hides the task board and process tools in non-interactive sessions. Turns back on core file tools a resumed main session lost.
+// Hides the task board, process and ask tools in non-interactive sessions. Turns back on core file tools a resumed main session lost.
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-const HEADLESS_HIDDEN = ["tower_do", "tower_do_status", "tower_do_talk", "tower_do_patch", "process"];
+const HEADLESS_HIDDEN = ["tower_do", "tower_do_status", "tower_do_talk", "tower_do_patch", "process", "asks", "ask_user"];
 const ENTRY_TYPE = "hide-tools";
 const CORE = ["read", "bash", "edit", "write"];
 
