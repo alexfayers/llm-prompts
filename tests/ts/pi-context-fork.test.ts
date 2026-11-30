@@ -180,6 +180,13 @@ const eventually = async (done: () => boolean) => {
 	for (let attempt = 0; attempt < 500 && !done(); attempt++) await new Promise((resolve) => setTimeout(resolve, 10));
 };
 
+/** Waits until the fork stub logs in the `modes` file that the child of run `id` started in fork `mode`, and fails if it never does. */
+const childStarted = async (modes: string, id: string, mode = "warm") => {
+	const started = () => fs.existsSync(modes) && fs.readFileSync(modes, "utf8").split("\n").includes(`${id} ${mode}`);
+	await eventually(started);
+	assert.ok(started(), `the child of ${id} never started in ${mode} mode`);
+};
+
 async function withLongRetention<T>(run: () => Promise<T>): Promise<T> {
 	const retention = process.env.PI_CACHE_RETENTION;
 	process.env.PI_CACHE_RETENTION = "long";
@@ -937,20 +944,25 @@ describe("fork tool", () => {
 		});
 
 		test("a fork that the session's end stopped keeps its session, and fork_resume continues it", async () => {
-			const { tools, sent, appended, background, ctx } = await start({ task: "STUB_STEER", name: "cut" });
-			await new Promise((resolve) => setTimeout(resolve, 50));
-			background.shutdown();
-			const run = () => registryOf().all().find((candidate) => candidate.name === "cut");
-			await eventually(() => run()?.state === "lost");
-			await new Promise((resolve) => setTimeout(resolve, 100));
-			assert.equal(fs.existsSync(path.join(run()!.files!, "seed.jsonl")), true);
-			await assert.rejects(tools.fork_resume.execute("r", { name: "nope" }, undefined, undefined, ctx), /no lost fork nope to resume\. Resumable: .*cut/);
-			assert.equal((await tools.fork_resume.execute("r", { name: "cut" }, undefined, undefined, ctx)).content[0].text, "resumed fork cut (background)");
-			await eventually(() => sent.length > 0);
-			assert.equal(run()?.id, registryOf().all().filter((candidate) => candidate.name === "cut").at(-1)?.id);
-			assert.match(JSON.stringify(appended), /echo: Your session stopped before you finished/);
-			await eventually(() => fs.existsSync(path.join(run()!.files!, "finished")));
-			assert.equal(fs.existsSync(path.join(run()!.files!, "finished")), true);
+			const modes = path.join(agentDir, "stopped-modes.log");
+			try {
+				process.env.STUB_MODES = modes;
+				const { tools, sent, appended, background, ctx } = await start({ task: "STUB_STEER", name: "cut" });
+				const run = () => registryOf().all().find((candidate) => candidate.name === "cut");
+				await childStarted(modes, run()!.id);
+				await background.shutdown();
+				assert.equal(run()?.state, "lost");
+				assert.equal(fs.existsSync(path.join(run()!.files!, "seed.jsonl")), true);
+				await assert.rejects(tools.fork_resume.execute("r", { name: "nope" }, undefined, undefined, ctx), /no lost fork nope to resume\. Resumable: .*cut/);
+				assert.equal((await tools.fork_resume.execute("r", { name: "cut" }, undefined, undefined, ctx)).content[0].text, "resumed fork cut (background)");
+				await eventually(() => sent.length > 0);
+				assert.equal(run()?.id, registryOf().all().filter((candidate) => candidate.name === "cut").at(-1)?.id);
+				assert.match(JSON.stringify(appended), /echo: Your session stopped before you finished/);
+				await eventually(() => fs.existsSync(path.join(run()!.files!, "finished")));
+				assert.equal(fs.existsSync(path.join(run()!.files!, "finished")), true);
+			} finally {
+				delete process.env.STUB_MODES;
+			}
 		});
 
 		test("a reload that reload_now requested resumes the forks it ended, and a user reload leaves them lost", async () => {
@@ -958,11 +970,9 @@ describe("fork tool", () => {
 			try {
 				process.env.STUB_MODES = modes;
 				const { sent, background, ctx, handlers } = await start({ task: "STUB_HANG", name: "cut" });
-				await new Promise((resolve) => setTimeout(resolve, 50));
-				background.shutdown();
 				const run = () => registryOf().all().find((candidate) => candidate.name === "cut")!;
-				await eventually(() => run().state === "lost");
-				await new Promise((resolve) => setTimeout(resolve, 100));
+				await childStarted(modes, run().id);
+				await background.shutdown();
 				registryOf().update(run().id, { endedBy: "reload" });
 				await handlers.session_start({ reason: "reload" }, ctx);
 				assert.equal(run().state, "lost");
@@ -970,14 +980,14 @@ describe("fork tool", () => {
 				(globalThis as any)[requested] = true;
 				try {
 					await handlers.session_start({ reason: "reload" }, ctx);
-					await eventually(() => fs.existsSync(modes) && fs.readFileSync(modes, "utf8").split("\n").includes(`${run().id} resume`));
+					await childStarted(modes, run().id, "resume");
 				} finally {
 					delete (globalThis as any)[requested];
 				}
 				assert.deepEqual(fs.readFileSync(modes, "utf8").trim().split("\n"), [`${run().id} warm`, `${run().id} resume`]);
 				assert.equal(run().state, "running");
 				assert.deepEqual(sent.map(([message, options]) => [message.content, options]), [["resumed forks: cut", { deliverAs: "nextTurn" }]]);
-				background.shutdown();
+				await background.shutdown();
 			} finally {
 				delete process.env.STUB_MODES;
 			}
@@ -1018,34 +1028,39 @@ describe("fork tool", () => {
 
 			test("keeps the servers section of a bridged first run when it resumes with its own servers", async () => {
 				settings = {};
-				const { background, ctx, handlers } = await start({ task: "STUB_HANG", name: "cut" });
-				const run = () => registryOf().all().find((candidate) => candidate.name === "cut")!;
-				const handshake = () => JSON.parse(fs.readFileSync(path.join(run().files!, "handshake.json"), "utf8"));
-				await new Promise((resolve) => setTimeout(resolve, 50));
-				assert.ok(handshake().bridge);
-				background.shutdown();
-				await eventually(() => run().state === "lost");
-				registryOf().update(run().id, { endedBy: "reload" });
-				ctx.getSystemPrompt = () => "<mcp_servers>\nsemble (codemode): connected\n</mcp_servers>";
-				(globalThis as any)[Symbol.for("llm-prompts.reload-now.requested")] = true;
+				const modes = path.join(agentDir, "bridged-modes.log");
 				try {
-					await handlers.session_start({ reason: "reload" }, ctx);
+					process.env.STUB_MODES = modes;
+					const { background, ctx, handlers } = await start({ task: "STUB_HANG", name: "cut" });
+					const run = () => registryOf().all().find((candidate) => candidate.name === "cut")!;
+					const handshake = () => JSON.parse(fs.readFileSync(path.join(run().files!, "handshake.json"), "utf8"));
+					await childStarted(modes, run().id);
+					assert.ok(handshake().bridge);
+					await background.shutdown();
+					registryOf().update(run().id, { endedBy: "reload" });
+					ctx.getSystemPrompt = () => "<mcp_servers>\nsemble (codemode): connected\n</mcp_servers>";
+					(globalThis as any)[Symbol.for("llm-prompts.reload-now.requested")] = true;
+					try {
+						await handlers.session_start({ reason: "reload" }, ctx);
+					} finally {
+						delete (globalThis as any)[Symbol.for("llm-prompts.reload-now.requested")];
+					}
+					await eventually(() => run().state === "running");
+					assert.equal(handshake().bridge, undefined);
+					assert.equal(handshake().section, "semble (codemode)");
+					const parentChild = process.env.PI_CONTEXT_CHILD;
+					process.env.PI_CONTEXT_CHILD = path.join(run().files!, "handshake.json");
+					try {
+						const sent = await (await loadExtension("pi-context/index")).fire("context_with_system", { messages: [{ role: "system", content: "p", sections: { mcp_servers: "semble (codemode): connected" } }] });
+						assert.equal(sent.messages[0].sections.mcp_servers, "semble (codemode)");
+					} finally {
+						if (parentChild === undefined) delete process.env.PI_CONTEXT_CHILD;
+						else process.env.PI_CONTEXT_CHILD = parentChild;
+					}
+					await background.shutdown();
 				} finally {
-					delete (globalThis as any)[Symbol.for("llm-prompts.reload-now.requested")];
+					delete process.env.STUB_MODES;
 				}
-				await eventually(() => run().state === "running");
-				assert.equal(handshake().bridge, undefined);
-				assert.equal(handshake().section, "semble (codemode)");
-				const parentChild = process.env.PI_CONTEXT_CHILD;
-				process.env.PI_CONTEXT_CHILD = path.join(run().files!, "handshake.json");
-				try {
-					const sent = await (await loadExtension("pi-context/index")).fire("context_with_system", { messages: [{ role: "system", content: "p", sections: { mcp_servers: "semble (codemode): connected" } }] });
-					assert.equal(sent.messages[0].sections.mcp_servers, "semble (codemode)");
-				} finally {
-					if (parentChild === undefined) delete process.env.PI_CONTEXT_CHILD;
-					else process.env.PI_CONTEXT_CHILD = parentChild;
-				}
-				background.shutdown();
 			});
 
 			test("reaches main's MCP tools once main has run a tool", async () => {
@@ -1086,18 +1101,22 @@ describe("fork tool", () => {
 		});
 
 		test("fork_resume of a warm fork whose handshake lost its boundary fails and keeps the handshake", async () => {
-			const { tools, sent, background, ctx } = await start({ task: "STUB_STEER", name: "unbound" });
-			await new Promise((resolve) => setTimeout(resolve, 50));
-			background.shutdown();
-			const run = () => registryOf().all().find((candidate) => candidate.name === "unbound");
-			await eventually(() => run()?.state === "lost");
-			await new Promise((resolve) => setTimeout(resolve, 100));
-			const handshake = path.join(run()!.files!, "handshake.json");
-			fs.writeFileSync(handshake, JSON.stringify({ role: "reader", readMcp: [] }));
-			await tools.fork_resume.execute("r", { name: "unbound" }, undefined, undefined, ctx);
-			await eventually(() => sent.length > 0);
-			assert.match(sent[0][0].content, /without its inherited boundary/);
-			assert.deepEqual(JSON.parse(fs.readFileSync(handshake, "utf8")), { role: "reader", readMcp: [] });
+			const modes = path.join(agentDir, "unbound-modes.log");
+			try {
+				process.env.STUB_MODES = modes;
+				const { tools, sent, background, ctx } = await start({ task: "STUB_STEER", name: "unbound" });
+				const run = () => registryOf().all().find((candidate) => candidate.name === "unbound");
+				await childStarted(modes, run()!.id);
+				await background.shutdown();
+				const handshake = path.join(run()!.files!, "handshake.json");
+				fs.writeFileSync(handshake, JSON.stringify({ role: "reader", readMcp: [] }));
+				await tools.fork_resume.execute("r", { name: "unbound" }, undefined, undefined, ctx);
+				await eventually(() => sent.length > 0);
+				assert.match(sent[0][0].content, /without its inherited boundary/);
+				assert.deepEqual(JSON.parse(fs.readFileSync(handshake, "utf8")), { role: "reader", readMcp: [] });
+			} finally {
+				delete process.env.STUB_MODES;
+			}
 		});
 
 		test("a tier fork records its resolved model, and fork_resume reuses it", async () => {
