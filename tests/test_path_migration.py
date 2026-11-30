@@ -1,17 +1,24 @@
-"""Tests for the one-time copy of a tool's files into the shared root."""
+"""Tests for the one-time copy of a tool's files into the shared root.
+
+The sync copies this file to ``tests/`` of each repo and fills in the import of the package
+that holds ``path_migration``.
+"""
 
 from __future__ import annotations
 
+import fcntl
 import os
+import pathlib
 import shutil
-from pathlib import Path
 
 import pytest
 
 from llm_prompts.path_migration import migrate, unready_kinds
 
 
-def _old_and_new(tmp_path: Path) -> tuple[Path, Path, Path]:
+def _old_and_new(
+    tmp_path: pathlib.Path,
+) -> tuple[pathlib.Path, pathlib.Path, pathlib.Path]:
     old = tmp_path / "old"
     (old / "plugins").mkdir(parents=True)
     (old / "config.toml").write_text("a = 1\n", encoding="utf-8")
@@ -19,7 +26,7 @@ def _old_and_new(tmp_path: Path) -> tuple[Path, Path, Path]:
     return old, tmp_path / "root" / "tool", tmp_path / "root" / "tool" / "config"
 
 
-def test_copies_files_and_folders(tmp_path: Path) -> None:
+def test_copies_files_and_folders(tmp_path: pathlib.Path) -> None:
     old, tool_root, new = _old_and_new(tmp_path)
 
     failures = migrate(
@@ -36,7 +43,7 @@ def test_copies_files_and_folders(tmp_path: Path) -> None:
     assert sorted(p.name for p in new.iterdir()) == ["config.toml", "plugins"]
 
 
-def test_leaves_the_old_files_in_place(tmp_path: Path) -> None:
+def test_leaves_the_old_files_in_place(tmp_path: pathlib.Path) -> None:
     old, tool_root, new = _old_and_new(tmp_path)
 
     migrate(tool_root, [(old / "config.toml", new / "config.toml")])
@@ -45,7 +52,7 @@ def test_leaves_the_old_files_in_place(tmp_path: Path) -> None:
     assert (old / "config.toml").read_text(encoding="utf-8") == "a = 1\n"
 
 
-def test_never_overwrites_an_existing_file(tmp_path: Path) -> None:
+def test_never_overwrites_an_existing_file(tmp_path: pathlib.Path) -> None:
     old, tool_root, new = _old_and_new(tmp_path)
     (new / "plugins").mkdir(parents=True)
     (new / "config.toml").write_text("b = 2\n", encoding="utf-8")
@@ -64,12 +71,13 @@ def test_never_overwrites_an_existing_file(tmp_path: Path) -> None:
 
 
 def test_a_folder_created_during_the_copy_is_kept(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     old, tool_root, new = _old_and_new(tmp_path)
     real_copy = shutil.copy2
 
-    def racing_copy(source: str | Path, target: str | Path) -> object:
+    def racing_copy(source: str | pathlib.Path, target: str | pathlib.Path) -> object:
         new.mkdir(exist_ok=True)
         (new / "config.toml").write_text("racer\n", encoding="utf-8")
         return real_copy(source, target)
@@ -85,19 +93,18 @@ def test_a_folder_created_during_the_copy_is_kept(
     ]
 
 
-def test_copies_a_symlink_as_the_file_it_points_to(tmp_path: Path) -> None:
+def test_copies_a_symlink_as_the_file_it_points_to(tmp_path: pathlib.Path) -> None:
     old, tool_root, new = _old_and_new(tmp_path)
     (old / "link").symlink_to("config.toml")
 
     migrate(tool_root, [(old / "link", new / "link")])
 
     assert not (new / "link").is_symlink()
-    assert (new / "link").read_text(encoding="utf-8") == (
-        old / "config.toml"
-    ).read_text(encoding="utf-8")
+    expected = (old / "config.toml").read_text(encoding="utf-8")
+    assert (new / "link").read_text(encoding="utf-8") == expected
 
 
-def test_the_lock_file_keeps_its_content(tmp_path: Path) -> None:
+def test_the_lock_file_keeps_its_content(tmp_path: pathlib.Path) -> None:
     old, tool_root, new = _old_and_new(tmp_path)
     tool_root.mkdir(parents=True)
     (tool_root / ".migrate.lock").write_text("kept", encoding="utf-8")
@@ -107,14 +114,14 @@ def test_the_lock_file_keeps_its_content(tmp_path: Path) -> None:
     assert (tool_root / ".migrate.lock").read_text(encoding="utf-8") == "kept"
 
 
-def test_a_symlinked_lock_file_stops_the_run(tmp_path: Path) -> None:
+def test_a_symlinked_lock_file_stops_the_run(tmp_path: pathlib.Path) -> None:
     old, tool_root, new = _old_and_new(tmp_path)
     tool_root.mkdir(parents=True)
     outside = tmp_path / "outside"
     outside.write_text("kept", encoding="utf-8")
     (tool_root / ".migrate.lock").symlink_to(outside)
 
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, match="lock"):
         migrate(tool_root, [(old / "config.toml", new / "config.toml")])
 
     assert outside.read_text(encoding="utf-8") == "kept"
@@ -123,7 +130,8 @@ def test_a_symlinked_lock_file_stops_the_run(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("link", ["config", "config/plugins"])
 def test_never_copies_through_a_symlinked_destination_folder(
-    tmp_path: Path, link: str
+    tmp_path: pathlib.Path,
+    link: str,
 ) -> None:
     old, tool_root, new = _old_and_new(tmp_path)
     outside = tmp_path / "outside"
@@ -142,7 +150,9 @@ def test_never_copies_through_a_symlinked_destination_folder(
     assert list(outside.iterdir()) == []
 
 
-def test_new_folders_are_private_and_files_keep_their_mode(tmp_path: Path) -> None:
+def test_new_folders_are_private_and_files_keep_their_mode(
+    tmp_path: pathlib.Path,
+) -> None:
     old, tool_root, new = _old_and_new(tmp_path)
     (old / "plugins" / "shared").mkdir(mode=0o755)
     (old / "plugins" / "shared").chmod(0o755)
@@ -158,7 +168,8 @@ def test_new_folders_are_private_and_files_keep_their_mode(tmp_path: Path) -> No
 
 
 def test_a_failed_folder_is_reported_left_unpublished_and_redone(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     old, tool_root, new = _old_and_new(tmp_path)
     moves = [
@@ -167,8 +178,8 @@ def test_a_failed_folder_is_reported_left_unpublished_and_redone(
     ]
     real_copy = shutil.copy2
 
-    def failing_copy(source: str | Path, target: str | Path) -> object:
-        if Path(source).name == "x":
+    def failing_copy(source: str | pathlib.Path, target: str | pathlib.Path) -> object:
+        if pathlib.Path(source).name == "x":
             raise OSError("disk full")
         return real_copy(source, target)
 
@@ -184,7 +195,7 @@ def test_a_failed_folder_is_reported_left_unpublished_and_redone(
     assert (new / "plugins" / "x").exists()
 
 
-def test_an_empty_destination_folder_is_filled(tmp_path: Path) -> None:
+def test_an_empty_destination_folder_is_filled(tmp_path: pathlib.Path) -> None:
     old, tool_root, new = _old_and_new(tmp_path)
     new.mkdir(parents=True)
 
@@ -194,14 +205,15 @@ def test_an_empty_destination_folder_is_filled(tmp_path: Path) -> None:
 
 
 def test_a_folder_that_fills_after_the_empty_check_is_kept(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     old, tool_root, new = _old_and_new(tmp_path)
     new.mkdir(parents=True)
     real_rmdir = os.rmdir
 
-    def filling_rmdir(path: str | Path, dir_fd: int | None = None) -> None:
-        if Path(path) == new:
+    def filling_rmdir(path: str | pathlib.Path, dir_fd: int | None = None) -> None:
+        if pathlib.Path(path) == new:
             (new / "mine").write_text("mine", encoding="utf-8")
         real_rmdir(path, dir_fd=dir_fd)
 
@@ -212,7 +224,7 @@ def test_a_folder_that_fills_after_the_empty_check_is_kept(
     assert [p.name for p in new.iterdir()] == ["mine"]
 
 
-def test_only_its_own_temporary_folder_is_removed(tmp_path: Path) -> None:
+def test_only_its_own_temporary_folder_is_removed(tmp_path: pathlib.Path) -> None:
     old, tool_root, new = _old_and_new(tmp_path)
     other = tool_root / ".config.1-other"
     other.mkdir(parents=True)
@@ -229,7 +241,8 @@ def test_only_its_own_temporary_folder_is_removed(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("kind_of_blocker", ["file", "symlink"])
 def test_a_file_or_symlink_at_a_new_folder_is_a_conflict_and_is_kept(
-    tmp_path: Path, kind_of_blocker: str
+    tmp_path: pathlib.Path,
+    kind_of_blocker: str,
 ) -> None:
     old, tool_root, new = _old_and_new(tmp_path)
     tool_root.mkdir(parents=True)
@@ -241,22 +254,22 @@ def test_a_file_or_symlink_at_a_new_folder_is_a_conflict_and_is_kept(
     failures = migrate(tool_root, [(old / "config.toml", new / "config.toml")])
 
     assert list(failures) == ["config"]
-    assert unready_kinds(tool_root, [(old / "config.toml", new / "config.toml")]) == {
-        "config"
-    }
+    unready = unready_kinds(tool_root, [(old / "config.toml", new / "config.toml")])
+    assert unready == {"config"}
     assert new.is_symlink() == (kind_of_blocker == "symlink")
 
 
 def test_a_failed_folder_does_not_undo_a_published_one(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     old, tool_root, new = _old_and_new(tmp_path)
     other = tool_root / "state"
     (old / "log").write_text("l", encoding="utf-8")
     real_copy = shutil.copy2
 
-    def copy(source: str | Path, target: str | Path) -> object:
-        if Path(source).name == "log":
+    def copy(source: str | pathlib.Path, target: str | pathlib.Path) -> object:
+        if pathlib.Path(source).name == "log":
             raise OSError("disk full")
         return real_copy(source, target)
 
@@ -268,6 +281,27 @@ def test_a_failed_folder_does_not_undo_a_published_one(
 
     assert list(failures) == ["state"]
     assert (new / "config.toml").exists()
-    assert (
-        unready_kinds(tool_root, [(old / "config.toml", new / "config.toml")]) == set()
-    )
+    assert not unready_kinds(tool_root, [(old / "config.toml", new / "config.toml")])
+
+
+def test_a_folder_published_during_the_lock_wait_is_skipped(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    old, tool_root, new = _old_and_new(tmp_path)
+    copies = [(old / "config.toml", new / "config.toml")]
+    real_flock = fcntl.flock
+    other_results: list[dict[str, str]] = []
+
+    def flock_after_other_process_published(lock_file: int, operation: int) -> None:
+        monkeypatch.setattr(fcntl, "flock", real_flock)
+        other_results.append(migrate(tool_root, copies))
+        real_flock(lock_file, operation)
+
+    monkeypatch.setattr(fcntl, "flock", flock_after_other_process_published)
+
+    failures = migrate(tool_root, copies)
+
+    assert other_results == [{}]
+    assert failures == {}
+    assert (new / "config.toml").read_text(encoding="utf-8") == "a = 1\n"
