@@ -19,8 +19,8 @@ description: Coding guidelines to follow when generating, reviewing, or modifyin
 - MUST add new imports in the SAME edit as their code.
 - When a change adds or newly requires an env var, config key or setting, MUST update every doc, template and manifest that lists it in the SAME change.
 - Code MUST follow the package's existing style.
-- Before a new related file takes a non-root folder from 7 to 8, SHOULD put it in an existing or new short-named area subfolder (`<area>/<part>`,
-  not `<area>_<part>`), unless a tool requires a flat layout. MUST NOT regroup existing files unasked.
+- Before a new related file takes a non-root folder from {{ max_files_per_folder - 1 }} to {{ max_files_per_folder }},
+  SHOULD put it in an existing or new short-named area subfolder (`<area>/<part>`, not `<area>_<part>`), unless a tool requires a flat layout. MUST NOT regroup existing files unasked.
 - MUST NOT {{TOOL_COMPLETE}} until all focus chain tasks are done.
 - {{ACTION_NO_NARRATE}}
 - MUST write for reuse: merge similar functions or add an interface.
