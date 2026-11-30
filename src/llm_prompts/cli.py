@@ -1744,12 +1744,20 @@ def _run_command(
         help="Also update PRs with auto-merge on, which are otherwise left to the rebase queue.",
     )
 
+    from .contribute import REVIEW_TIERS
+
     ready_parser = contribute_sub.add_parser(
         "ready",
-        help="Mark a PR ready, labelling it owner-reviewed first when it needs the owner, enable squash auto-merge, and name its blocked* labels.",
+        help="Mark a PR ready with its review:<tier> label, enable squash auto-merge, and name its blocked* labels.",
         parents=[tool_parser],
     )
     ready_parser.add_argument("number", type=int, help="The PR number.")
+    ready_parser.add_argument(
+        "--tier",
+        choices=REVIEW_TIERS,
+        required=True,
+        help="The review tier, which sets the review:<tier> label.",
+    )
 
     pr_parser = subparsers.add_parser(
         "pr",
@@ -1761,6 +1769,12 @@ def _run_command(
         metavar="NAME",
         required=True,
         help="The configured tool the PR is in.",
+    )
+    pr_parser.add_argument(
+        "--tier",
+        choices=REVIEW_TIERS,
+        required=True,
+        help="The review tier, which sets the review:<tier> label.",
     )
 
     args = parser.parse_args()
@@ -2148,7 +2162,7 @@ def _run_command(
                 return 0
             return list_targets(targets)
         if args.contribute_command == "ready":
-            return run_ready(targets[0].repo, args.number)
+            return run_ready(targets[0].repo, args.number, args.tier)
         if args.contribute_command == "update":
             return update_targets(
                 targets, args.apply, args.numbers or (), args.include_auto_merge
@@ -2166,7 +2180,7 @@ def _run_command(
 
         with run.exit_outcome("usage_error"):
             repo, prefix = _contribute_target(args.tool)
-        return run_pr(repo, prefix, args.number)
+        return run_pr(repo, prefix, args.number, args.tier)
     else:
         parser.print_help()
         sys.exit(1)

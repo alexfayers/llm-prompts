@@ -45,5 +45,5 @@ Pass this to the reviewer with the content to review.
 - Where a suitable warm fork exists and costs less than starting fresh, a fix round MUST resume the PR's writer, a re-review MUST resume the PR's last reviewer,
   with `fork_resume`, and new parallel reviews MUST branch with `from` a finished brief, per `delegation.md`'s warm-fork rule. Otherwise start a fresh fork.
 {% endif %}
-- MUST add the `owner-reviewed` label, or approve, only after a review of the current head comes back CLEAN.
+- MUST set the repo's review label, or approve, only after a review of the current head comes back CLEAN.
   Reaching the fix-round limit is not a pass: MUST review again, and if it is still not CLEAN, escalate to the user.

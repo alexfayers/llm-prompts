@@ -2795,7 +2795,9 @@ class TestContributeTargets:
 class TestPrSubcommand:
     def test_number_and_tool_reach_run_pr(self, tmp_path: Path) -> None:
         with (
-            patch("sys.argv", ["llm-prompts", "pr", "7", "--tool", "a"]),
+            patch(
+                "sys.argv", ["llm-prompts", "pr", "7", "--tool", "a", "--tier", "agent"]
+            ),
             patch(
                 "llm_prompts.cli._contribute_target",
                 return_value=(tmp_path, "src/pkg/prompts/"),
@@ -2803,7 +2805,7 @@ class TestPrSubcommand:
             patch("llm_prompts.pr.run_pr", return_value=0) as mock_pr,
         ):
             assert main() == 0
-        mock_pr.assert_called_once_with(tmp_path, "src/pkg/prompts/", 7)
+        mock_pr.assert_called_once_with(tmp_path, "src/pkg/prompts/", 7, "agent")
 
 
 class TestContributeSubcommand:
@@ -3015,7 +3017,10 @@ class TestContributeSubcommand:
         self, capsys: pytest.CaptureFixture[str]
     ) -> None:
         with (
-            patch("sys.argv", ["llm-prompts", "contribute", "ready", "3"]),
+            patch(
+                "sys.argv",
+                ["llm-prompts", "contribute", "ready", "3", "--tier", "agent"],
+            ),
             pytest.raises(SystemExit) as exc_info,
         ):
             main()
@@ -3026,7 +3031,16 @@ class TestContributeSubcommand:
         with (
             patch(
                 "sys.argv",
-                ["llm-prompts", "contribute", "ready", "3", "--tool", "tool-a"],
+                [
+                    "llm-prompts",
+                    "contribute",
+                    "ready",
+                    "3",
+                    "--tool",
+                    "tool-a",
+                    "--tier",
+                    "owner",
+                ],
             ),
             patch(
                 "llm_prompts.cli._contribute_target",
@@ -3035,7 +3049,7 @@ class TestContributeSubcommand:
             patch("llm_prompts.contribute.run_ready", return_value=0) as mock,
         ):
             assert main() == 0
-        mock.assert_called_once_with(tmp_path, 3)
+        mock.assert_called_once_with(tmp_path, 3, "owner")
 
 
 class TestGetGhLoginWithoutGh:
