@@ -18,7 +18,12 @@ def _clean_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     """Start every test without tokens or cached lookups."""
     monkeypatch.delenv("GH_TOKEN", raising=False)
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)
-    for cached in (github_api.token, github_api.login, github_api.base_repo):
+    for cached in (
+        github_api.token,
+        github_api.login,
+        github_api.base_repo,
+        github_api._canonical_repo,
+    ):
         cached.cache_clear()
 
 
@@ -176,11 +181,27 @@ class TestGraphql:
 
 
 @pytest.fixture
-def octo_repo(fake_subprocess: FakeSubprocess, tmp_path: Path) -> Path:
+def octo_repo(
+    fake_subprocess: FakeSubprocess, fake_github: FakeGitHub, tmp_path: Path
+) -> Path:
     fake_subprocess.on("remote", "get-url", "upstream", returncode=2)
     fake_subprocess.on(
         "remote", "get-url", "origin", stdout="git@github.com:octo/widgets.git\n"
     )
+    fake_github.on("GET", "/repos/octo/widgets", {"full_name": "octo/widgets"})
+    return tmp_path
+
+
+@pytest.fixture
+def moved_repo(
+    fake_subprocess: FakeSubprocess, fake_github: FakeGitHub, tmp_path: Path
+) -> Path:
+    """A clone whose remote still names ``octo/widgets`` after it moved to ``neworg``."""
+    fake_subprocess.on("remote", "get-url", "upstream", returncode=2)
+    fake_subprocess.on(
+        "remote", "get-url", "origin", stdout="git@github.com:octo/widgets.git\n"
+    )
+    fake_github.on("GET", "/repos/octo/widgets", {"full_name": "neworg/widgets"})
     return tmp_path
 
 
@@ -281,7 +302,7 @@ class TestRepositoryCalls:
         url = github_api.create_draft_pr(octo_repo, "main", "me:topic", "t", "b")
 
         assert url == "https://x/1"
-        assert fake_github.requests[0][2] == {
+        assert fake_github.requests[-1][2] == {
             "base": "main",
             "head": "me:topic",
             "title": "t",
@@ -296,7 +317,7 @@ class TestRepositoryCalls:
 
         github_api.edit_pr(octo_repo, 4, "t", "new")
 
-        assert fake_github.requests[0][2] == {"title": "t", "body": "new"}
+        assert fake_github.requests[-1][2] == {"title": "t", "body": "new"}
 
     def test_update_pr_branch_rebases_by_node_id(
         self, fake_github: FakeGitHub, octo_repo: Path
@@ -313,3 +334,49 @@ class TestRepositoryCalls:
         _, _, body, _ = fake_github.requests[-1]
         assert "updateMethod: REBASE" in body["query"]
         assert body["variables"] == {"id": "PR_1"}
+
+
+class TestMovedRepository:
+    def test_pr_writes_go_to_the_new_owner(
+        self, fake_github: FakeGitHub, moved_repo: Path
+    ) -> None:
+        fake_github.on("POST", "/repos/neworg/widgets/pulls", {"html_url": "u"})
+        fake_github.on("PATCH", "/repos/neworg/widgets/pulls/4", {})
+
+        assert github_api.create_draft_pr(moved_repo, "main", "me:t", "t", "b") == "u"
+        github_api.edit_pr(moved_repo, 4, "t", "new")
+
+    def test_pr_search_names_the_new_owner(
+        self, fake_github: FakeGitHub, moved_repo: Path
+    ) -> None:
+        fake_github.on_graphql(
+            "viewer { login", {"data": {"viewer": {"login": "octocat"}}}
+        )
+        fake_github.on_graphql("search(", _page([1], None))
+
+        github_api.pr_list(moved_repo, "is:open", ["number"])
+
+        q = fake_github.graphql_variables("search(")[0]["q"]
+        assert q.startswith("repo:neworg/widgets ")
+
+    def test_repository_queries_name_the_new_owner(
+        self, fake_github: FakeGitHub, moved_repo: Path
+    ) -> None:
+        fake_github.on_graphql(
+            "pullRequest(", {"data": {"repository": {"pullRequest": {"body": ""}}}}
+        )
+        fake_github.on_graphql(
+            "viewerPermission", {"data": {"repository": {"viewerPermission": "READ"}}}
+        )
+
+        github_api.pr_view(moved_repo, 7, ["body"])
+        github_api.viewer_permission(moved_repo)
+
+        names = [
+            (v["owner"], v["name"])
+            for part in ("pullRequest(", "viewerPermission")
+            for v in fake_github.graphql_variables(part)
+        ]
+        assert names == [("neworg", "widgets")] * 2
+        gets = [path for method, path, _, _ in fake_github.requests if method == "GET"]
+        assert gets == ["/repos/octo/widgets"]

@@ -89,6 +89,18 @@ def base_repo(repo: Path) -> tuple[str, str]:
     return parsed[1], parsed[2]
 
 
+@cache
+def _canonical_repo(repo: Path) -> tuple[str, str]:
+    """Return the current owner and name of ``repo``'s base repository.
+
+    GitHub redirects a GET for a moved repository, but not a POST, a PATCH or a search.
+    """
+    owner, name = base_repo(repo)
+    full_name = str(request("GET", f"/repos/{owner}/{name}")["full_name"])
+    new_owner, _, new_name = full_name.partition("/")
+    return new_owner, new_name
+
+
 def request(method: str, path: str, payload: Any = None) -> Any:
     """Call the GitHub REST (or GraphQL) API and return the decoded JSON response."""
     api_request = Request(
@@ -147,7 +159,7 @@ def _selection(fields: Sequence[str]) -> str:
 
 def pr_list(repo: Path, qualifier: str, fields: Sequence[str]) -> list[dict[str, Any]]:
     """List the authenticated user's PRs in ``repo`` matching the search ``qualifier``."""
-    owner, name = base_repo(repo)
+    owner, name = _canonical_repo(repo)
     query = (
         "query($q: String!, $cursor: String) { search(query: $q, type: ISSUE, "
         f"first: {_PAGE_SIZE}, after: $cursor) {{ pageInfo {{ hasNextPage endCursor }} "
@@ -169,7 +181,7 @@ def pr_list(repo: Path, qualifier: str, fields: Sequence[str]) -> list[dict[str,
 
 def pr_view(repo: Path, number: int, fields: Sequence[str]) -> dict[str, Any]:
     """Return ``fields`` of PR ``number``, with commits flattened to a list."""
-    owner, name = base_repo(repo)
+    owner, name = _canonical_repo(repo)
     query = (
         "query($owner: String!, $name: String!, $number: Int!) { "
         "repository(owner: $owner, name: $name) { "
@@ -185,7 +197,7 @@ def pr_view(repo: Path, number: int, fields: Sequence[str]) -> dict[str, Any]:
 
 def viewer_permission(repo: Path) -> str:
     """Return the authenticated user's permission level on ``repo``."""
-    owner, name = base_repo(repo)
+    owner, name = _canonical_repo(repo)
     query = (
         "query($owner: String!, $name: String!) { "
         "repository(owner: $owner, name: $name) { viewerPermission } }"
@@ -197,14 +209,14 @@ def viewer_permission(repo: Path) -> str:
 
 def create_draft_pr(repo: Path, base: str, head: str, title: str, body: str) -> str:
     """Open a draft PR and return its URL."""
-    owner, name = base_repo(repo)
+    owner, name = _canonical_repo(repo)
     payload = {"base": base, "head": head, "title": title, "body": body, "draft": True}
     return str(request("POST", f"/repos/{owner}/{name}/pulls", payload)["html_url"])
 
 
 def edit_pr(repo: Path, number: int, title: str, body: str) -> None:
     """Replace the title and body of PR ``number``."""
-    owner, name = base_repo(repo)
+    owner, name = _canonical_repo(repo)
     payload = {"title": title, "body": body}
     request("PATCH", f"/repos/{owner}/{name}/pulls/{number}", payload)
 

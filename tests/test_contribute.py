@@ -33,7 +33,13 @@ from llm_prompts.contribute import (
 def _gh_installed(monkeypatch: pytest.MonkeyPatch) -> None:
     """Default to a host with gh installed, and start with no cached GitHub lookups."""
     monkeypatch.setattr(contribute, "_gh_installed", lambda: True)
-    for cached in (github_api.token, github_api.login, github_api.base_repo):
+    for cached in (
+        github_api.token,
+        github_api.login,
+        github_api.base_repo,
+        github_api._canonical_repo,
+        contribute._gh_repo_name,
+    ):
         cached.cache_clear()
 
 
@@ -107,6 +113,24 @@ class TestOpenPrHeads:
             ),
         )
         fake.on("gh", "pr", "view", stdout=json.dumps({"commits": []}))
+
+    def test_lists_prs_of_the_repository_after_a_move(
+        self, fake_subprocess: FakeSubprocess, tmp_path: Path
+    ) -> None:
+        self._list(fake_subprocess, {})
+        fake_subprocess.on(
+            "gh",
+            "repo",
+            "view",
+            "--json",
+            "nameWithOwner",
+            stdout=json.dumps({"nameWithOwner": "neworg/widgets"}),
+        )
+
+        open_prs(tmp_path)
+
+        listed = next(c for c in fake_subprocess.commands if c[1:3] == ["pr", "list"])
+        assert listed[listed.index("--repo") + 1] == "neworg/widgets"
 
     def test_reads_head_sha_and_base_branch(
         self, fake_subprocess: FakeSubprocess, tmp_path: Path
@@ -913,6 +937,7 @@ class TestWithoutGh:
         fake_github.on_graphql(
             "viewer { login", {"data": {"viewer": {"login": "tester"}}}
         )
+        fake_github.on("GET", "/repos/octo/widgets", {"full_name": "octo/widgets"})
 
     @staticmethod
     def _search(*nodes: dict[str, Any]) -> dict[str, Any]:
@@ -937,15 +962,18 @@ class TestWithoutGh:
     ) -> None:
         calls: list[tuple[str, ...]] = []
 
-        def gh_json(*args: str, repo: Path) -> list[dict[str, Any]]:
+        def gh_json(*args: str, repo: Path) -> Any:
             calls.append(args)
+            if args[:2] == ("repo", "view"):
+                return {"nameWithOwner": "neworg/widgets"}
             return [{"number": 7, "headRefName": "feat/a"}]
 
         monkeypatch.setattr(contribute, "_gh_installed", lambda: True)
         monkeypatch.setattr(contribute, "_gh_json", gh_json)
 
         assert contribute._pr_number_of(tmp_path, "feat/a") == 7
-        assert calls[0][calls[0].index("--author") + 1] == "@me"
+        assert calls[-1][calls[-1].index("--author") + 1] == "@me"
+        assert calls[-1][calls[-1].index("--repo") + 1] == "neworg/widgets"
 
     def test_open_prs_carry_head_and_base_and_commits(
         self, fake_github: FakeGitHub, repo: None, tmp_path: Path
@@ -1009,6 +1037,7 @@ class TestWithoutGh:
         fake_subprocess.on(
             "remote", "get-url", "upstream", stdout="git@github.com:octo/widgets.git\n"
         )
+        fake_github.on("GET", "/repos/octo/widgets", {"full_name": "octo/widgets"})
         fake_github.on_graphql(
             "viewerPermission", {"data": {"repository": {"viewerPermission": "READ"}}}
         )

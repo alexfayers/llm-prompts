@@ -250,6 +250,14 @@ def no_real_io(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) 
 def fake_subprocess(monkeypatch: pytest.MonkeyPatch) -> FakeSubprocess:
     """Patch subprocess.run with a FakeSubprocess instance and return it."""
     fake = FakeSubprocess()
+    fake.on(
+        "gh",
+        "repo",
+        "view",
+        "--json",
+        "nameWithOwner",
+        stdout=json.dumps({"nameWithOwner": "octo/widgets"}),
+    )
     monkeypatch.setattr(subprocess, "run", fake.run)
     return fake
 
