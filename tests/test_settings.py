@@ -48,6 +48,7 @@ def test_check_prints_values_with_defaults(
         "reviews.max_in_flight = 5 (default)\n"
         "reviews.repos.example/a = 2\n"
         "benchmark.jobs = 4 (default)\n"
+        "output.no_yap = false (default)\n"
         "\n"
         "Telemetry install id: none\n"
     )

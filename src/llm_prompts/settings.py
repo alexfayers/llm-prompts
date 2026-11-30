@@ -14,11 +14,12 @@ from .setup import config_errors, config_path, read_config, redact_credentials
 
 
 class Setting(NamedTuple):
-    """One scalar config key and the value used when the file leaves it out."""
+    """One scalar config key, the value used when the file leaves it out, and whether installed prompts read it."""
 
     table: str
     key: str
     default: bool | int
+    rendered: bool = False
 
 
 SETTINGS = (
@@ -26,7 +27,26 @@ SETTINGS = (
     Setting("telemetry", "enabled", True),
     Setting("reviews", "max_in_flight", DEFAULT_LIMIT),
     Setting("benchmark", "jobs", DEFAULT_JOBS),
+    Setting("output", "no_yap", False, rendered=True),
 )
+
+
+def configured(name: str) -> bool | int:
+    """Return a setting's value from the config file, or its default when the file leaves it out.
+
+    Args:
+        name: The setting as ``table.key``.
+
+    Raises:
+        KeyError: When no setting has that name.
+    """
+    setting = {f"{s.table}.{s.key}": s for s in SETTINGS}[name]
+    table = read_config().get(setting.table)
+    return (
+        table.get(setting.key, setting.default)
+        if isinstance(table, dict)
+        else setting.default
+    )
 
 
 def _toml_value(value: Any) -> str:

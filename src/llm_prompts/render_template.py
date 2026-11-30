@@ -224,7 +224,22 @@ def _has_command(name: str) -> bool:
     return shutil.which(name) is not None
 
 
+def _setting(name: str) -> bool | int:
+    """Return a ``config.toml`` setting, or its default when the file leaves it out.
+
+    Args:
+        name: The setting as ``table.key``.
+
+    Returns:
+        The setting's value.
+    """
+    from .settings import configured
+
+    return configured(name)
+
+
 _JINJA_ENV.globals["has_command"] = _has_command
+_JINJA_ENV.globals["setting"] = _setting
 
 
 def substitute_variables(content: str, variables: dict[str, str]) -> str:

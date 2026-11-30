@@ -36,6 +36,7 @@ from llm_prompts.install import (
 )
 from llm_prompts.install import main as install_main
 from llm_prompts.render_template import clear_read_cache, strip_gating_keys
+from llm_prompts.setup import config_path
 from llm_prompts.size_guard import CheckResult, Violation, check
 from llm_prompts.size_limits import PI_ROLE_PROMPT_BYTES, RULE_BYTES
 
@@ -207,6 +208,24 @@ class TestPiInstallLayout:
         assert "# Asking the user" in main
         assert "# Asking the user" not in delegate
         assert "# Coding guidelines" in delegate
+
+    @pytest.mark.usefixtures("core_tree")
+    @pytest.mark.parametrize(
+        ("config", "on"), [("", False), ("[output]\nno_yap = true\n", True)]
+    )
+    def test_no_yap_setting_turns_the_skill_on_for_main_sessions_only(
+        self, tmp_path: Path, config: str, on: bool
+    ) -> None:
+        config_path().parent.mkdir(parents=True, exist_ok=True)
+        config_path().write_text(config, encoding="utf-8")
+        _install(tmp_path, tmp_path / "installed.json")
+        agent_dir = tmp_path / ".pi" / "agent"
+        line = "MUST apply the `no-yap` skill"
+
+        assert (line in (agent_dir / "AGENTS.md").read_text(encoding="utf-8")) is on
+        assert line not in (agent_dir / "AGENTS.delegate.md").read_text(
+            encoding="utf-8"
+        )
 
     @pytest.mark.usefixtures("core_tree")
     def test_skills_materialize_into_pi_skills(self, pi_home: Path) -> None:
