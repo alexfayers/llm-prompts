@@ -54,7 +54,7 @@ Decision order for touching this repo's own rule/skill/workflow/agent sources.
 - Where no auto-reinstall hook runs (cline-hooks not installed), MUST run the installed `llm-prompts update` after editing a source.
 - If an unpushed commit already changes the same rule or skill, fix that commit up instead of making a new one.
 - Keep a compression edit in its own commit, separate from the content change - easier to review.
-- MUST set a review tier with `llm-prompts contribute ready --tier`. What each tier needs: <https://github.com/alexfayers/llm-prompts-ci#blocked-prs>.
+- MUST mark the PR ready per contribute.md.
   MUST pick `owner` only for user-data loss with no fallback, a weaker secret, permission, sandbox or guard,
   or a user-visible default flip the user did not ask for.
   Otherwise MUST pick `agent`, including for skill text edits and migrations that copy data and keep a fallback.

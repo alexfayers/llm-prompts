@@ -1,6 +1,7 @@
 # Agent instructions
 
 Rules for changing this repo. The README and `docs/` are for users.
+Rules shared by every repo, such as commits, PRs and Copilot review, are in [.github/AGENTS.shared.md](.github/AGENTS.shared.md).
 
 ## Build and test
 
@@ -31,41 +32,10 @@ Rules, skills, workflows and agents live under `src/llm_prompts/prompts/`.
 - A skill with `inject_at_start: true` in its `metadata` is injected as a `Startup block` at the start of a main session.
 - An agent source with `rules` gets only those rules, and `omitClaudeMd: true` gets none.
 
-## Commits
-
-- One line, conventional commits (`feat:`, `fix:`, `docs:`, `chore:`, `refactor:`), no body. Match `git log --oneline -20`.
-
 ## Pull requests
 
-- `main` is protected and merges by squash only. A PR that changes `src/llm_prompts/prompts/` or the size limit code must be up to date with `main`. The rebase queue merges those PRs one at a time, and only with auto-merge on.
-- Work on your own branch in a `git worktree`. For a change under `src/llm_prompts/prompts/`, record the branch with `llm-prompts contribute` instead of pushing it:
-
-```sh
-git worktree add ../my-change -b my-change origin/main
-llm-prompts contribute sync --tool NAME --branch my-change          # record it, local only
-llm-prompts contribute sync --tool NAME --why my-change "Why"       # the PR's Why
-llm-prompts contribute sync --apply                                 # copy it into local main
-llm-prompts contribute sync --tool NAME --ready my-change           # push and open a draft PR
-llm-prompts contribute sync --apply
-```
-
-- Set `--why` before `--ready`. `sync` opens no PR while a required PR template section is empty.
-- `contribute list` shows each worktree's state and size.
-- `contribute sync --help` lists every flag.
-- Run `llm-prompts contribute check-body FILE` on a PR body before `gh pr create` or `gh pr edit`.
-- `llm-prompts contribute ready --tool NAME N` marks a PR ready and turns on squash auto-merge. It requires `--tier`, which must match one of the repo's `review:<tier>` labels, and sets that label first. Each tier is described in the [llm-prompts-ci README](https://github.com/alexfayers/llm-prompts-ci#blocked-prs).
-- `llm-prompts contribute update --apply` rebases your open PRs that are behind `main`. It leaves auto-merge PRs to the rebase queue unless `--include-auto-merge` or `--pr` names them.
-- When a copy conflicts with `main`, `sync --apply` and `update` leave `main` as it is and print a worktree. Resolve the files there, `git add` them, then rerun. A merged PR's copy fails with the conflict and keeps no worktree.
+- A PR that changes a path in `up-to-date-paths` of `.github/workflows/project-automation.yml` must be up to date with `main`. The rebase queue merges those PRs one at a time, and only with auto-merge on.
 - `contribute` uses `gh`, else `GH_TOKEN`, `GITHUB_TOKEN` or git's github.com credential. Without push access, fork first: rename `origin` to `upstream` and add your fork as `origin`.
-- Never commit to local `main` for a recorded worktree. `sync` replaces its copy.
-- Change your open PR as `src/llm_prompts/prompts/shared/skills/llm-prompts/contribute.md` says.
-- Title: `type: subject`. Body: bullets that say what changed and why, not how.
-- List a PR that must merge first as a `Depends on <PR URL>` line. The `check-dependencies` check fails until it merges.
-- Copilot approvals do not count toward `min-reviews` labels.
-
-## Copilot review
-
-- The files under `.github/instructions/` are copies from `alexfayers/llm-prompts-ci`. Edit them there.
 
 ## Benchmark scenarios
 
