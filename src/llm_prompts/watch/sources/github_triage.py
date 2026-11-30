@@ -42,8 +42,18 @@ def is_llm(item: dict[str, Any]) -> bool:
     return bool(item["body"].startswith(LLM_PREFIX))
 
 
-def is_bot(comment: dict[str, Any]) -> bool:
-    return bool((comment.get("user") or {}).get("type") == "Bot")
+def is_expected(comment: dict[str, Any], owner: str, approval: str | None) -> bool:
+    """Whether a comment is an agent note, a bot post or the repo owner's approval comment."""
+    user = comment.get("user") or {}
+    return (
+        is_llm(comment)
+        or user.get("type") == "Bot"
+        or (
+            approval is not None
+            and str(user.get("login", "")).lower() == owner.lower()
+            and comment["body"].strip().lower() == approval.lower()
+        )
+    )
 
 
 def _is_human(review: dict[str, Any]) -> bool:
