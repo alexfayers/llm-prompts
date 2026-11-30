@@ -87,6 +87,7 @@ export function makeCtx(overrides: Partial<FakeCtx> = {}): FakeCtx & ExtensionCo
 		ui: {
 			notify: (message: string, level?: string) => ctx.notices.push([message, level]),
 			setStatus: (key: string, text?: string) => ctx.statuses.push([key, text]),
+			setWidget: () => {},
 		},
 		sessionManager: {
 			getSessionId: () => "session-id",

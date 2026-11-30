@@ -12,27 +12,36 @@ async function startSession() {
 	return { ext, calls, lastWidget: () => calls.filter(([key]) => key === KEY).at(-1)?.[1] };
 }
 
-test("tower-do widget updates are replaced by a clear by default", async () => {
+test("tower-do widget is shown by default", async () => {
 	const { ext, lastWidget } = await startSession();
-	ext.ctx.ui.setWidget(KEY, (() => ({})) as any, { placement: "aboveEditor" });
-	assert.equal(lastWidget(), undefined);
+	const factory = (() => ({})) as any;
+	ext.ctx.ui.setWidget(KEY, factory, { placement: "aboveEditor" });
+	assert.equal(lastWidget(), factory);
 });
 
-test("other widgets pass through", async () => {
+test("the command hides the widget and shows it again", async () => {
+	const { ext, lastWidget } = await startSession();
+	const factory = (() => ({})) as any;
+	ext.ctx.ui.setWidget(KEY, factory);
+	await ext.runCommand("tower-widget");
+	assert.equal(lastWidget(), undefined);
+	ext.ctx.ui.setWidget(KEY, factory);
+	assert.equal(lastWidget(), undefined);
+	await ext.runCommand("tower-widget");
+	assert.equal(lastWidget(), factory);
+});
+
+test("other widgets pass through while hidden", async () => {
 	const { ext, lastWidget, calls } = await startSession();
+	await ext.runCommand("tower-widget");
 	ext.ctx.ui.setWidget("other", ["x"]);
 	assert.deepEqual(calls.at(-1), ["other", ["x"]]);
 	assert.equal(lastWidget(), undefined);
 });
 
-test("the command shows the latest widget and hides it again", async () => {
+test("the command shows a one-line placeholder when the board has no widget", async () => {
 	const { ext, lastWidget } = await startSession();
-	const factory = (() => ({})) as any;
-	ext.ctx.ui.setWidget(KEY, factory);
 	await ext.runCommand("tower-widget");
-	assert.equal(lastWidget(), factory);
-	ext.ctx.ui.setWidget(KEY, undefined);
-	assert.equal(lastWidget(), undefined);
 	await ext.runCommand("tower-widget");
-	assert.equal(lastWidget(), undefined);
+	assert.deepEqual(lastWidget(), ["No tasks"]);
 });

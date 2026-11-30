@@ -11,7 +11,7 @@ const sources: Record<string, string> = {
 	[towerUrl("state.ts")]: `export const MAX_TOWER_DO_OPEN_TASKS = 50; export const formatTakeoverWindow = () => '6h'; export const TASK_KEY_PATTERN = /^[a-z0-9][a-z0-9._-]{0,39}$/;
 		export const normalizeIdentity = (identity) => identity; export const parseActivityLine = (line) => JSON.parse(line);`,
 	[towerUrl("index.ts")]: `export default function (pi) {
-		pi.on("session_start", () => {});
+		pi.on("session_start", (_event, ctx) => { if (globalThis.towerWidget) ctx.ui.setWidget("pi-tower-do-widget", globalThis.towerWidget, { placement: "aboveEditor" }); });
 		pi.on("context", (event) => ({ messages: [...event.messages, ...(event.remind ? [{ role: "custom", customType: "pi-tower-do-reminder", content: event.remind }] : [])] }));
 		pi.registerTool({ name: "tower_do", description: "long", promptGuidelines: ["long"], parameters: { type: "object", description: "x", properties: { description: { type: "string", description: "long" }, key: { type: "string", pattern: "^a" } } }, execute: (_id, params, _signal, _update, ctx) => globalThis.towerCall("tower_do", params, ctx) });
 		pi.registerTool({ name: "tower_do_talk", description: "long", promptGuidelines: ["long"], parameters: { type: "object" }, execute: (_id, params, _signal, _update, ctx) => globalThis.towerCall("tower_do_talk", params, ctx) });
@@ -25,7 +25,7 @@ const sources: Record<string, string> = {
 	}`,
 };
 type Call = { tool: string; params: any; cwd?: string };
-const globals = globalThis as unknown as { towerDoCalls: Call[]; boardTasks: () => unknown[]; boardActivity: { by: string; at: number }[]; towerCall: (tool: string, params: any, ctx: any) => string };
+const globals = globalThis as unknown as { towerWidget?: unknown; towerDoCalls: Call[]; boardTasks: () => unknown[]; boardActivity: { by: string; at: number }[]; towerCall: (tool: string, params: any, ctx: any) => string };
 globals.towerDoCalls = [];
 globals.boardTasks = () => [];
 globals.boardActivity = [];
@@ -42,8 +42,22 @@ const hooks = registerHooks({
 after(() => hooks.deregister());
 
 const ext = await loadExtension("tower-do-slim", { agentDir: AGENT_DIR });
+const widgetExt = await loadExtension("tower-widget");
 
 describe("tower-do-slim", () => {
+	test("the tower-widget command restores a widget tower-do registered at session start", async () => {
+		const factory = () => ({});
+		const widgets: unknown[] = [];
+		const ctx = ext.makeCtx();
+		ctx.ui.setWidget = (key: string, content: unknown) => void (key === "pi-tower-do-widget" && widgets.push(content));
+		globals.towerWidget = factory;
+		await ext.fire("session_start", {}, ctx);
+		globals.towerWidget = undefined;
+		await widgetExt.fire("session_start", {}, ctx);
+		await widgetExt.runCommand("tower-widget", "", ctx);
+		await widgetExt.runCommand("tower-widget", "", ctx);
+		assert.deepEqual(widgets, [factory, undefined, factory]);
+	});
 	useEnv({ PI_CONTEXT_CHILD: undefined, PI_SUBAGENT_CHILD: undefined });
 	beforeEach(async () => {
 		globals.boardTasks = () => [];
