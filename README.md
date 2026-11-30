@@ -5,7 +5,7 @@
 | Name                                                                          |    Stmts |     Miss |   Cover |   Missing |
 |------------------------------------------------------------------------------ | -------: | -------: | ------: | --------: |
 | src/llm\_prompts/\_\_init\_\_.py                                              |        0 |        0 |    100% |           |
-| src/llm\_prompts/auto\_update.py                                              |      146 |       13 |     91% |32, 118-121, 145-148, 164-165, 182-184 |
+| src/llm\_prompts/auto\_update.py                                              |      147 |       13 |     91% |33, 119-122, 146-149, 165-166, 183-185 |
 | src/llm\_prompts/benchmark/\_\_init\_\_.py                                    |        1 |        0 |    100% |           |
 | src/llm\_prompts/benchmark/agents/\_\_init\_\_.py                             |       18 |        2 |     89% |    25, 31 |
 | src/llm\_prompts/benchmark/agents/adapter.py                                  |       36 |        0 |    100% |           |
@@ -19,7 +19,7 @@
 | src/llm\_prompts/benchmark/cell/memory.py                                     |      123 |        3 |     98% |   151-153 |
 | src/llm\_prompts/benchmark/cell/prepare.py                                    |      117 |        4 |     97% |     82-85 |
 | src/llm\_prompts/benchmark/cell/shared.py                                     |       94 |        5 |     95% |64-65, 128-130 |
-| src/llm\_prompts/benchmark/cell/variants.py                                   |      272 |       14 |     95% |62-63, 176, 202-203, 232, 386-387, 430, 467-470, 472 |
+| src/llm\_prompts/benchmark/cell/variants.py                                   |      273 |       14 |     95% |63-64, 177, 203-204, 233, 387-388, 432, 469-472, 474 |
 | src/llm\_prompts/benchmark/command.py                                         |      237 |        1 |     99% |        95 |
 | src/llm\_prompts/benchmark/fail\_fast.py                                      |       54 |        0 |    100% |           |
 | src/llm\_prompts/benchmark/guard/\_\_init\_\_.py                              |        0 |        0 |    100% |           |
@@ -85,19 +85,20 @@
 | src/llm\_prompts/prompts/shared/skills/session-start/checklist.py             |       51 |        1 |     98% |        98 |
 | src/llm\_prompts/prompts/shared/skills/tidy-code/check\_reduction.py          |       42 |        1 |     98% |        97 |
 | src/llm\_prompts/prompts/shared/skills/todos/find\_todos.py                   |       44 |        7 |     84% |96-98, 103-105, 109 |
+| src/llm\_prompts/python\_argv.py                                              |        5 |        0 |    100% |           |
 | src/llm\_prompts/removed\_agents\_notice.py                                   |       14 |        0 |    100% |           |
 | src/llm\_prompts/render\_template.py                                          |      176 |       14 |     92% |148, 450-451, 460-477, 489-493, 497 |
 | src/llm\_prompts/services.py                                                  |       13 |        0 |    100% |           |
 | src/llm\_prompts/settings.py                                                  |       76 |        1 |     99% |       105 |
 | src/llm\_prompts/settings\_app.py                                             |      327 |       16 |     95% |71, 83, 107, 125, 184-185, 215, 243, 274, 300, 305-306, 336, 340, 379, 534 |
-| src/llm\_prompts/setup.py                                                     |      542 |       29 |     95% |231, 329-333, 344-348, 364-371, 416, 465, 486-487, 533-534, 835-836, 982-983, 1126-1129, 1159-1160, 1163, 1239-1240 |
+| src/llm\_prompts/setup.py                                                     |      543 |       29 |     95% |232, 330-334, 345-349, 365-372, 417, 466, 487-488, 534-535, 836-837, 983-984, 1127-1130, 1160-1161, 1164, 1240-1241 |
 | src/llm\_prompts/size\_guard.py                                               |      451 |       10 |     98% |363-364, 599-601, 636, 658, 662-664 |
 | src/llm\_prompts/size\_limits.py                                              |       67 |        1 |     99% |       155 |
 | src/llm\_prompts/size\_report.py                                              |      207 |        2 |     99% |  207, 209 |
 | src/llm\_prompts/skill\_injection.py                                          |       37 |        2 |     95% |    33, 36 |
 | src/llm\_prompts/squash\_subject.py                                           |        6 |        0 |    100% |           |
 | src/llm\_prompts/telemetry.py                                                 |      167 |        2 |     99% |   400-401 |
-| src/llm\_prompts/telemetry\_core.py                                           |      334 |       13 |     96% |81-82, 90-91, 227, 308-309, 496-497, 535-537, 620 |
+| src/llm\_prompts/telemetry\_core.py                                           |      335 |       13 |     96% |82-83, 91-92, 228, 309-310, 497-498, 536-538, 621 |
 | src/llm\_prompts/tool\_paths.py                                               |       26 |        0 |    100% |           |
 | src/llm\_prompts/watch/\_\_init\_\_.py                                        |        0 |        0 |    100% |           |
 | src/llm\_prompts/watch/core/\_\_init\_\_.py                                   |        0 |        0 |    100% |           |
@@ -199,7 +200,7 @@
 | tests/test\_session\_start\_checklist.py                                      |       38 |        0 |    100% |           |
 | tests/test\_settings.py                                                       |       97 |        0 |    100% |           |
 | tests/test\_settings\_app.py                                                  |      181 |        0 |    100% |           |
-| tests/test\_setup.py                                                          |      504 |        0 |    100% |           |
+| tests/test\_setup.py                                                          |      513 |        0 |    100% |           |
 | tests/test\_shell\_rules.py                                                   |       47 |        0 |    100% |           |
 | tests/test\_size\_guard.py                                                    |      168 |        0 |    100% |           |
 | tests/test\_size\_report.py                                                   |      254 |        0 |    100% |           |
@@ -217,7 +218,7 @@
 | tests/watch/test\_runner.py                                                   |       87 |        0 |    100% |           |
 | tests/watch/test\_watch\_cli.py                                               |       51 |        0 |    100% |           |
 | tests/worker\_share.py                                                        |       54 |        1 |     98% |        21 |
-| **TOTAL**                                                                     | **40463** |  **841** | **98%** |           |
+| **TOTAL**                                                                     | **40481** |  **841** | **98%** |           |
 
 
 ## Setup coverage badge
