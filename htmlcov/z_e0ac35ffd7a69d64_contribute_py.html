@@ -65,7 +65,7 @@
             <a id="nextFileLink" class="nav" href="z_e0ac35ffd7a69d64_exit_reason_py.html">&#xbb; next</a>
             &nbsp; &nbsp; &nbsp;
             <a class="nav" href="https://coverage.readthedocs.io/en/7.17.5">coverage.py v7.17.5</a>,
-            created at 2026-12-01 17:12 +0000
+            created at 2026-12-01 17:24 +0000
         </p>
         <aside class="hidden">
             <button type="button" class="button_next_chunk" data-shortcut="j"></button>
@@ -106,7 +106,7 @@
     <p class="run"><span class="n"><a id="t24" href="#t24">24</a></span><span class="t"><span class="key">from</span> <span class="nam">pathlib</span> <span class="key">import</span> <span class="nam">Path</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t25" href="#t25">25</a></span><span class="t"><span class="key">from</span> <span class="nam">typing</span> <span class="key">import</span> <span class="nam">Any</span><span class="op">,</span> <span class="nam">NamedTuple</span><span class="op">,</span> <span class="nam">TextIO</span>&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t26" href="#t26">26</a></span><span class="t">&nbsp;</span><span class="r"></span></p>
-    <p class="run"><span class="n"><a id="t27" href="#t27">27</a></span><span class="t"><span class="key">from</span> <span class="op">.</span> <span class="key">import</span> <span class="nam">github_api</span><span class="op">,</span> <span class="nam">main_sync</span><span class="op">,</span> <span class="nam">telemetry</span><span class="op">,</span> <span class="nam">worktrees</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run"><span class="n"><a id="t27" href="#t27">27</a></span><span class="t"><span class="key">from</span> <span class="op">.</span> <span class="key">import</span> <span class="nam">github_api</span><span class="op">,</span> <span class="nam">main_sync</span><span class="op">,</span> <span class="nam">repos</span><span class="op">,</span> <span class="nam">telemetry</span><span class="op">,</span> <span class="nam">worktrees</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t28" href="#t28">28</a></span><span class="t"><span class="key">from</span> <span class="op">.</span><span class="nam">exit_reason</span> <span class="key">import</span> <span class="nam">ExitReason</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t29" href="#t29">29</a></span><span class="t"><span class="key">from</span> <span class="op">.</span><span class="nam">git_snapshot</span> <span class="key">import</span> <span class="op">(</span>&nbsp;</span><span class="r"></span></p>
     <p class="run run2"><span class="n"><a id="t30" href="#t30">30</a></span><span class="t">    <span class="nam">Diff</span><span class="op">,</span>&nbsp;</span><span class="r"></span></p>
@@ -617,7 +617,7 @@
     <p class="pln"><span class="n"><a id="t535" href="#t535">535</a></span><span class="t">&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t536" href="#t536">536</a></span><span class="t">&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t537" href="#t537">537</a></span><span class="t"><span class="key">def</span> <span class="nam">_missing_on_base</span><span class="op">(</span><span class="nam">path</span><span class="op">:</span> <span class="nam">str</span><span class="op">)</span> <span class="op">-&gt;</span> <span class="nam">PrBodyCheckError</span><span class="op">:</span>&nbsp;</span><span class="r"></span></p>
-    <p class="run"><span class="n"><a id="t538" href="#t538">538</a></span><span class="t">    <span class="key">return</span> <span class="nam">PrBodyCheckError</span><span class="op">(</span><span class="fst">f&quot;</span><span class="fst">base has no </span><span class="op">{</span><span class="nam">path</span><span class="op">}</span><span class="fst">, wait for the llm-prompts-ci sync PR</span><span class="fst">&quot;</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run"><span class="n"><a id="t538" href="#t538">538</a></span><span class="t">    <span class="key">return</span> <span class="nam">PrBodyCheckError</span><span class="op">(</span><span class="fst">f&quot;</span><span class="fst">base has no </span><span class="op">{</span><span class="nam">path</span><span class="op">}</span><span class="fst">, wait for the </span><span class="op">{</span><span class="nam">repos</span><span class="op">.</span><span class="nam">CI_REPO</span><span class="op">}</span><span class="fst"> sync PR</span><span class="fst">&quot;</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t539" href="#t539">539</a></span><span class="t">&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t540" href="#t540">540</a></span><span class="t">&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t541" href="#t541">541</a></span><span class="t"><span class="key">class</span> <span class="nam">BodyReport</span><span class="op">(</span><span class="nam">NamedTuple</span><span class="op">)</span><span class="op">:</span>&nbsp;</span><span class="r"></span></p>
@@ -975,7 +975,7 @@
     <p class="run"><span class="n"><a id="t893" href="#t893">893</a></span><span class="t">            <span class="nam">print</span><span class="op">(</span>&nbsp;</span><span class="r"></span></p>
     <p class="run run2"><span class="n"><a id="t894" href="#t894">894</a></span><span class="t">                <span class="fst">f&quot;</span><span class="fst">#</span><span class="op">{</span><span class="nam">number</span><span class="op">}</span><span class="fst">: not marked ready (</span><span class="op">{</span><span class="nam">label</span><span class="op">}</span><span class="fst"> is not one of the repo&#x27;s </span><span class="fst">&quot;</span>&nbsp;</span><span class="r"></span></p>
     <p class="run run2"><span class="n"><a id="t895" href="#t895">895</a></span><span class="t">                <span class="fst">f&quot;</span><span class="fst">labels: </span><span class="op">{</span><span class="str">&#x27;, &#x27;</span><span class="op">.</span><span class="nam">join</span><span class="op">(</span><span class="nam">tier_labels</span><span class="op">)</span> <span class="key">or</span> <span class="str">&#x27;none&#x27;</span><span class="op">}</span><span class="fst">. </span><span class="fst">&quot;</span>&nbsp;</span><span class="r"></span></p>
-    <p class="run run2"><span class="n"><a id="t896" href="#t896">896</a></span><span class="t">                <span class="str">&quot;The llm-prompts-ci pr-automation action creates the review:* labels on its first PR run)&quot;</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run run2"><span class="n"><a id="t896" href="#t896">896</a></span><span class="t">                <span class="fst">f&quot;</span><span class="fst">The </span><span class="op">{</span><span class="nam">repos</span><span class="op">.</span><span class="nam">CI_REPO</span><span class="op">}</span><span class="fst"> pr-automation action creates the review:* labels on its first PR run)</span><span class="fst">&quot;</span>&nbsp;</span><span class="r"></span></p>
     <p class="run run2"><span class="n"><a id="t897" href="#t897">897</a></span><span class="t">            <span class="op">)</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t898" href="#t898">898</a></span><span class="t">            <span class="key">return</span> <span class="num">1</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t899" href="#t899">899</a></span><span class="t">        <span class="nam">others</span> <span class="op">=</span> <span class="str">&quot;,&quot;</span><span class="op">.</span><span class="nam">join</span><span class="op">(</span><span class="nam">other</span> <span class="key">for</span> <span class="nam">other</span> <span class="key">in</span> <span class="nam">tier_labels</span> <span class="key">if</span> <span class="nam">other</span> <span class="op">!=</span> <span class="nam">label</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
@@ -2950,7 +2950,7 @@
             <a class="nav" href="z_e0ac35ffd7a69d64_exit_reason_py.html">&#xbb; next</a>
             &nbsp; &nbsp; &nbsp;
             <a class="nav" href="https://coverage.readthedocs.io/en/7.17.5">coverage.py v7.17.5</a>,
-            created at 2026-12-01 17:12 +0000
+            created at 2026-12-01 17:24 +0000
         </p>
     </div>
 </footer>
