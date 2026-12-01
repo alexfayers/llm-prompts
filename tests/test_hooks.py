@@ -17,6 +17,7 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
+from cline_hooks.core.payload import diff_envelope
 from cline_hooks.core.plugin import HookResult
 from conftest import VERSION_KEYS, FakeSubprocess, spooled_events
 
@@ -49,6 +50,12 @@ def _write(path: Path, content: str) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(content, encoding="utf-8")
     return path
+
+
+def _diff(search: str, replace: str) -> str:
+    """Render one SEARCH/REPLACE block as cline-hooks passes it in a canonical `diff`."""
+    search_lines = f"{search}\n" if search else ""
+    return f"------- SEARCH\n{search_lines}=======\n{replace}\n+++++++ REPLACE"
 
 
 @pytest.fixture
@@ -411,8 +418,8 @@ class TestPromptSizeGate:
         with patch("llm_prompts.size_guard._own_root_dir", return_value=root):
             result = plugin.on_hook(
                 "PreToolUse",
-                tool_name="Write",
-                parameters={"path": str(path), "content": content},
+                tool_name="write_to_file",
+                parameters={"path": str(path), "diff": _diff("", content)},
             )
 
         assert result is not None
@@ -433,13 +440,32 @@ class TestPromptSizeGate:
         with patch("llm_prompts.size_guard._own_root_dir", return_value=root):
             result = plugin.on_hook(
                 "PreToolUse",
-                tool_name="Write",
-                parameters={"path": str(path), "content": content},
+                tool_name="write_to_file",
+                parameters={"path": str(path), "diff": _diff("", content)},
             )
 
         assert result is not None
         assert result.block is not None
         assert "cut 50 rendered bytes" in result.block
+
+    def test_write_measures_content_past_a_replace_marker_line(
+        self, plugin: AutoReinstallPlugin, tmp_path: Path
+    ) -> None:
+        root = tmp_path / "size-root"
+        for target in CHECKED_TARGETS:
+            _write(root / target / "vars.json", "{}")
+        path = root / "shared" / "rules" / "big.md"
+        content = "Format:\n+++++++ REPLACE\n" + "x" * (FINALS[RULE_BYTES] + 50)
+        parameters = diff_envelope("content")({"path": str(path), "content": content})
+
+        with patch("llm_prompts.size_guard._own_root_dir", return_value=root):
+            result = plugin.on_hook(
+                "PreToolUse", tool_name="write_to_file", parameters=parameters
+            )
+
+        assert result is not None
+        assert result.block is not None
+        assert RULE_BYTES in result.block
 
     def test_block_on_an_oversized_file_names_the_bytes_added(
         self, plugin: AutoReinstallPlugin, tmp_path: Path
@@ -455,11 +481,10 @@ class TestPromptSizeGate:
         with patch("llm_prompts.size_guard._own_root_dir", return_value=root):
             result = plugin.on_hook(
                 "PreToolUse",
-                tool_name="Edit",
+                tool_name="replace_in_file",
                 parameters={
                     "path": str(path),
-                    "old_string": "x\n",
-                    "new_string": "xy\n",
+                    "diff": _diff("x\n", "xy\n"),
                 },
             )
 
@@ -478,11 +503,10 @@ class TestPromptSizeGate:
         with patch("llm_prompts.size_guard._own_root_dir", return_value=root):
             result = plugin.on_hook(
                 "PreToolUse",
-                tool_name="Edit",
+                tool_name="replace_in_file",
                 parameters={
                     "path": str(path),
-                    "old_string": "- B\n",
-                    "new_string": "- B\nLazy.\n",
+                    "diff": _diff("- B\n", "- B\nLazy.\n"),
                 },
             )
 
@@ -500,10 +524,10 @@ class TestPromptSizeGate:
         ) as mock_check:
             result = plugin.on_hook(
                 "PreToolUse",
-                tool_name="Write",
+                tool_name="write_to_file",
                 parameters={
                     "path": str(tmp_path / "shared" / "rules" / "small.md"),
-                    "content": "fine",
+                    "diff": _diff("", "fine"),
                 },
             )
 
@@ -536,11 +560,10 @@ class TestPromptSizeGate:
         ):
             result = plugin.on_hook(
                 "PreToolUse",
-                tool_name="Edit",
+                tool_name="replace_in_file",
                 parameters={
                     "path": str(path),
-                    "old_string": "old text",
-                    "new_string": "much longer new text",
+                    "diff": _diff("old text", "much longer new text"),
                 },
             )
 
@@ -573,11 +596,10 @@ class TestPromptSizeGate:
         ):
             result = plugin.on_hook(
                 "PreToolUse",
-                tool_name="Edit",
+                tool_name="replace_in_file",
                 parameters={
                     "path": str(path),
-                    "old_string": "old long text",
-                    "new_string": "short",
+                    "diff": _diff("old long text", "short"),
                 },
             )
 
@@ -595,47 +617,58 @@ class TestPromptSizeGate:
         with patch("llm_prompts.size_guard._own_root_dir", return_value=root):
             result = plugin.on_hook(
                 "PreToolUse",
-                tool_name="Edit",
+                tool_name="replace_in_file",
                 parameters={
                     "path": str(path),
-                    "old_string": "MARKER1",
-                    "new_string": "MARKER2",
+                    "diff": _diff("MARKER1", "MARKER2"),
                 },
             )
 
         assert result is None
 
-    def test_edit_with_absent_old_string_returns_none(
-        self, plugin: AutoReinstallPlugin, tmp_path: Path
-    ) -> None:
-        path = _write(tmp_path / "shared" / "rules" / "file.md", "hello world")
-        result = plugin.on_hook(
-            "PreToolUse",
-            tool_name="Edit",
-            parameters={"path": str(path), "old_string": "missing", "new_string": "x"},
-        )
-        assert result is None
-
-    def test_edit_with_duplicate_old_string_and_no_replace_all_returns_none(
-        self, plugin: AutoReinstallPlugin, tmp_path: Path
+    @pytest.mark.parametrize(
+        "diff",
+        [
+            _diff("missing", "x"),
+            _diff("dup", "x"),
+            # shortcut: Claude Code, Kiro and Antigravity edits arrive with an
+            # empty SEARCH, so they are not measured until cline-hooks puts the
+            # old text into SEARCH.
+            diff_envelope("new_string")({"new_string": "x"})["diff"],
+            "...",
+        ],
+        ids=["absent", "repeated", "empty-search-known-limit", "no-blocks"],
+    )
+    def test_edit_that_cannot_be_reconstructed_is_not_measured(
+        self, plugin: AutoReinstallPlugin, tmp_path: Path, diff: str
     ) -> None:
         path = _write(tmp_path / "shared" / "rules" / "file.md", "dup dup")
-        result = plugin.on_hook(
-            "PreToolUse",
-            tool_name="Edit",
-            parameters={"path": str(path), "old_string": "dup", "new_string": "x"},
-        )
+        with patch("llm_prompts.size_guard.check_source") as mock_check:
+            result = plugin.on_hook(
+                "PreToolUse",
+                tool_name="replace_in_file",
+                parameters={"path": str(path), "diff": diff},
+            )
+        mock_check.assert_not_called()
         assert result is None
 
-    def test_replace_in_file_is_not_gated(
+    def test_edit_applies_every_block_before_measuring(
         self, plugin: AutoReinstallPlugin, tmp_path: Path
     ) -> None:
-        result = plugin.on_hook(
-            "PreToolUse",
-            tool_name="replace_in_file",
-            parameters={"path": str(tmp_path / "file.md"), "diff": "..."},
-        )
-        assert result is None
+        path = _write(tmp_path / "shared" / "rules" / "file.md", "one\ntwo\n")
+        passing = CheckResult(passed=True, artifacts=[], violations=[], report="ok")
+        with patch(
+            "llm_prompts.size_guard.check_source", return_value=passing
+        ) as mock_check:
+            plugin.on_hook(
+                "PreToolUse",
+                tool_name="replace_in_file",
+                parameters={
+                    "path": str(path),
+                    "diff": f"{_diff('one', '1')}\n{_diff('two', '2')}",
+                },
+            )
+        mock_check.assert_called_once_with(path, "1\n2\n")
 
     def test_path_outside_any_prompts_root_returns_none(
         self, plugin: AutoReinstallPlugin, tmp_path: Path
@@ -643,8 +676,8 @@ class TestPromptSizeGate:
         path = tmp_path / "random" / "rules" / "notes.md"
         result = plugin.on_hook(
             "PreToolUse",
-            tool_name="Write",
-            parameters={"path": str(path), "content": "hello"},
+            tool_name="write_to_file",
+            parameters={"path": str(path), "diff": _diff("", "hello")},
         )
         assert result is None
 
@@ -656,10 +689,10 @@ class TestPromptSizeGate:
         ):
             result = plugin.on_hook(
                 "PreToolUse",
-                tool_name="Write",
+                tool_name="write_to_file",
                 parameters={
                     "path": str(tmp_path / "shared" / "rules" / "x.md"),
-                    "content": "hello",
+                    "diff": _diff("", "hello"),
                 },
             )
         assert result is None
@@ -671,8 +704,8 @@ class TestPromptSizeGate:
         with patch("llm_prompts.size_guard.check_source") as mock_check:
             result = plugin.on_hook(
                 "PreToolUse",
-                tool_name="Write",
-                parameters={"path": str(path), "content": "print('hi')"},
+                tool_name="write_to_file",
+                parameters={"path": str(path), "diff": _diff("", "print('hi')")},
             )
         assert result is None
         mock_check.assert_not_called()
@@ -684,8 +717,8 @@ class TestPromptSizeGate:
         with patch("llm_prompts.size_guard.check_source") as mock_check:
             result = plugin.on_hook(
                 "PreToolUse",
-                tool_name="Write",
-                parameters={"path": str(path), "content": "hello"},
+                tool_name="write_to_file",
+                parameters={"path": str(path), "diff": _diff("", "hello")},
             )
         assert result is None
         mock_check.assert_not_called()
