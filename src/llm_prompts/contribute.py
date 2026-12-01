@@ -24,7 +24,7 @@ from functools import cache, partial
 from pathlib import Path
 from typing import Any, NamedTuple, TextIO
 
-from . import github_api, main_sync, telemetry, worktrees
+from . import github_api, main_sync, repos, telemetry, worktrees
 from .exit_reason import ExitReason
 from .git_snapshot import (
     Diff,
@@ -535,7 +535,7 @@ class PrBodyCheckError(Exception):
 
 
 def _missing_on_base(path: str) -> PrBodyCheckError:
-    return PrBodyCheckError(f"base has no {path}, wait for the llm-prompts-ci sync PR")
+    return PrBodyCheckError(f"base has no {path}, wait for the {repos.CI_REPO} sync PR")
 
 
 class BodyReport(NamedTuple):
@@ -893,7 +893,7 @@ def run_ready(repo: Path, number: int, tier: str) -> int:
             print(
                 f"#{number}: not marked ready ({label} is not one of the repo's "
                 f"labels: {', '.join(tier_labels) or 'none'}. "
-                "The llm-prompts-ci pr-automation action creates the review:* labels on its first PR run)"
+                f"The {repos.CI_REPO} pr-automation action creates the review:* labels on its first PR run)"
             )
             return 1
         others = ",".join(other for other in tier_labels if other != label)

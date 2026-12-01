@@ -18,7 +18,7 @@ Rules, skills, workflows and agents live under `src/llm_prompts/prompts/`.
 - `tests/test_prompt_sizes.py` enforces a size budget per file. The auto-reinstall hook also blocks a write that pushes a file over its budget. Compress the wording. Do not split the file or raise the budget.
 - A `no_long_lines` block names a prose line over the length limit: wrap it.
 - A `no_lazy_continuations` block names a column-0 line right after a list item: indent it under the item.
-- Shared files are Jinja2 templates. Variables come from each agent's `vars.json`, such as `{{RULE_FILES}}`. `{% if AGENT == "pi" %}` varies text per agent, `has_command("herdr")` checks PATH at install time, `setting("output.no_yap")` reads a `config.toml` setting from `settings.py` `SETTINGS` at install time, and `{{SKILL_DIR}}` is a skill's installed directory. Put each block tag on its own line. `check` fails a template with invalid syntax.
+- Shared files are Jinja2 templates. Variables come from each agent's `vars.json`, such as `{{RULE_FILES}}`. `{% if AGENT == "pi" %}` varies text per agent, `has_command("herdr")` checks PATH at install time, `repo_url("mcp-memory")`, `ci_url()` and `ci_repo` give repo URLs and the CI repo's `owner/name` from `repos.json`, `setting("output.no_yap")` reads a `config.toml` setting from `settings.py` `SETTINGS` at install time, and `{{SKILL_DIR}}` is a skill's installed directory. Put each block tag on its own line. `check` fails a template with invalid syntax.
 - Each pi extension file starts with a `//` header naming its commands, config and env vars. `llm-prompts check` validates the headers.
 
 ### Frontmatter

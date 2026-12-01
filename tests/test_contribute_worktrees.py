@@ -14,7 +14,15 @@ from unittest.mock import patch
 
 import pytest
 
-from llm_prompts import cli, contribute, github_api, main_sync, setup, worktrees
+from llm_prompts import (
+    cli,
+    contribute,
+    github_api,
+    main_sync,
+    repos,
+    setup,
+    worktrees,
+)
 from llm_prompts.contribute import (
     Commit,
     SyncOptions,
@@ -2372,7 +2380,7 @@ def test_list_names_a_base_without_the_limits_file_and_lists_the_other_tools(
 
     out = capsys.readouterr().out
     assert (
-        "tool: base has no .github/pr-body.json, wait for the llm-prompts-ci sync PR"
+        f"tool: base has no .github/pr-body.json, wait for the {repos.CI_REPO} sync PR"
         in out
     )
     assert "feat/b  local only  no PR  1 lines" in out
@@ -2393,7 +2401,7 @@ def test_sync_names_a_base_without_the_pr_template(
     assert project.gh_calls("pr", "create") == []
     assert (
         "feat/a: base has no .github/PULL_REQUEST_TEMPLATE.md,"
-        " wait for the llm-prompts-ci sync PR"
+        f" wait for the {repos.CI_REPO} sync PR"
     ) in capsys.readouterr().out
 
 

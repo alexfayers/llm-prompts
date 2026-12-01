@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 from urllib.parse import unquote, urlparse
 
-from . import home, telemetry_core
+from . import home, repos, telemetry_core
 from .config_file import config_path, load_config
 from .exit_reason import ExitReason
 from .network import run_with_retries
@@ -29,7 +29,7 @@ from .squash_subject import squash_pr_number
 __all__ = ["config_path"]
 
 GIT_TIMEOUT = 30
-_OWN_PACKAGE = "llm-prompts"
+_OWN_PACKAGE = telemetry_core.OWN
 _STARTUP_CHECK = "import llm_prompts.cli, cline_hooks.core.user_install"
 TEST_TIMEOUT = 600
 
@@ -58,8 +58,8 @@ _DEFAULT_CONFIG = """\
 
 """
 _DEFAULT_CONFIG += "\n".join(
-    f'[[tools]]\nname = "{name}"\nsource = "git+https://github.com/alexfayers/{name}.git"\n'
-    for name in telemetry_core.TRACKED
+    f'[[tools]]\nname = "{name}"\nsource = "git+{repos.repo_url(name)}.git"\n'
+    for name in repos.TOOLS
 )
 
 

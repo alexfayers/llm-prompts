@@ -12,7 +12,7 @@ from unittest.mock import patch
 import pytest
 from conftest import ContributeRemote, FakeGitHub, FakeSubprocess
 
-from llm_prompts import contribute, github_api
+from llm_prompts import contribute, github_api, repos
 from llm_prompts.contribute import (
     WHAT_MARK,
     Commit,
@@ -320,7 +320,7 @@ class TestRunReady:
         assert self._run(fake_subprocess, tmp_path, labels="") == 1
 
         assert (
-            "labels: none. The llm-prompts-ci pr-automation action creates the review:* labels"
+            f"labels: none. The {repos.CI_REPO} pr-automation action creates the review:* labels"
             in (capsys.readouterr().out)
         )
 

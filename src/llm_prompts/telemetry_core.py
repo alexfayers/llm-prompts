@@ -19,7 +19,7 @@ from pathlib import Path
 from subprocess import DEVNULL, CalledProcessError, Popen, SubprocessError, run
 from typing import Any
 
-from . import home, tool_paths
+from . import home, repos, tool_paths
 from .config_file import config_path, load_config
 from .python_argv import python_argv
 
@@ -47,12 +47,14 @@ _GENERIC_PATTERNS = (
     r"(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}",  # hostname
     r"[A-Za-z0-9+/=_-]{20,}|\d{6,}",  # long token or number
 )
-PACKAGES = ("llm_prompts", "cline_hooks", "mcp_memory")
 _MESSAGE_PACKAGES = ("llm_prompts", "cline_hooks")
 _WITHHELD = "<message withheld>"
 _ROOT = Path(__file__).parent.parent
 _CODE_ROOT = _ROOT
-TRACKED = ("llm-prompts", "cline-hooks", "mcp-memory")
+TRACKED = repos.TOOLS
+PACKAGES = tuple(name.replace("-", "_") for name in TRACKED)
+OWN = "llm-prompts"
+DEPENDENCIES = tuple(name for name in TRACKED if name != OWN)
 _CHECKOUT_KEY = "checkout"
 _INSTALLED_KEY = "installed"
 
@@ -118,7 +120,7 @@ def dev_run() -> bool:
     sources = {
         Path(str(t.get("source"))).expanduser().resolve()
         for t in tools
-        if isinstance(t, dict) and t.get("name") == "llm-prompts"
+        if isinstance(t, dict) and t.get("name") == OWN
     }
     return not checkouts <= sources
 
