@@ -8,7 +8,6 @@ import pytest
 from conftest import FakeSubprocess
 
 from llm_prompts import network
-from llm_prompts.setup import GIT_TIMEOUT
 
 
 @pytest.mark.parametrize(
@@ -59,27 +58,6 @@ def test_with_retries_retries_a_timeout_and_gives_up_after_the_last_attempt() ->
 
     with pytest.raises(subprocess.TimeoutExpired):
         network.with_retries(always_times_out)
-
-
-def test_fail_fast_limits_only_ls_remote_fetch_clone_and_show(
-    fake_subprocess: FakeSubprocess,
-) -> None:
-    with network.fail_fast():
-        for argv in (
-            ["git", "ls-remote", "u"],
-            ["git", "-C", "r", "fetch"],
-            ["git", "clone", "u", "d"],
-            ["git", "-C", "r", "show", "s:f"],
-            ["git", "push", "u"],
-        ):
-            network.run_with_retries(argv, timeout=GIT_TIMEOUT)
-    assert [kwargs["timeout"] for _, kwargs in fake_subprocess.calls] == [
-        network.FAIL_FAST_TIMEOUT,
-        network.FAIL_FAST_TIMEOUT,
-        network.FAIL_FAST_TIMEOUT,
-        network.FAIL_FAST_TIMEOUT,
-        GIT_TIMEOUT,
-    ]
 
 
 def test_run_with_retries_never_waits_on_a_terminal_prompt(

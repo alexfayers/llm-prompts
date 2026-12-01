@@ -1849,10 +1849,10 @@ def _run_command(
         )
 
     if _changes_installed_versions(args):
-        from .auto_update import LOCK_FD_ENV, UPDATE_RUNNING, lock
+        from .auto_update import LOCK_FD_ENV, busy_message, lock
 
         if not stack.enter_context(lock()):
-            raise ExitReason("update_running", UPDATE_RUNNING)
+            raise ExitReason("update_running", busy_message())
 
     if args.command == "install":
         if args.root:

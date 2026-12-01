@@ -19,7 +19,7 @@ from typing import Any
 from cline_hooks.core.plugin import HookResult, HooksPlugin, UserFacingNote
 from cline_hooks.core.protocol import get_protocol
 
-from . import network, tool_paths
+from . import tool_paths
 from .manifest import read_manifest
 from .python_argv import python_argv
 from .setup import _CHANGELOG_PREFIX, _UPDATE_INSTRUCTION
@@ -326,7 +326,7 @@ def refresh_update_check(stamp: str) -> None:
     Args:
         stamp: The update-check stamp path of the session that started this refresh.
     """
-    from . import telemetry, telemetry_core
+    from . import auto_update, telemetry, telemetry_core
     from .cli import (
         UpdateCheckFailure,
         _collect_update_messages,
@@ -352,7 +352,9 @@ def refresh_update_check(stamp: str) -> None:
             if telemetry_core.install_id():
                 run.begin("startup-check", [] if fetch else ["--local"])
             if fetch:
-                with network.fail_fast():
+                with auto_update.lock(check=True) as free:
+                    if not free:
+                        return
                     messages = _collect_update_messages(sources=sources)
             else:
                 previous = debouncer._cache().get("fingerprint", "")
@@ -714,8 +716,18 @@ class AutoReinstallPlugin(HooksPlugin):
 
         if completed.returncode != 0:
             stderr = completed.stderr.strip()
-            from .auto_update import UPDATE_RUNNING
+            from .auto_update import UPDATE_CHECKING, UPDATE_RUNNING
 
+            if UPDATE_CHECKING in stderr:
+                return HookResult(
+                    notes=[
+                        (
+                            "Failed to auto-reinstall prompt files: an llm-prompts update"
+                            f" check is running. Rerun `llm-prompts update --only {path}`"
+                            " in a few seconds."
+                        )
+                    ]
+                )
             if UPDATE_RUNNING in stderr:
                 return HookResult(
                     notes=[

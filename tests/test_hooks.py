@@ -19,7 +19,7 @@ import pytest
 from cline_hooks.core.plugin import HookResult
 from conftest import VERSION_KEYS, FakeSubprocess, spooled_events
 
-from llm_prompts import network
+from llm_prompts import auto_update
 from llm_prompts.cli import UpdateCheckFailure, _source_identity
 from llm_prompts.hooks import (
     _ANSI_COLOR,
@@ -36,7 +36,7 @@ from llm_prompts.hooks import (
     _ReinstallDebouncer,
     refresh_update_check,
 )
-from llm_prompts.setup import _UPDATE_INSTRUCTION
+from llm_prompts.setup import _UPDATE_INSTRUCTION, GIT_TIMEOUT
 from llm_prompts.size_guard import CHECKED_TARGETS, CheckResult, Violation
 from llm_prompts.size_limits import FINALS, NO_LAZY_CONTINUATIONS, RULE_BYTES
 
@@ -260,6 +260,30 @@ class TestAutoReinstallPlugin:
         assert result is not None
         assert result.notes == [
             "Skipped auto-reinstall: a running llm-prompts update installs the edit"
+        ]
+
+    @patch("llm_prompts.hooks.read_manifest")
+    def test_names_the_file_to_reinstall_while_an_update_check_runs(
+        self,
+        mock_manifest: MagicMock,
+        manifest_data: dict[str, Any],
+        fake_subprocess: FakeSubprocess,
+    ) -> None:
+        mock_manifest.return_value = manifest_data
+        fake_subprocess.on(
+            *_UPDATE_COMMAND, returncode=1, stderr=auto_update.UPDATE_CHECKING
+        )
+        path = manifest_data["kiro"]["files"][0]
+        result = AutoReinstallPlugin().on_hook(
+            "PostToolUse", tool_name="write_to_file", parameters={"path": path}
+        )
+        assert result is not None
+        assert result.notes == [
+            (
+                "Failed to auto-reinstall prompt files: an llm-prompts update check is"
+                f" running. Rerun `llm-prompts update --only {Path(path).resolve()}`"
+                " in a few seconds."
+            )
         ]
 
     @patch("llm_prompts.hooks.read_manifest")
@@ -1225,6 +1249,41 @@ class TestUpdateCheckOnTaskStart:
         event = spooled_events(telemetry_popen)[-1]
         assert event["properties"]["auto_update"] == "lock-busy"
 
+    def test_refresh_skips_the_fetch_while_an_update_runs(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(
+            "llm_prompts.cli._get_installed_version", lambda _: (None, None, False)
+        )
+        stamp = tmp_path / "update-stamp"
+        with (
+            auto_update.lock() as held,
+            patch("llm_prompts.cli._collect_update_messages") as collect,
+        ):
+            monkeypatch.delenv(auto_update.LOCK_FD_ENV)
+            refresh_update_check(str(stamp))
+        assert held
+        collect.assert_not_called()
+        assert _ReinstallDebouncer(stamp).should_run()
+
+    def test_an_update_during_the_refresh_fetch_names_the_check(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(
+            "llm_prompts.cli._get_installed_version", lambda _: (None, None, False)
+        )
+        seen: list[str] = []
+
+        def collect(**_: object) -> list[str]:
+            monkeypatch.delenv(auto_update.LOCK_FD_ENV)
+            with auto_update.lock() as free:
+                seen.append("free" if free else auto_update.busy_message())
+            return []
+
+        with patch("llm_prompts.cli._collect_update_messages", side_effect=collect):
+            refresh_update_check(str(tmp_path / "update-stamp"))
+        assert seen == [auto_update.UPDATE_CHECKING]
+
     def test_refresh_sends_no_telemetry_before_the_first_run_notice(
         self,
         tmp_path: Path,
@@ -1377,7 +1436,7 @@ class TestUpdateCheckOnTaskStart:
         assert cached.notes == ["[pkg] update available (a -> b)"]
         assert self._fresh_start(stamp) is None
 
-    def test_failed_check_fails_fast_and_is_retried_later(
+    def test_failed_check_allows_a_slow_fetch_and_is_retried_later(
         self,
         tmp_path: Path,
         background: list[list[str]],
@@ -1410,8 +1469,11 @@ class TestUpdateCheckOnTaskStart:
         assert len(background) == 1
         assert failed is not None
         assert "[pkg] update check failed" in failed.notes[0]
-        (fetch,) = [kwargs for argv, kwargs in fake_subprocess.calls if "fetch" in argv]
-        assert fetch["timeout"] == network.FAIL_FAST_TIMEOUT
+        assert {
+            kwargs["timeout"]
+            for argv, kwargs in fake_subprocess.calls
+            if "fetch" in argv
+        } == {GIT_TIMEOUT}
 
     def test_source_credentials_reach_neither_the_cache_nor_the_automatic_update(
         self, tmp_path: Path, background: list[list[str]]
