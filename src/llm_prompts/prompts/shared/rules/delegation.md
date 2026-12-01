@@ -13,7 +13,7 @@ targets: claude-code, pi
 - SHOULD match {{TOOL_AGENT}}'s `model` to the work; name one only for expected follow-up, e.g. a foreseeable-blocker stop (size/lint gate, permission denial, build slot).
 {% endif %}
 {% if AGENT == "pi" %}
-  - By job, the cheapest installed model that fits, escalating on evidence.
+  - By job, the cheapest fitting installed model, escalating on evidence.
   - Judgment (`opus`-class) - design, architecture, root causes, debugging, planning, synthesis.
   - Mechanical (`sonnet`-class) - decided parallel work: edit pattern, bounded search.
   - Lookup (`haiku`-class) - a lookup, exact change, known shell recipe; never real reasoning.
@@ -35,7 +35,7 @@ targets: claude-code, pi
 
 {% if AGENT == "pi" %}
 - Any delegate except a `team` MUST NOT fork.
-- A `team` forks its own readers and writers and reports once. A writer's commits land in the team's worktree. A writer with its own `branch` pushes that branch instead.
+- A `team` forks its own readers and writers and reports once. Its writers' commits land in its worktree, or a writer with its own `branch` pushes that branch.
 - A `reader` (default) only reads. A `writer` works only in its own worktree, and its commits land on the current branch or its `branch` - one writer per branch.
 - SHOULD size a writer's task to one context (a package or fixed-interface part), not relay it across contexts.
 - A cold worker (`model` set) starts with an empty session: its `task` MUST carry every binding constraint.
@@ -54,7 +54,7 @@ State derivable mechanics only if risky or ambiguous.{% if AGENT != "pi" %} {% i
 
 - MUST NOT ask a read-only role to write files - artifacts go to a `{% if AGENT == "pi" %}writer{% else %}worker{% endif %}`. Scratch notes stay in the report unless asked for a file.
 - MUST state a code comment's policy/convention, not draft prose.
-- A design/planning prompt MUST route full output to implementers and a few lines to main: change, gain and risk. MUST NOT make it main's deliverable.
+- A design/planning prompt MUST route full output to implementers and a few lines to main: change, gain, risk. MUST NOT make it main's deliverable.
 
 {% if AGENT == "pi" %}A warm fork inherits the session: its task SHOULD be one line, ideally the user's words, and MUST add the list items its role changes, e.g. scope boundary, own paths.
 {% endif %}Every {% if AGENT == "pi" %}cold worker's {% endif %}spawn prompt MUST specify:
@@ -82,8 +82,8 @@ State derivable mechanics only if risky or ambiguous.{% if AGENT != "pi" %} {% i
 {% if AGENT == "pi" %}
 ## Reuse a warm fork
 
-- SHOULD give a finished warm low-context fork its next task with `fork_resume`. `fork` results show forks' context and cache time left.
-- MUST start cold only when no warm fork holds the context, or its context costs more.
+- SHOULD give a finished warm low-context fork its next task via `fork_resume`.
+- MUST start cold only when no warm fork holds the context, or it costs more.
 - SHOULD use `from` mainly for many forks on one base.
 
 {% endif %}
