@@ -16,14 +16,15 @@ targets: claude-code, pi
   - By job, the cheapest fitting installed model, escalating on evidence.
   - Judgment (`opus`-class) - design, architecture, root causes, debugging, planning, synthesis.
   - Mechanical (`sonnet`-class) - decided parallel work: edit pattern, bounded search.
-  - Lookup (`haiku`-class) - a lookup, exact change, known shell recipe; never real reasoning.
+  - Lookup (`haiku`-class) - exact change, known shell recipe; never real reasoning.
 {% else %}
   - **Opus** - design, architecture, root-cause work, debugging, planning, synthesis.
   - **Sonnet** - parallel mechanical work Opus decided: edit pattern, bounded search.
   - **Haiku** - a lookup, exact change, known shell recipe. Judgment, not file count, sets tier; never real reasoning.
 {% endif %}
 {% if AGENT == "pi" %}
-- A known target (file, symbol, doc) is a trivial lookup: read it yourself or `fork` a cold worker if cheaper. MUST NOT let it become "find out about X". 2+ units: one `fork` each, in one turn.
+- A known target (file, symbol, doc) is a trivial lookup: read it yourself or `fork` a cold worker if cheaper. MUST NOT let it become "find out about X". 2+ units: one `fork` each.
+- MUST start, resume or steer 2+ forks in one codemode script and read their results in one.
 - A fork commits that dimension: MUST NOT resume reads on it or reread its report.
 {% else %}
 - A known target (file, symbol, doc) is a trivial lookup: SHOULD go to Haiku, or read it yourself if cheaper; MUST NOT let it become "find out about X". 2+ units go to `coordinator`.
@@ -56,7 +57,7 @@ State derivable mechanics only if risky or ambiguous.{% if AGENT != "pi" %} {% i
 - MUST state a code comment's policy/convention, not draft prose.
 - A design/planning prompt MUST route full output to implementers and a few lines to main: change, gain, risk. MUST NOT make it main's deliverable.
 
-{% if AGENT == "pi" %}A warm fork inherits the session: its task SHOULD be one line, ideally the user's words, and MUST add the list items its role changes, e.g. scope boundary, own paths.
+{% if AGENT == "pi" %}A warm fork inherits the session: its task SHOULD be one line, ideally the user's words, and MUST add the list items its role changes (scope boundary, own paths).
 {% endif %}Every {% if AGENT == "pi" %}cold worker's {% endif %}spawn prompt MUST specify:
 
 {% if AGENT == "pi" %}
@@ -83,7 +84,7 @@ State derivable mechanics only if risky or ambiguous.{% if AGENT != "pi" %} {% i
 ## Reuse a warm fork
 
 - SHOULD give a finished warm low-context fork its next task via `fork_resume`.
-- MUST start cold only when no warm fork holds the context, or it costs more.
+- MUST start cold only when no warm fork holds the context, or its context costs more.
 - SHOULD use `from` mainly for many forks on one base.
 
 {% endif %}
