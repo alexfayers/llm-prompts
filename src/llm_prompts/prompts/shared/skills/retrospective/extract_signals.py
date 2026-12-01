@@ -18,6 +18,23 @@ CORRECTION_PATTERNS = re.compile(
     r")",
 )
 INTERRUPTION_MARKER = "[Request interrupted by user]"
+HOOK_FEEDBACK_MARKERS = (
+    "Stop hook feedback",
+    "Stop hook blocking error",
+)
+HOOK_FEEDBACK_WRAPPERS = (
+    ("<user-prompt-submit-hook>", "</user-prompt-submit-hook>"),
+    ("<task-notification>", "</task-notification>"),
+)
+ERROR_TEXT_LIMIT = 300
+ERROR_TEXT_CAP = 5
+ERROR_TEXT_BOILERPLATE = (
+    *HOOK_FEEDBACK_MARKERS,
+    "A tool just failed.",
+    "MEMORY UPDATE REQUIRED",
+    "MEMORY CHECK:",
+    "REMINDER:",
+)
 MISS_TOKENS = 20_000
 
 
@@ -280,6 +297,8 @@ def extract_corrections(session: SessionData) -> list[dict[str, Any]]:
             )
         if not content:
             continue
+        if _is_hook_feedback(content):
+            continue
         if INTERRUPTION_MARKER in content:
             corrections.append(
                 {
@@ -348,12 +367,55 @@ def _is_gate_result(content: str) -> bool:
     return isinstance(data, dict) and isinstance(data.get("pass"), bool)
 
 
-def _result_is_error(result: dict[str, Any]) -> bool:
-    """Determine whether a tool_result block represents a failure."""
+def _result_text(result: dict[str, Any]) -> str:
+    """Return a tool_result's text content."""
     content = result.get("content", "")
     if isinstance(content, list):
-        content = " ".join(b.get("text", "") for b in content if isinstance(b, dict))
-    content = str(content)
+        content = "\n".join(b.get("text", "") for b in content if isinstance(b, dict))
+    return str(content)
+
+
+def _error_text(result: dict[str, Any]) -> str:
+    """Return the last non-blank lines of a failed call's error output or block message."""
+    lines = [
+        line
+        for line in _result_text(result).splitlines()
+        if line.strip() and not line.startswith(ERROR_TEXT_BOILERPLATE)
+    ]
+    kept = [line[:ERROR_TEXT_LIMIT] for line in lines[-3:]]
+    return "\n".join(kept)[:ERROR_TEXT_LIMIT]
+
+
+def _add_error_texts(entry: dict[str, Any], texts: list[str]) -> None:
+    """Add distinct non-empty error texts to an entry, up to the cap."""
+    kept = entry["error_texts"]
+    for text in texts:
+        if len(kept) >= ERROR_TEXT_CAP:
+            break
+        if text and text not in kept:
+            kept.append(text)
+
+
+def _is_hook_feedback(content: str) -> bool:
+    """Tell whether a user message is hook-generated feedback, not a real correction."""
+    text = content.lstrip()
+    lowered = text.lower()
+    if any(lowered.startswith(marker.lower()) for marker in HOOK_FEEDBACK_MARKERS):
+        return True
+    for open_tag, close_tag in HOOK_FEEDBACK_WRAPPERS:
+        start = text.find(open_tag)
+        if start < 0:
+            continue
+        end = text.find(close_tag, start + len(open_tag))
+        wrapped = text[start : end if end >= 0 else len(text)].lower()
+        if any(marker.lower() in wrapped for marker in HOOK_FEEDBACK_MARKERS):
+            return True
+    return False
+
+
+def _result_is_error(result: dict[str, Any]) -> bool:
+    """Determine whether a tool_result block represents a failure."""
+    content = _result_text(result)
     if _is_gate_result(content):
         return False
     if result.get("is_error"):
@@ -399,15 +461,34 @@ def _tool_runs(session: SessionData) -> list[dict[str, Any]]:
             if not key:
                 continue
             result = results_by_id.get(block.get("id", ""), {})
+            error = _result_is_error(result)
             runs.append(
                 {
                     "key": key,
                     "subcommand": " ".join(_bash_words(cmd)[:2]) if cmd else key,
                     "command": cmd[:200],
-                    "error": _result_is_error(result),
+                    "error": error,
+                    "error_text": _error_text(result) if error else "",
                 }
             )
     return runs
+
+
+def _retry(
+    session: SessionData, fails: list[dict[str, Any]], recovered: bool
+) -> dict[str, Any]:
+    """Build one retry entry from a run of same-tool failures."""
+    retry = {
+        "session_id": session["session_id"],
+        "project": session["project"],
+        "command_pattern": fails[0]["key"],
+        "attempts": len(fails),
+        "first_command": fails[0]["command"],
+        "error_texts": [],
+        "recovered": recovered,
+    }
+    _add_error_texts(retry, [f["error_text"] for f in fails])
+    return retry
 
 
 def extract_retries(session: SessionData) -> list[dict[str, Any]]:
@@ -417,30 +498,13 @@ def extract_retries(session: SessionData) -> list[dict[str, Any]]:
     for run in _tool_runs(session):
         if fails and (not run["error"] or run["key"] != fails[0]["key"]):
             if len(fails) >= 2:
-                retries.append(
-                    {
-                        "session_id": session["session_id"],
-                        "project": session["project"],
-                        "command_pattern": fails[0]["key"],
-                        "attempts": len(fails),
-                        "first_command": fails[0]["command"],
-                        "recovered": not run["error"] and run["key"] == fails[0]["key"],
-                    }
-                )
+                recovered = not run["error"] and run["key"] == fails[0]["key"]
+                retries.append(_retry(session, fails, recovered))
             fails = []
         if run["error"]:
             fails.append(run)
     if len(fails) >= 2:
-        retries.append(
-            {
-                "session_id": session["session_id"],
-                "project": session["project"],
-                "command_pattern": fails[0]["key"],
-                "attempts": len(fails),
-                "first_command": fails[0]["command"],
-                "recovered": False,
-            }
-        )
+        retries.append(_retry(session, fails, False))
 
     return retries
 
@@ -460,10 +524,14 @@ def extract_recurring_failures(sessions: list[SessionData]) -> list[dict[str, An
                     "first_command": next(
                         r["command"] for r in failed if r["subcommand"] == key
                     ),
+                    "error_texts": [],
                 },
             )
             entry["sessions"] += 1
             entry["failures"] += sum(run["subcommand"] == key for run in failed)
+            _add_error_texts(
+                entry, [r["error_text"] for r in failed if r["subcommand"] == key]
+            )
     recurring = [entry for entry in found.values() if entry["sessions"] >= 2]
     return sorted(recurring, key=lambda e: (e["sessions"], e["failures"]), reverse=True)
 
