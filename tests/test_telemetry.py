@@ -1110,6 +1110,22 @@ def test_a_spooled_pi_session_posts_its_numbers_under_its_own_id_and_time(
         ("main", "anthropic/claude-sonnet-4-5", "sonnet", "main", "main"),
         ("acme-team-role", "acme-internal/secret-model", "other", "acme-mode", "other"),
         ("reader", "anthropic/claude-haiku-4-5", "haiku", None, "other"),
+        ("main", "pi-amazon-codex-provider/openai.gpt-6.2-sol", "sol", "main", "main"),
+        (
+            "main",
+            "pi-amazon-ergo-provider/global.amazon.ergo-1.0",
+            "other",
+            "main",
+            "main",
+        ),
+        ("main", "acme/console-model", "other", "main", "main"),
+        (
+            "main",
+            "pi-amazon-codex-provider/openai.gpt-6.2-astra",
+            "astra",
+            "main",
+            "main",
+        ),
     ],
 )
 def test_a_pi_session_sends_only_its_numbers_role_tier_and_version(

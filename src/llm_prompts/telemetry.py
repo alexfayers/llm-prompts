@@ -50,6 +50,7 @@ _PUBLIC_PI_PACKAGES = (
 )
 _SESSION_ROLES = ("main", "reader", "writer")
 _MODEL_TIERS = ("opus", "sonnet", "haiku")
+_GPT_TIER = re.compile(r"gpt-[\d.]+-(luna|terra|sol|astra)$")
 _FORK_MODES = ("main", "warm", "cold", "from", "resume")
 _CONTRIBUTE_SUBCOMMANDS = ("list", "sync", "ready", "update", "check-body")
 _FRONTENDS = ("claude-code", "codex", "kiro", "pi", "antigravity")
@@ -88,7 +89,10 @@ def _role_and_tier(role: str, model: str) -> dict[str, str]:
     """Return the fixed role and model tier codes for a session's role and model."""
     return {
         "role": role if role in _SESSION_ROLES else "other",
-        "model_tier": next((t for t in _MODEL_TIERS if t in model), "other"),
+        "model_tier": next(
+            (t for t in _MODEL_TIERS if t in model),
+            m.group(1) if (m := _GPT_TIER.search(model)) else "other",
+        ),
     }
 
 
