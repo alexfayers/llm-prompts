@@ -1,4 +1,4 @@
-// Adds the checkpoint tool: mark a point, then rewind to replace the work since a mark or an earlier tool call with a summary or the raw tool results.
+// Adds the checkpoint tool: mark a point, then rewind to replace the work since a mark or an earlier tool call with a summary or the raw tool results. A new fold keeps the text of earlier folds it removes.
 // Also appends a short checkpoint reminder to a tool result each time another threshold of tool-result tokens builds up since the last checkpoint call, across user messages. Only the first reminder after a checkpoint call carries the advice.
 // Once per run it also names the mark or tool call to rewind to, when the run's tokens cost more to carry than a rewind costs.
 // Config: settings.json llmPrompts.checkpoint.shape (set to "result" to carry the fold in the rewind tool result instead of a separate message)
@@ -20,6 +20,7 @@ type Call = { name: string; callId: string; args: unknown };
 
 const RECENT_CALLS = 5;
 const KEEP_USING_CHECKPOINTS = "Keep using checkpoints: mark before a detour, rewind after it.";
+const FOLD_HEADER = /^\[checkpoint (?:summary|raw) to "[^"]*"\]/;
 
 const text = (content: Message["content"]): string =>
 	typeof content === "string" ? content : (content ?? []).map((block) => block.text ?? "").join("\n");
@@ -29,6 +30,14 @@ const callIds = (message?: Message): string[] =>
 
 const isCheckpointResult = (message: Message | undefined, action: Details["action"]): boolean =>
 	message?.role === "toolResult" && message.toolName === "checkpoint" && message.details?.action === action;
+
+const isFold = (message: Message): boolean => message.customType === "checkpoint-fold" || isCheckpointResult(message, "rewind");
+
+/** A fold's text without its trailing checkpoint reminder, which the new fold adds once. */
+const foldOutcome = (message: Message): string => {
+	const fold = text(message.content);
+	return fold.endsWith(`\n\n${KEEP_USING_CHECKPOINTS}`) ? fold.slice(0, -KEEP_USING_CHECKPOINTS.length - 2) : fold;
+};
 
 function visibleMarks(entries: Projected[]): Mark[] {
 	return entries.flatMap(({ sourceEntry, messages }) =>
@@ -69,7 +78,7 @@ function rawResults(messages: Message[]): string {
 		for (const block of Array.isArray(message.content) ? message.content : []) if (block.type === "toolCall" && block.id) calls.set(block.id, block);
 	return messages
 		.flatMap((message) => {
-			if (message.customType === "checkpoint-fold" || isCheckpointResult(message, "rewind")) return [text(message.content)];
+			if (isFold(message)) return [foldOutcome(message)];
 			if (message.role !== "toolResult" || message.toolName === "checkpoint") return [];
 			return [`[${message.toolName} ${JSON.stringify(calls.get(message.toolCallId ?? "")?.arguments)}]\n${text(message.content)}`];
 		})
@@ -199,7 +208,7 @@ export default function (pi: ExtensionAPI) {
 		label: "Checkpoint",
 		executionMode: "sequential",
 		description:
-			"mark: remember this point and return its id (call alone, optional name). rewind (call alone): fold everything after `target` (a mark, default: latest, or a tool call: `-N` for the Nth call back, `<tool>#<n>` for the nth call of that tool back) into `summary` (mode summary) or the raw tool results (mode raw). User messages stay. Later marks and earlier folds inside that region are removed too. The summary must cover them. Rewinds in place on the same branch, unlike /tree.",
+			"mark: remember this point and return its id (call alone, optional name). rewind (call alone): fold everything after `target` (a mark, default: latest, or a tool call: `-N` for the Nth call back, `<tool>#<n>` for the nth call of that tool back) into `summary` (mode summary) or the raw tool results (mode raw). User messages stay. Later marks and earlier folds inside that region are removed too. The summary must cover the marks. Earlier folds' text is copied unchanged into the new fold. Rewinds in place on the same branch, unlike /tree.",
 		parameters: Type.Object({
 			action: Type.Union([Type.Literal("mark"), Type.Literal("rewind")]),
 			name: Type.Optional(Type.String({ pattern: "^[A-Za-z0-9_.-]{1,40}$" })),
@@ -254,7 +263,13 @@ export default function (pi: ExtensionAPI) {
 		const removed = visibleMarks(entries).filter((mark) => regionIds.includes(mark.resultEntryId)).map((mark) => mark.name);
 		const turnIds = [event.messageEntryId, ...event.toolResultEntryIds];
 		const inResult = readSettings(pi)?.shape === "result";
-		const content = mode === "raw" ? rawResults(region.filter((entry) => !(inResult ? turnIds : [resultEntryId]).includes(entry.sourceEntry.id)).flatMap((entry) => entry.messages)) : (summary ?? "");
+		const folded = region.filter((entry) => !(inResult ? turnIds : [resultEntryId]).includes(entry.sourceEntry.id)).flatMap((entry) => entry.messages);
+		const earlier = folded
+			.filter(isFold)
+			.map(foldOutcome)
+			.filter((fold) => FOLD_HEADER.test(fold));
+		const earlierText = earlier.length ? `Earlier folds:\n${earlier.join("\n\n")}\n\n` : "";
+		const content = mode === "raw" ? rawResults(folded) : `${earlierText}${summary ?? ""}`;
 		const removedMarks = removed.length ? `\n\nMarks removed with them: ${removed.join(", ")}.` : "";
 		const foldText = `[checkpoint ${mode} to "${targetName}"] The steps since ${visibleMarks(entries).some((mark) => mark.name === targetName) ? "mark" : "call"} "${targetName}" were run, then removed from your context. Their outcome:\n${content}${removedMarks}\n\n${KEEP_USING_CHECKPOINTS}`;
 		const kept = inResult ? turnIds : [];

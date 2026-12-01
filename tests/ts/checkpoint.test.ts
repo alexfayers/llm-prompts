@@ -154,6 +154,18 @@ test("a raw fold keeps an earlier fold's text and not its omitted raw results", 
 	assert.deepEqual(nulled(out), ["f1", "a3", "r3", "a4", "r4"]);
 });
 
+test("a second rewind to the same mark keeps the first fold's text", async () => {
+	const first = [...TWO_MARKS.slice(0, 5), call("a5", ["c5", "checkpoint", {}]), result("r5", "c5", "checkpoint", "rewinding", { action: "rewind", target: "a", mode: "summary", summary: "FIRST" })];
+	const once = await load(first);
+	const foldText = (await endTurn(once.ext, once.ctx, first.at(-1), { messageEntryId: "a5", resultIds: ["r5"] })).entries.at(-1).content;
+	const second = [...first, fold("f1", foldText), call("a6", ["c6", "read", { path: "y" }]), result("r6", "c6", "read", "y"), call("a7", ["c7", "checkpoint", {}]), rewindResult("r7", "c7", "a")];
+	const twice = await load(second, ["a2", "r2", "a5", "r5"]);
+	const out = await endTurn(twice.ext, twice.ctx, second.at(-1), { messageEntryId: "a7", resultIds: ["r7"] });
+	assert.ok(nulled(out).includes("f1"));
+	assert.match(out.entries.at(-1).content, /Their outcome:\nEarlier folds:\n\[checkpoint summary to "a"\][^]*FIRST\n\nS\n\nKeep using checkpoints[^]*$/);
+	assert.equal(out.entries.at(-1).content.match(/Keep using checkpoints/g).length, 1);
+});
+
 describe("rewinding to a tool call", () => {
 	const CALLS = [
 		entry("u0", { role: "user", content: "go" }),
