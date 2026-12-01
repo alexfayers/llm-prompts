@@ -34,7 +34,7 @@ JUDGE_SYSTEM = (
 
 
 def _evidence(args: Mapping[str, CheckArg], ctx: CheckContext) -> str:
-    """Return the workspace files, matching tool call args, rejected tool calls or final text, each truncated, and every new memory observation, each truncated, to judge."""
+    """Return the workspace files, matching tool call args, rejected tool calls, text before the first tool call or final text, each truncated, and every new memory observation, each truncated, to judge."""
     paths = args.get("path", ())
     files = (
         [paths]
@@ -65,7 +65,17 @@ def _evidence(args: Mapping[str, CheckArg], ctx: CheckContext) -> str:
         )
     if args.get("failed"):
         parts.append(_capped(_failed_calls(ctx)))
-    if not (files or "name" in args or args.get("memory") or args.get("failed")):
+    if args.get("first_text"):
+        parts.append(
+            _capped(f"Text before the first tool call:\n{ctx.trace.first_text}")
+        )
+    if not (
+        files
+        or "name" in args
+        or args.get("memory")
+        or args.get("failed")
+        or args.get("first_text")
+    ):
         parts = [_capped(ctx.trace.final_text)]
     return "\n\n".join(parts)
 

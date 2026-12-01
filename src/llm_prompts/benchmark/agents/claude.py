@@ -23,6 +23,7 @@ from llm_prompts.benchmark.paths import live_home
 from llm_prompts.benchmark.runner.events import (
     CallLog,
     ContextMeter,
+    FirstText,
     count,
     mcp_name,
     parse_line,
@@ -219,6 +220,7 @@ class ClaudeAdapter:
     def parse(self, lines: Iterable[tuple[float, str]], wall_s: float) -> Trace:
         log = CallLog()
         meter = ContextMeter()
+        first = FirstText("tool_use")
         model = ""
         final_text = ""
         tokens = Tokens(0, 0, 0, 0)
@@ -245,6 +247,7 @@ class ClaudeAdapter:
                 message = event.get("message")
                 message = message if isinstance(message, dict) else {}
                 if not subagent:
+                    first.add(message.get("content"))
                     turn_ids.add(str(message.get("id") or len(turn_ids)))
                     meter.add(
                         sum(
@@ -297,6 +300,7 @@ class ClaudeAdapter:
         return Trace(
             tool_calls=log.calls(),
             final_text=final_text,
+            first_text=first.text,
             tokens=tokens,
             wall_s=wall_s,
             model=model,

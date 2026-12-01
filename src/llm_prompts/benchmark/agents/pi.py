@@ -22,6 +22,7 @@ from llm_prompts.benchmark.paths import live_home
 from llm_prompts.benchmark.runner.events import (
     CallLog,
     ContextMeter,
+    FirstText,
     count,
     mcp_name,
     parse_line,
@@ -377,6 +378,7 @@ class PiAdapter:
     def parse(self, lines: Iterable[tuple[float, str]], wall_s: float) -> Trace:
         log = CallLog(BUILTIN_TOOLS)
         meter = ContextMeter()
+        first = FirstText("toolCall")
         usage = [0, 0, 0, 0]
         final_text = model = ""
         stop_reason = ""
@@ -424,6 +426,7 @@ class PiAdapter:
                         cost_usd = (cost_usd or 0.0) + total
                     model = str(message.get("model", ""))
                     final_text = _text(message)
+                    first.add(message.get("content"))
                     stop_reason = str(message.get("stopReason", ""))
                     error = (
                         str(message.get("errorMessage", ""))
@@ -441,6 +444,7 @@ class PiAdapter:
         return Trace(
             tool_calls=log.calls(),
             final_text=final_text,
+            first_text=first.text,
             tokens=Tokens(*usage),
             wall_s=wall_s,
             model=model,

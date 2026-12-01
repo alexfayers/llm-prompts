@@ -195,6 +195,7 @@ class Tokens:
 class Trace:
     tool_calls: tuple[ToolCall, ...] = ()
     final_text: str = ""
+    first_text: str = ""
     tokens: Tokens = Tokens()
     wall_s: float = 0.0
     model: str = ""
