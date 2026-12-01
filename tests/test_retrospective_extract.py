@@ -14,7 +14,7 @@ _SCRIPT = (
     / "src"
     / "llm_prompts"
     / "prompts"
-    / "claude-code"
+    / "shared"
     / "skills"
     / "retrospective"
     / "extract_signals.py"
