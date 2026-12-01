@@ -2415,6 +2415,16 @@ class TestPrintUpdateStatus:
             _print_update_status()
         assert capsys.readouterr().out == "Checking for updates...\nNo updates found.\n"
 
+    def test_a_failing_check_does_not_stop_the_update(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        with patch(
+            "llm_prompts.cli._collect_update_messages",
+            side_effect=RuntimeError("no config"),
+        ):
+            _print_update_status()
+        assert "[status unavailable: no config]" in capsys.readouterr().out
+
 
 class TestSizeGuardRoots:
     def test_includes_own_root_and_discovered_overlays(self, tmp_path: Path) -> None:

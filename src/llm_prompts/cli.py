@@ -1149,7 +1149,10 @@ def _check_for_updates() -> bool:
 def _print_update_status() -> None:
     """Print which sources have updates, ahead of applying them."""
     print("Checking for updates...", flush=True)
-    messages = [m for m in _collect_update_messages() if m != _UPDATE_INSTRUCTION]
+    try:
+        messages = [m for m in _collect_update_messages() if m != _UPDATE_INSTRUCTION]
+    except Exception as error:
+        messages = [f"[status unavailable: {error}]"]
     print("\n".join(messages) if messages else "No updates found.", flush=True)
 
 
