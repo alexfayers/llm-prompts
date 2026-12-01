@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -1023,6 +1025,223 @@ def _repair_unstartable(env: SharedEnv) -> bool:
     return True
 
 
+_RECOVER_SCRIPT = """#!/bin/sh
+env={env}
+copy={copy}
+if [ ! -d "$copy" ]; then
+    echo "No saved env at $copy" >&2
+    exit 1
+fi
+if [ -e "$env" ]; then
+    rm -r "$env" </dev/null || exit 1
+fi
+mv "$copy" "$env" || exit 1
+{python} -c {check} || {{
+    echo "Restored $env, but it cannot start" >&2
+    exit 1
+}}
+echo "Restored $env"
+"""
+
+
+def _entrypoint_paths(env_dir: Path) -> list[Path]:
+    """Return where the env's receipt says its scripts are installed."""
+    try:
+        entrypoints = (
+            tomllib.loads((env_dir / "uv-receipt.toml").read_text(encoding="utf-8"))
+            .get("tool", {})
+            .get("entrypoints", [])
+        )
+        return [Path(e["install-path"]) for e in entrypoints if "install-path" in e]
+    except (OSError, ValueError, KeyError):
+        return []
+
+
+def _recover_script(env_dir: Path) -> Path | None:
+    """Return where llm-prompts-recover goes, next to the env's scripts."""
+    paths = _entrypoint_paths(env_dir)
+    return paths[0].with_name("llm-prompts-recover") if paths else None
+
+
+def _write_recover_script(env_dir: Path, snapshot: Path) -> None:
+    """Write llm-prompts-recover next to the env's scripts, to restore its last-good copy."""
+    if (script := _recover_script(env_dir)) is None:
+        return
+    script.write_text(
+        _RECOVER_SCRIPT.format(
+            env=shlex.quote(str(env_dir)),
+            copy=shlex.quote(str(snapshot)),
+            python=shlex.join(python_argv(env_dir / "bin" / "python")),
+            check=shlex.quote(_STARTUP_CHECK),
+        ),
+        encoding="utf-8",
+    )
+    script.chmod(0o755)
+
+
+def _trash(path: Path) -> Path:
+    """Return where a directory moves before it is deleted."""
+    return path.with_name(f"{path.name}.trash")
+
+
+def _discard(path: Path) -> None:
+    """Delete a directory, first renaming it to its trash path so a cut-short delete leaves no copy under its name."""
+    trash = _trash(path)
+    shutil.rmtree(trash, ignore_errors=True)
+    with contextlib.suppress(OSError):
+        path.rename(trash)
+    shutil.rmtree(trash, ignore_errors=True)
+
+
+def _drop_snapshot(env_dir: Path, snapshot: Path) -> None:
+    """Delete the saved copy and the llm-prompts-recover script that restores it."""
+    _discard(snapshot)
+    if (script := _recover_script(env_dir)) is not None:
+        script.unlink(missing_ok=True)
+
+
+def _link_or_copy(source: str, destination: str) -> None:
+    """Hard link a file uv shares with its cache, which uv never rewrites in place, and copy the rest."""
+    if os.stat(source).st_nlink > 1:
+        try:
+            os.link(source, destination)
+        except OSError:
+            pass
+        else:
+            return
+    shutil.copy2(source, destination)
+
+
+def _snapshot(env_dir: Path, snapshot: Path) -> bool:
+    """Replace any old copy of the env with a fresh one, returning whether it was taken."""
+    partial = snapshot.with_name(f"{snapshot.name}.partial")
+    try:
+        snapshot.parent.mkdir(exist_ok=True)
+        _discard(snapshot)
+        shutil.rmtree(partial, ignore_errors=True)
+        shutil.copytree(env_dir, partial, symlinks=True, copy_function=_link_or_copy)
+        partial.rename(snapshot)
+    except OSError as error:
+        shutil.rmtree(partial, ignore_errors=True)
+        print(
+            f"[{env_dir.name}] Could not save the env before updating ({error}), "
+            "updating without a way back.",
+            file=sys.stderr,
+        )
+        return False
+    try:
+        _write_recover_script(env_dir, snapshot)
+    except OSError as error:
+        print(
+            f"[{env_dir.name}] Could not write llm-prompts-recover: {error}",
+            file=sys.stderr,
+        )
+    return True
+
+
+def _env_problem(env: SharedEnv, env_dir: Path) -> str | None:
+    """Return why the env cannot start or lacks a script, or None if it is whole."""
+    return _startup_problem(env) or next(
+        (
+            f"{path} is missing"
+            for path in _entrypoint_paths(env_dir)
+            if not shutil.which(path)
+        ),
+        None,
+    )
+
+
+def _restore(env: SharedEnv, env_dir: Path, snapshot: Path) -> None:
+    """Swap the saved copy back in, printing how to recover by hand if that fails."""
+    reinstall = f"reinstall it with: {' '.join(env.install_cmd)}"
+    trash = _trash(snapshot)
+    shutil.rmtree(trash, ignore_errors=True)
+    try:
+        if env_dir.exists():
+            env_dir.rename(trash)
+        try:
+            snapshot.rename(env_dir)
+        except OSError:
+            if trash.exists():
+                trash.rename(env_dir)
+            raise
+    except OSError as error:
+        script = _recover_script(snapshot)
+        recover = (
+            "Run `llm-prompts-recover`, or "
+            if script and script.exists() and snapshot.is_dir()
+            else "Please "
+        )
+        print(
+            f"[{env.name}] Could not restore the previous env ({error}). {recover}{reinstall}",
+            file=sys.stderr,
+        )
+        return
+    shutil.rmtree(trash, ignore_errors=True)
+    _drop_snapshot(env_dir, snapshot)
+    if (problem := _env_problem(env, env_dir)) is None:
+        print(
+            f"[{env.name}] Update failed, restored the previous env.", file=sys.stderr
+        )
+    else:
+        print(
+            f"[{env.name}] The restored env is broken ({problem}). Please {reinstall}",
+            file=sys.stderr,
+        )
+
+
+@contextlib.contextmanager
+def _last_good(env: SharedEnv, *, dry_run: bool) -> Iterator[Callable[[], None]]:
+    """Copy the env before it changes, and restore that copy if the update fails.
+
+    Args:
+        env: The shared env the update installs or upgrades.
+        dry_run: Take no copy, since nothing changes.
+
+    Yields:
+        A function that keeps the current env from then on, dropping the copy.
+    """
+    tools_dir = _uv_tools_dir().resolve()
+    env_dir = tools_dir / env.name
+    # shortcut: a uv tools dir that is itself a mount point makes the restore's
+    # rename fail with EXDEV, so only llm-prompts-recover can put the copy back.
+    # Keep the copy inside the tools dir if users report that.
+    snapshot = tools_dir.with_name(f".{tools_dir.name}-last-good") / env.name
+    if dry_run or not env_dir.is_dir():
+        yield lambda: None
+        return
+    if snapshot.is_dir() and (problem := _env_problem(env, env_dir)) is not None:
+        print(
+            f"[{env.name}] The env cannot start ({problem}), "
+            "keeping the copy saved before the last update.",
+            file=sys.stderr,
+        )
+    elif not _snapshot(env_dir, snapshot):
+        yield lambda: None
+        return
+    kept = False
+
+    def keep() -> None:
+        nonlocal kept
+        kept = True
+        _drop_snapshot(env_dir, snapshot)
+
+    try:
+        yield keep
+    except BaseException as error:
+        if kept:
+            raise
+        if (
+            getattr(error, "reason", None) == "held_source_needs_install"
+            and _env_problem(env, env_dir) is None
+        ):
+            _drop_snapshot(env_dir, snapshot)
+        else:
+            _restore(env, env_dir, snapshot)
+        raise
+    _drop_snapshot(env_dir, snapshot)
+
+
 def read_config() -> dict[str, Any]:
     """Return the parsed config file, or an empty dict when it does not exist."""
     try:
@@ -1135,7 +1354,7 @@ def _run_install(env: SharedEnv, held: dict[str, Reason] | None = None) -> bool:
 
     Args:
         env: The shared env to install.
-        held: When given, a failed install that leaves the old env able to start
+        held: When given, a failed install that leaves the old env whole
             records the env here instead of exiting.
 
     Returns:
@@ -1148,19 +1367,26 @@ def _run_install(env: SharedEnv, held: dict[str, Reason] | None = None) -> bool:
         return True
     print(result.stderr, end="")
     print(f"\nFailed: {env.name}", file=sys.stderr)
-    python = _uv_tools_dir() / env.name / "bin" / "python"
-    if held is None or not python.exists() or _startup_problem(env) is not None:
+    env_dir = _uv_tools_dir() / env.name
+    if (
+        held is None
+        or not (env_dir / "bin" / "python").exists()
+        or _env_problem(env, env_dir) is not None
+    ):
         raise ExitReason("tool_install_failed")
     held[env.name] = "tool_install_failed"
     return False
 
 
-def _remove_member_envs(env: SharedEnv, *, dry_run: bool) -> bool:
+def _remove_member_envs(
+    env: SharedEnv, *, dry_run: bool, before_removal: Callable[[], None]
+) -> bool:
     """Uninstall the standalone uv tool envs that members had before sharing one.
 
     Args:
         env: The shared env whose members' own envs are removed.
         dry_run: Print what would be removed without running it.
+        before_removal: Runs before each uninstall.
 
     Returns:
         True if any env was removed.
@@ -1173,6 +1399,7 @@ def _remove_member_envs(env: SharedEnv, *, dry_run: bool) -> bool:
         if dry_run:
             print(f"[{member}] {' '.join(command)}")
             continue
+        before_removal()
         result = subprocess.run(command, check=False, capture_output=True, text=True)
         if result.returncode != 0:
             print(result.stderr, end="")
@@ -1238,72 +1465,79 @@ def run_setup(
     pins = _install_pins(tools, hold, held)
     hold = {*hold, *(held or {})}
     env = _build_commands(tools, changed_local, pins, hold)
-    name = env.name
-    unheld = [tool for tool in tools if tool["name"] not in hold]
-    # shortcut: a held tool pinned to a non-sha ref holds its whole env, upgrade when envs hold per tool.
-    held_unpinned = {
-        n
-        for n, pin in pins.items()
-        if n in hold and not re.fullmatch(r"[0-9a-f]{40}", pin)
-    }
+    with _last_good(env, dry_run=dry_run) as keep_env:
+        name = env.name
+        unheld = [tool for tool in tools if tool["name"] not in hold]
+        # shortcut: a held tool pinned to a non-sha ref holds its whole env, upgrade when envs hold per tool.
+        held_unpinned = {
+            n
+            for n, pin in pins.items()
+            if n in hold and not re.fullmatch(r"[0-9a-f]{40}", pin)
+        }
 
-    changed = False
-    needs_install = (
-        name in force_reinstall
-        or any(member in force_reinstall for member in env.members)
-        or bool(held_unpinned)
-        or _pins_drifted(pins)
-        or _sources_drifted(name, unheld, pins)
-    )
-    if not needs_install:
-        print(f"\n[{name}] {' '.join(env.upgrade_cmd)}")
-        if dry_run:
-            print(f"[{name}] (fallback) {' '.join(env.install_cmd)}")
-            return False
-        result = subprocess.run(
-            env.upgrade_cmd, check=False, capture_output=True, text=True
+        changed = False
+        needs_install = (
+            name in force_reinstall
+            or any(member in force_reinstall for member in env.members)
+            or bool(held_unpinned)
+            or _pins_drifted(pins)
+            or _sources_drifted(name, unheld, pins)
         )
-        if result.returncode == 0:
-            if changed_local or "Nothing to upgrade" not in result.stderr:
+        if not needs_install:
+            print(f"\n[{name}] {' '.join(env.upgrade_cmd)}")
+            if dry_run:
+                print(f"[{name}] (fallback) {' '.join(env.install_cmd)}")
+                return False
+            result = subprocess.run(
+                env.upgrade_cmd, check=False, capture_output=True, text=True
+            )
+            if result.returncode == 0:
+                if changed_local or "Nothing to upgrade" not in result.stderr:
+                    print(result.stdout, end="")
+                    changed = True
+                needs_install = _has_drifted(env)
+                if needs_install:
+                    print(
+                        f"[{name}] Missing members or scripts, running full install..."
+                    )
+            else:
                 print(result.stdout, end="")
+                print(f"[{name}] Upgrade failed, falling back to full install...")
+                needs_install = True
+
+        held_fetches: list[str] = []
+        if needs_install and hold:
+            git_dependencies = set(_git_dependencies(tools)) - set(
+                package_names.values()
+            )
+            held_fetches = sorted(
+                {n for n in hold if _canonical_name(n) in git_dependencies}
+                | held_unpinned
+            )
+        if held_fetches:
+            print(
+                f"[{name}] A full install would fetch {', '.join(held_fetches)}, whose update "
+                "check failed. Run `llm-prompts update` once they are reachable.",
+                file=sys.stderr,
+            )
+            if held is None or _env_problem(env, _uv_tools_dir() / name) is not None:
+                raise ExitReason("held_source_needs_install")
+            held[name] = "held_source_needs_install"
+            return changed
+
+        if needs_install:
+            print(f"\n[{name}] {' '.join(env.install_cmd)}")
+            if not dry_run:
+                if not _run_install(env, held):
+                    return changed
                 changed = True
-            needs_install = _has_drifted(env)
-            if needs_install:
-                print(f"[{name}] Missing members or scripts, running full install...")
-        else:
-            print(result.stdout, end="")
-            print(f"[{name}] Upgrade failed, falling back to full install...")
-            needs_install = True
 
-    held_fetches: list[str] = []
-    if needs_install and hold:
-        git_dependencies = set(_git_dependencies(tools)) - set(package_names.values())
-        held_fetches = sorted(
-            {n for n in hold if _canonical_name(n) in git_dependencies} | held_unpinned
-        )
-    if held_fetches:
-        print(
-            f"[{name}] A full install would fetch {', '.join(held_fetches)}, whose update "
-            "check failed. Run `llm-prompts update` once they are reachable.",
-            file=sys.stderr,
-        )
-        if held is None:
-            raise ExitReason("held_source_needs_install")
-        held[name] = "held_source_needs_install"
-        return changed
+        if _remove_member_envs(env, dry_run=dry_run, before_removal=keep_env):
+            _run_install(env)
 
-    if needs_install:
-        print(f"\n[{name}] {' '.join(env.install_cmd)}")
         if not dry_run:
-            if not _run_install(env, held):
-                return changed
-            changed = True
-
-    if _remove_member_envs(env, dry_run=dry_run):
-        _run_install(env)
-
+            changed = _repair_unstartable(env) or changed
     if not dry_run:
-        changed = _repair_unstartable(env) or changed
         print("\nAll tools installed successfully.")
         write_pyproject_stamp()
         write_checkout_stamp(tools)
