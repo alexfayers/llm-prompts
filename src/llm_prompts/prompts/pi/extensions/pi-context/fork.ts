@@ -871,7 +871,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 			}
 			const run = background.cancel(params.name);
 			if (!run) throw new Error(`no live background fork ${params.name}`);
-			return { content: [{ type: "text", text: `cancelled fork ${run.name}${run.worktree ? ` (worktree ${run.worktree} kept)` : ""}` }], details: { name: run.name } };
+			return { content: [{ type: "text", text: [`cancelled fork ${run.name}${run.worktree ? ` (worktree ${run.worktree} kept)` : ""}`, run.dropped].filter(Boolean).join(" ") }], details: { name: run.name } };
 		},
 	});
 	pi.registerTool({
@@ -915,8 +915,8 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 			assertMayFork();
 			const isLiveFork = registry.live().some((run) => !run.stub && run.name === params.name);
 			if (!isLiveFork && registry.all().some((run) => run.name === params.name && canContinue(run))) return continueRun(ctx, params.name, params.message, toolCallId);
-			await background.steer(params.name, isLiveFork ? withNamedRefs(ctx.sessionManager.getBranch(), params.message) : params.message);
-			return { content: [{ type: "text", text: `steered fork ${params.name}` }], details: { name: params.name } };
+			const held = await background.steer(params.name, isLiveFork ? withNamedRefs(ctx.sessionManager.getBranch(), params.message) : params.message);
+			return { content: [{ type: "text", text: held ?? `steered fork ${params.name}` }], details: { name: params.name } };
 		},
 	});
 

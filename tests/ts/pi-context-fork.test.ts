@@ -924,20 +924,16 @@ describe("fork tool", () => {
 				await eventually(() => sent.length > 0);
 				assert.match(JSON.parse((appended.at(-1)![1] as { text: string }).text.replace(/^echo: /, "")).prompt, /Text of ref rc-held:\ntext of rc-held$/);
 				const live = await start({ task: "STUB_STEER", name: "steer" });
-				await eventually(() => registryOf().all().find((run) => run.name === "steer")?.state === "running");
-				await new Promise((resolve) => setTimeout(resolve, 50));
 				await live.tools.fork_steer.execute("s", { name: "steer", message: "look at rc-new" }, undefined, undefined, live.ctx);
 				await eventually(() => live.sent.length > 0);
 				assert.match(JSON.stringify(live.appended), /steered: look at rc-new\\n\\nText of ref rc-new:\\ntext of rc-new/);
 			});
 		});
 
-		test("fork_steer reaches a live background fork, and an unknown name lists the live forks", async () => {
+		test("fork_steer reaches a live background fork, also while it is still starting, and an unknown name lists the live forks", async () => {
 			const { tools, sent, appended, ctx } = await start({ task: "STUB_STEER", name: "steer" });
 			await assert.rejects(tools.fork_steer.execute("s", { name: "nope", message: "m" }), /no live background fork nope\. Live forks: .*steer/);
-			await eventually(() => registryOf().all().find((run) => run.name === "steer")?.state === "running");
-			await new Promise((resolve) => setTimeout(resolve, 50));
-			assert.equal((await tools.fork_steer.execute("s", { name: "steer", message: "look at b" }, undefined, undefined, ctx)).content[0].text, "steered fork steer");
+			assert.match((await tools.fork_steer.execute("s", { name: "steer", message: "look at b" }, undefined, undefined, ctx)).content[0].text, /^(steered fork steer|held the message for fork steer until it starts\. A reload before then drops it\.)$/);
 			await eventually(() => sent.length > 0);
 			assert.match(sent[0][0].content, /^\[fork steer done\]/);
 			assert.match(JSON.stringify(appended), /steered: look at b/);
