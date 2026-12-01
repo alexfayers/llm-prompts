@@ -147,7 +147,7 @@
 | tests/benchmark/test\_bench\_types.py                                    |       21 |        0 |    100% |           |
 | tests/benchmark/test\_bench\_variant.py                                  |      301 |        1 |     99% |       541 |
 | tests/benchmark/traces.py                                                |        3 |        0 |    100% |           |
-| tests/conftest.py                                                        |      509 |       26 |     95% |178, 320-321, 324, 327, 330, 335, 391, 474-485, 490-492, 510-511, 525, 602-606, 698, 907, 947, 957, 1143, 1151 |
+| tests/conftest.py                                                        |      509 |       26 |     95% |178, 320-321, 324, 327, 330, 335, 391, 474-485, 490-492, 510-511, 525, 602-606, 698, 907, 947, 957, 1144, 1152 |
 | tests/test\_auto\_update.py                                              |      226 |        0 |    100% |           |
 | tests/test\_build\_wave.py                                               |      282 |        1 |     99% |       112 |
 | tests/test\_check\_reduction\_script.py                                  |       61 |        0 |    100% |           |
