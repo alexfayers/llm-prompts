@@ -29,7 +29,12 @@ logger = logging.getLogger("hooks.llm-prompts")
 _WRITE_TOOLS = frozenset(
     {"replace_in_file", "write_to_file", "Edit", "Write", "MultiEdit"}
 )
-_GATED_EDIT_TOOLS = frozenset({"Write", "write_to_file", "Edit"})
+_GATED_EDIT_TOOLS = frozenset({"write_to_file", "replace_in_file"})
+_DIFF_BLOCK = re.compile(
+    r"------- SEARCH\n(.*?)\n?=======\n(.*?)\n\+\+\+\+\+\+\+ REPLACE", re.DOTALL
+)
+_WRITE_PREFIX = "------- SEARCH\n=======\n"
+_WRITE_SUFFIX = "\n+++++++ REPLACE"
 _GATED_PARENT_DIRS = frozenset({"rules", "workflows", "skills", "agents"})
 _UPDATE_CHECK_INTERVAL = 2 * 60 * 60
 _SHOWN_SESSIONS_KEPT = 50
@@ -72,35 +77,38 @@ def _looks_like_prompt_source(path: Path) -> bool:
 def _predicted_content(
     tool_name: object, parameters: dict[str, object], current_content: str
 ) -> str | None:
-    """Reconstruct a Write/Edit call's post-edit content, or None if not reconstructable.
+    """Reconstruct a write or edit call's post-edit content, or None if not reconstructable.
 
     Args:
-        tool_name: The gated tool name (``Write``, ``write_to_file``, or ``Edit``).
-        parameters: The tool call's raw input parameters.
+        tool_name: The canonical tool name (``write_to_file`` or ``replace_in_file``).
+        parameters: The canonical parameters, whose ``diff`` holds SEARCH/REPLACE blocks.
         current_content: The file's content before this call.
 
     Returns:
         The predicted post-edit content, or None when the call cannot be
-        reconstructed faithfully (missing fields, an absent ``old_string``, or
-        an ambiguous ``old_string`` occurring more than once without
-        ``replace_all``).
+        reconstructed faithfully: a write whose diff is not one
+        `diff_envelope` block, or an edit with no blocks or a block whose
+        SEARCH text is empty, absent or repeated. shortcut: Claude Code, Kiro
+        and Antigravity edits arrive with an empty SEARCH, so they return
+        None until cline-hooks puts the old text into SEARCH.
     """
-    if tool_name in ("Write", "write_to_file"):
-        content = parameters.get("content")
-        return content if isinstance(content, str) else None
+    diff = parameters.get("diff")
+    if not isinstance(diff, str):
+        return None
+    if tool_name == "write_to_file":
+        content = diff.removeprefix(_WRITE_PREFIX).removesuffix(_WRITE_SUFFIX)
+        return content if diff == f"{_WRITE_PREFIX}{content}{_WRITE_SUFFIX}" else None
 
-    old_string = parameters.get("old_string")
-    new_string = parameters.get("new_string")
-    if not isinstance(old_string, str) or not isinstance(new_string, str):
+    blocks: list[tuple[str, str]] = _DIFF_BLOCK.findall(diff)
+    if not blocks:
         return None
-    count = current_content.count(old_string)
-    if count == 0:
-        return None
-    if parameters.get("replace_all"):
-        return current_content.replace(old_string, new_string)
-    if count > 1:
-        return None
-    return current_content.replace(old_string, new_string, 1)
+
+    content = current_content
+    for search, replace_text in blocks:
+        if not search or content.count(search) != 1:
+            return None
+        content = content.replace(search, replace_text, 1)
+    return content
 
 
 _BANNER_DIVIDER = "=" * 60
@@ -580,7 +588,7 @@ class AutoReinstallPlugin(HooksPlugin):
         return self._run_update(edited) if edited else None
 
     def _gate_edit(self, kwargs: dict[str, object]) -> HookResult | None:
-        """Deny a Write/Edit that would newly breach or worsen a prompt-size threshold.
+        """Deny a write, or an edit with SEARCH text, that would newly breach or worsen a prompt-size threshold.
 
         `_looks_like_prompt_source` cannot reject anything `check_source`
         would have gated - every shape `size_guard` measures is a `.md` file
