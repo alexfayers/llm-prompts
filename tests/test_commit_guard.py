@@ -6,6 +6,7 @@ import json
 import logging
 import multiprocessing
 import os
+import shlex
 import subprocess
 import sys
 from collections.abc import Callable
@@ -399,6 +400,48 @@ class TestCommitGuard:
                 subprocess.run(line, shell=True, cwd=repo, check=True)
         blocked = hook("PreShell", command=lines[-1])
         assert blocked is not None and "`a.txt`" in (blocked.block or "")
+
+    def test_a_commit_sent_with_a_sibling_add_says_to_chain_them(
+        self, hook: RunHook, repo: Path
+    ) -> None:
+        subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+        ran(
+            hook,
+            "just",
+            changes=lambda: (repo / "a.txt").write_text("fixed", encoding="utf-8"),
+        )
+        assert hook("PreShell", command="git add a.txt") is None
+        toplevel = subprocess.run(
+            ["git", "-C", str(repo), "rev-parse", "--show-toplevel"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+        prefix = f"git -C {shlex.quote(toplevel)} add -- ':(literal)a.txt' &&"
+        (repo / "sub").mkdir()
+        for commit in (
+            "git commit -m x",
+            "git -C sub commit -m x",
+            f"cd .. && git -C {repo.name} commit -m x",
+        ):
+            blocked = hook("PreShell", command=commit)
+            assert blocked is not None
+            assert f"`{prefix}`" in (blocked.block or "")
+            cd, _, git = commit.rpartition("git ")
+            assert hook("PreShell", command=f"{cd}{prefix} git {git}") is None
+        blocked = hook("PreShell", command='git commit -m "$(printf x)"')
+        assert blocked is not None
+        assert "shell call of its own" in (blocked.block or "")
+        assert prefix not in (blocked.block or "")
+
+    def test_the_add_prefix_is_left_out_for_a_name_it_cannot_show(self) -> None:
+        name = os.fsdecode(b"bad\xff.txt")
+        assert commit_guard._add_prefix(Path("/r"), {name}) is None
+        assert commit_guard._add_prefix(Path("/r"), {"a`b.txt"}) is None
+        assert (
+            commit_guard._add_prefix(Path("/r"), {"a b.txt"})
+            == "git -C /r add -- ':(literal)a b.txt' &&"
+        )
 
     def test_a_run_and_commit_after_cd_count_in_the_cd_directory(
         self, repo: Path, tmp_path: Path

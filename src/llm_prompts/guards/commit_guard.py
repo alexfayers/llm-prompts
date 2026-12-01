@@ -740,6 +740,27 @@ def _named(names: set[str]) -> str:
     )
 
 
+def _add_prefix(toplevel: Path, names: set[str]) -> str | None:
+    """Return a `git -C <toplevel> add -- <names> &&` prefix that stages the names before a `git commit` in the same shell call, or None where a name cannot sit in a code span or is not valid UTF-8."""
+    try:
+        for name in names:
+            name.encode()
+    except UnicodeEncodeError:
+        return None
+    if any("\n" in name or "`" in name for name in names):
+        return None
+    pathspecs = [f":(literal){name}" for name in sorted(names)]
+    return f"{shlex.join(['git', '-C', str(toplevel), 'add', '--', *pathspecs])} &&"
+
+
+def _chained_steps(command: str, index: int) -> list[Any] | None:
+    """Return the bashlex nodes of the line's simple commands up to the one at ``index``, or None unless `&&` alone joins them and that command has no assignment or substitution."""
+    steps = _and_chain(command, index + 1)
+    if steps is None or _kinds(steps[index]) & _UNSAFE_STEP_KINDS:
+        return None
+    return steps
+
+
 def _left_out(directory: str, words: list[str], names: set[str]) -> set[str]:
     """Return the names a `git commit` with the arguments leaves out of the commit, by its pathspecs."""
     parsed = _COMMIT_OPTIONS.parse(words)
@@ -773,8 +794,8 @@ def _added_earlier(
     Neither does any add before a step, or the command itself, with an assignment or a substitution.
     """
     added: set[str] = set()
-    steps = _and_chain(command, index + 1)
-    if steps is None or _kinds(steps[index]) & _UNSAFE_STEP_KINDS:
+    steps = _chained_steps(command, index)
+    if steps is None:
         return added
     for earlier in reversed(range(index)):
         cmd = commands[earlier]
@@ -1016,6 +1037,16 @@ class CommitGuard(HooksPlugin):
                     if unstaged:
                         return HookResult(
                             block=f"MUST stage the fixes the test run made to {_named(unstaged)} before git {verb}."
+                            + (
+                                (
+                                    f" Put `{prefix}` right before the git commit in the same shell call: tool calls sent together run at the same time."
+                                    if _chained_steps(command, index)
+                                    and (prefix := _add_prefix(repo[0], unstaged))
+                                    else " Stage them in a shell call of its own, and wait for its result before the commit."
+                                )
+                                if verb == "commit"
+                                else ""
+                            )
                         )
                 left_out = verb == "commit" and _left_out(directory, words, set(fixes))
                 if left_out:
