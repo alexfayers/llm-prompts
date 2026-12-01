@@ -44,12 +44,13 @@ test = "just test"  # optional, local checkouts: run after update rebases local 
 - `setup` and `update` clone a `git+` source without a `ref` into `~/.llm-prompts/<name>` and point `source` at the clone.
 - A local path is installed as a copy. `update` keeps its local commits on top of the newest release.
 - `setup` and `update` stop while an installed copy has edits a reinstall would lose.
+- When a source, a plugin or the tool env cannot update, `update` keeps it at its installed version and updates the rest. It then prints `Updated except:` with each cause and exits 3.
 - `test` runs after `update` changes a local main. A failure or a timeout only prints a warning with how to undo it.
 - `llm-prompts settings --check` prints every key with its default and the telemetry install id.
 
 ### Automatic updates
 
-At session start, llm-prompts runs `llm-prompts update` in the background when updates exist, and logs to `auto-update.log` in the data dir. It skips while a session uses a local checkout or that checkout has unpublished commits or edits. A source whose update check failed stays at its installed version, and the others still update. A held tool reinstalls at its installed commit. A run that would fetch a held git dependency, or a held tool with no installed commit, stops instead. Reload the session when it finishes. Turn it off with:
+At session start, llm-prompts runs `llm-prompts update` in the background when updates exist, and logs to `auto-update.log` in the data dir. It skips while a session uses a local checkout or that checkout has unpublished commits or edits. A source whose update check failed stays at its installed version, and the others still update. A held tool reinstalls at its installed commit. A run that would fetch a held git dependency, or a held tool with no installed commit, keeps the tool env at its installed version. Reload the session when it finishes. Turn it off with:
 
 ```toml
 [update]

@@ -1516,6 +1516,23 @@ class TestUpdateCheckOnTaskStart:
         assert result is not None
         assert "automatic update failed: boom" in result.notes[-1]
 
+    def test_a_partial_auto_update_is_not_reported_as_failed(
+        self, tmp_path: Path
+    ) -> None:
+        plugin = AutoReinstallPlugin()
+        plugin._update_check_debouncer = _ReinstallDebouncer(
+            tmp_path / "update-stamp", interval_seconds=_UPDATE_CHECK_INTERVAL
+        )
+        (tmp_path / "update-stamp").write_text(str(time.time()))
+        held = "Updated except: core (could not fetch upstream)"
+        with patch("llm_prompts.auto_update.failure", return_value=held):
+            result = plugin.on_hook(
+                "TaskStart", task_id="t1", workspace_roots=[], source="compact"
+            )
+        assert result is not None
+        assert f"The automatic update finished. {held}" in result.notes[-1]
+        assert "failed" not in result.notes[-1]
+
     def _fresh_start(self, stamp: Path) -> HookResult | None:
         plugin = AutoReinstallPlugin()
         plugin._update_check_debouncer = _ReinstallDebouncer(stamp)

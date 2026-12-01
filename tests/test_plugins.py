@@ -446,7 +446,7 @@ class TestPullPluginSources:
         )
         capsys.readouterr()
 
-        plugins.pull_plugin_sources()
+        assert plugins.pull_plugin_sources() == {"p": "source_fetch_failed"}
 
         out = capsys.readouterr().out
         assert "[p] fetch failed" in out

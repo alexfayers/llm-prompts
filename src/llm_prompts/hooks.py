@@ -503,7 +503,7 @@ class AutoReinstallPlugin(HooksPlugin):
         if agent_type or _is_headless():
             return None
 
-        from . import telemetry
+        from . import auto_update, telemetry
         from .cli import _get_installed_version, _installed_fingerprint
 
         try:
@@ -539,9 +539,14 @@ class AutoReinstallPlugin(HooksPlugin):
                 self._update_check_debouncer.record_shown(task_id, messages)
 
         if reason := _auto_update_failure(fingerprint):
+            outcome = (
+                f"The automatic update finished. {reason}"
+                if reason.startswith(auto_update.UPDATED_EXCEPT)
+                else f"The automatic update failed: {reason}"
+            )
             messages = [
                 *(m for m in messages if m != _AUTO_UPDATE_STARTED),
-                f"The automatic update failed: {reason}\nRun `llm-prompts update` to see why.",
+                f"{outcome}\nRun `llm-prompts update` to see why.",
             ]
         if not messages:
             return None

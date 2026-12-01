@@ -530,8 +530,8 @@ def stubbed_cli(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     ("argv", "install_result", "outcome"),
     [
         (["update"], False, "ok"),
-        (["update"], "size_guard_failed", "size_guard_failed"),
-        (["update"], "pi_package_failed", "pi_package_failed"),
+        (["update"], "size_guard_failed", "partial"),
+        (["update"], "pi_package_failed", "partial"),
         (["update"], "install_failed", "install_failed"),
         (["update"], ValueError("secret"), "error:ValueError"),
         (["setup"], False, "ok"),
@@ -1329,7 +1329,7 @@ def test_an_opted_out_pi_session_sends_nothing(
         (("merge", "--ff-only"), "1", "source_merge_failed"),
     ],
 )
-def test_a_source_sync_stop_sends_the_fixed_code_of_its_cause(
+def test_a_held_source_sends_the_fixed_kind_of_its_cause(
     telemetry_popen: MagicMock,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -1350,10 +1350,11 @@ def test_a_source_sync_stop_sends_the_fixed_code_of_its_cause(
         lambda *_: [{"name": "core", "source": str(clone), "ref": "acme-branch"}],
     )
 
-    assert _main("update") == 1
+    assert _main("update") == cli.PARTIAL_UPDATE_EXIT
 
-    assert _props(telemetry_popen)["outcome"] == "source_sync_failed"
-    assert _props(telemetry_popen)["exit_reason"] == reason
+    assert _props(telemetry_popen)["outcome"] == "partial"
+    assert _props(telemetry_popen)["exit_reason"] == "partial_update"
+    assert _props(telemetry_popen)["error_kind"] == "timeout"
     assert reason in REASONS
     assert "acme" not in json.dumps(_events(telemetry_popen))
 

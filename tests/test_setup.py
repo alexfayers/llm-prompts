@@ -14,6 +14,7 @@ import pytest
 from conftest import FakeSubprocess
 
 from llm_prompts import cli, network, repos, setup
+from llm_prompts.exit_reason import Reason
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
 
@@ -523,6 +524,17 @@ class TestInstallPins:
             setup._install_pins([{"name": "a", "source": "git+https://x/a.git"}])
         assert getattr(raised.value, "reason", None) == "tool_release_lookup_failed"
 
+    def test_a_failed_lookup_during_an_update_keeps_the_installed_commit(
+        self, fake_subprocess: FakeSubprocess, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        fake_subprocess.on("ls-remote", returncode=128)
+        monkeypatch.setattr("llm_prompts.cli._get_installed_commit", lambda _: "abc123")
+        held: dict[str, Reason] = {}
+        tools = [{"name": "a", "source": "git+https://x/a.git"}]
+
+        assert setup._install_pins(tools, held=held) == {"a": "abc123"}
+        assert held == {"a": "tool_release_lookup_failed"}
+
     @pytest.mark.parametrize(
         ("commit", "expected"), [("abc123", "abc123"), (None, "main")]
     )
@@ -723,7 +735,9 @@ class TestRunSetup:
         installed: str,
         installs: int,
     ) -> None:
-        monkeypatch.setattr(setup, "_install_pins", lambda tools, hold: {"core": "v2"})
+        monkeypatch.setattr(
+            setup, "_install_pins", lambda tools, hold, held: {"core": "v2"}
+        )
         monkeypatch.setattr(
             "llm_prompts.cli._get_installed_revision", lambda name: installed
         )
@@ -769,7 +783,7 @@ class TestRunSetup:
             {"name": "cli", "source": str(tmp_path / "cli")},
         ]
         monkeypatch.setattr(setup, "_load_config", lambda: tools)
-        monkeypatch.setattr(setup, "_install_pins", lambda tools, hold: {})
+        monkeypatch.setattr(setup, "_install_pins", lambda tools, hold, held: {})
         monkeypatch.setattr(setup, "_read_pyproject", lambda tool: None)
         self.write_origin(tools_dir, installed_from.format(core=core), revision)
 
@@ -796,7 +810,9 @@ class TestRunSetup:
         upgrades: int,
         installs: int,
     ) -> None:
-        monkeypatch.setattr(setup, "_install_pins", lambda tools, hold: {"cli": SHA})
+        monkeypatch.setattr(
+            setup, "_install_pins", lambda tools, hold, held: {"cli": SHA}
+        )
         monkeypatch.setattr(cli, "_get_installed_revision", lambda name: installed_at)
 
         setup.run_setup(hold={"cli"})
@@ -813,7 +829,9 @@ class TestRunSetup:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         monkeypatch.setattr(setup, "_git_dependencies", lambda tools: ["cli"])
-        monkeypatch.setattr(setup, "_install_pins", lambda tools, hold: {"cli": SHA})
+        monkeypatch.setattr(
+            setup, "_install_pins", lambda tools, hold, held: {"cli": SHA}
+        )
 
         setup.run_setup("cli", hold={"cli"})
 
@@ -825,7 +843,9 @@ class TestRunSetup:
         fake_subprocess: FakeSubprocess,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        monkeypatch.setattr(setup, "_install_pins", lambda tools, hold: {"cli": "v1"})
+        monkeypatch.setattr(
+            setup, "_install_pins", lambda tools, hold, held: {"cli": "v1"}
+        )
         monkeypatch.setattr(cli, "_get_installed_revision", lambda name: "v1")
 
         with pytest.raises(SystemExit) as raised:
@@ -848,6 +868,59 @@ class TestRunSetup:
 
         assert getattr(raised.value, "reason", None) == "held_source_needs_install"
         assert not fake_subprocess.matching("uv", "tool", "install")
+
+    def test_an_update_keeps_the_env_when_a_full_install_would_fetch_a_held_source(
+        self,
+        tools_dir: Path,
+        fake_subprocess: FakeSubprocess,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(setup, "_git_dependencies", lambda tools: ["dep"])
+        held: dict[str, Reason] = {}
+
+        setup.run_setup("cli", hold={"dep"}, held=held)
+
+        assert held == {"core": "held_source_needs_install"}
+        assert not fake_subprocess.matching("uv", "tool", "install")
+
+    @staticmethod
+    def fail_install(
+        tools_dir: Path,
+        fake_subprocess: FakeSubprocess,
+        monkeypatch: pytest.MonkeyPatch,
+        problem: str | None,
+    ) -> None:
+        fake_subprocess.on("uv", "tool", "install", returncode=1, stderr="boom\n")
+        (tools_dir / "core" / "bin").mkdir(parents=True, exist_ok=True)
+        (tools_dir / "core" / "bin" / "python").touch()
+        monkeypatch.setattr(setup, "_startup_problem", lambda env: problem)
+
+    def test_an_update_keeps_a_startable_env_whose_install_fails(
+        self,
+        tools_dir: Path,
+        fake_subprocess: FakeSubprocess,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        self.fail_install(tools_dir, fake_subprocess, monkeypatch, None)
+        held: dict[str, Reason] = {}
+
+        assert setup.run_setup("cli", held=held) is False
+
+        assert held == {"core": "tool_install_failed"}
+        assert not (tools_dir.parent / "pyproject-stamp").exists()
+
+    def test_an_update_stops_when_a_failed_install_leaves_an_unstartable_env(
+        self,
+        tools_dir: Path,
+        fake_subprocess: FakeSubprocess,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        self.fail_install(tools_dir, fake_subprocess, monkeypatch, "broken")
+
+        with pytest.raises(SystemExit) as raised:
+            setup.run_setup("cli", held={})
+
+        assert getattr(raised.value, "reason", None) == "tool_install_failed"
 
     def test_named_tool_forces_a_full_reinstall_of_the_shared_env(
         self, tools_dir: Path, fake_subprocess: FakeSubprocess
