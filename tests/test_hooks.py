@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import itertools
 import json
+import os
 import subprocess
 import sys
 import time
@@ -1260,7 +1261,7 @@ class TestUpdateCheckOnTaskStart:
             auto_update.lock() as held,
             patch("llm_prompts.cli._collect_update_messages") as collect,
         ):
-            monkeypatch.delenv(auto_update.LOCK_FD_ENV)
+            del os.environ[auto_update.LOCK_FD_ENV]
             refresh_update_check(str(stamp))
         assert held
         collect.assert_not_called()
@@ -1275,7 +1276,7 @@ class TestUpdateCheckOnTaskStart:
         seen: list[str] = []
 
         def collect(**_: object) -> list[str]:
-            monkeypatch.delenv(auto_update.LOCK_FD_ENV)
+            del os.environ[auto_update.LOCK_FD_ENV]
             with auto_update.lock() as free:
                 seen.append("free" if free else auto_update.busy_message())
             return []

@@ -323,8 +323,21 @@ def test_an_update_refuses_with_a_retry_note_while_an_update_check_holds_the_loc
         auto_update.lock(check=True),
         patch("sys.argv", ["llm-prompts", "update", "--only", "x.md"]),
     ):
-        monkeypatch.delenv(auto_update.LOCK_FD_ENV)
+        del os.environ[auto_update.LOCK_FD_ENV]
         assert auto_update.UPDATE_CHECKING in str(run_capturing_exit(cli.main))
+
+
+def test_an_update_check_refuses_while_another_holds_the_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(auto_update, "state_dir", lambda: tmp_path)
+    with (
+        _held_by_another_process(),
+        patch("sys.argv", ["llm-prompts", "update", "--check"]),
+        patch("llm_prompts.cli._collect_update_messages") as collect,
+    ):
+        assert auto_update.UPDATE_RUNNING in str(run_capturing_exit(cli.main))
+    collect.assert_not_called()
 
 
 def _plugin_checkout(tmp_path: Path, isolated_config_dir: Path) -> Path:

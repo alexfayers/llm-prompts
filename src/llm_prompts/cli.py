@@ -1983,7 +1983,12 @@ def _run_command(
                     _restart_memory_service()
     elif args.command == "update":
         if args.check:
-            _check_for_updates()
+            from .auto_update import busy_message, lock
+
+            with lock(check=True) as free:
+                if not free:
+                    raise ExitReason("update_running", busy_message())
+                _check_for_updates()
             sys.exit(0)
 
         from .manifest import read_manifest
