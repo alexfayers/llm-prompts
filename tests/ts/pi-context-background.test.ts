@@ -382,14 +382,14 @@ describe("hooks", () => {
 		});
 		afterEach(() => mock.timers.reset());
 
-		test("a fork past the interval is named with its turns and last call on a tool result, once per interval", () => {
-			mock.timers.setTime(104 * MINUTE);
+		test("a fork past the 15-minute default is named with its turns and last call on a tool result, once per interval", () => {
+			mock.timers.setTime(110 * MINUTE);
 			assert.equal(notes(), undefined);
-			mock.timers.setTime(106 * MINUTE);
-			assert.deepEqual(notes(), ["[fork a] still running after 6m, 1 turn, last call bash: git diff --stat. Check on it with fork_steer, or stop it with fork_cancel."]);
+			mock.timers.setTime(115 * MINUTE);
+			assert.deepEqual(notes(), ["[fork a] still running after 15m, 1 turn, last call bash: git diff --stat. Check on it with fork_steer, or stop it with fork_cancel."]);
 			assert.equal(notes(), undefined);
-			mock.timers.setTime(112 * MINUTE);
-			assert.match(notes()?.[0], /after 12m/);
+			mock.timers.setTime(130 * MINUTE);
+			assert.match(notes()?.[0], /after 30m/);
 		});
 
 		test("a queued fork is not noted while it waits for a slot", () => {

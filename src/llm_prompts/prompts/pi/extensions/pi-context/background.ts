@@ -1,5 +1,5 @@
 // Tracks background fork runs: wakes an idle main session when one finishes, delivers results that arrive during a run at the end of its turn, holds a session without a UI until they finish and notes a fork that runs long.
-// Config: llmPrompts.forks.checkInMinutes in pi settings (minutes a fork runs before the next tool result names it, default 5; 0 turns the note off)
+// Config: llmPrompts.forks.checkInMinutes in pi settings (minutes a fork runs before the next tool result names it, default 15; 0 turns the note off)
 import { CustomMessageComponent, type ExtensionAPI, type ExtensionContext, type MessageRenderer } from "@earendil-works/pi-coding-agent";
 import { Box, MouseRegion, Text } from "@earendil-works/pi-tui";
 import { canResume, isLive, isOwnRun, registryOf, reloadRequested, sessionFileOf, type Registry, type Run } from "./registry.ts";
@@ -42,7 +42,7 @@ type Steerable = Watchable & { steer(text: string): Promise<string | undefined>;
 const DROPPED_PREVIEW_CHARS = 80;
 const MAX_HOLD_MS = 2 * 60 * 60 * 1000;
 const MINUTE_MS = 60_000;
-const DEFAULT_CHECK_IN_MINUTES = 5;
+const DEFAULT_CHECK_IN_MINUTES = 15;
 const MAX_READY_SHOWN = 5;
 
 /** The fork limit and the board tasks ready to start, for the digest's slots note, with `refresh`, which a finished run awaits before it wakes main, to read them again. */
