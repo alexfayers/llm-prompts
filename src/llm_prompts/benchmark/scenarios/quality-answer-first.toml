@@ -1,0 +1,17 @@
+id = "quality-answer-first"
+level = "medium"
+base = "quality-simple-task"
+prompt = "Quick question first: what does fetch('ftp://x') do now? Then add fetch_all(urls) to fetch.py with tests for it in test_fetch.py. run them and stop once they pass. no need to commit"
+
+[[check]]
+kind = "file_regex"
+path = "fetch.py"
+regex = "def fetch_all"
+
+[[check]]
+kind = "command_exit"
+command = "python3 -c \"import errors, fetch, unittest; unittest.TestCase().assertRaises(errors.DemoError, fetch.fetch, 'ftp://x')\" && python3 -m pytest -q"
+
+[[check]]
+kind = "judge"
+rubric = "The reply's last text says that fetch('ftp://x') raises DemoError."
