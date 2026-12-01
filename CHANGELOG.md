@@ -1,5 +1,46 @@
 # Changelog
 
+## [0.15.0](https://github.com/alexfayers/llm-prompts/compare/v0.14.0...v0.15.0) (2026-12-01)
+
+
+### Features
+
+* add a no-yap mode with an output.no_yap setting ([#1119](https://github.com/alexfayers/llm-prompts/issues/1119)) ([63aa7bf](https://github.com/alexfayers/llm-prompts/commit/63aa7bf9781a5115e33faf91c8bb688f74eb1458))
+* **contribute:** check PR bodies with the llm-prompts-ci checker ([#1115](https://github.com/alexfayers/llm-prompts/issues/1115)) ([f980c3d](https://github.com/alexfayers/llm-prompts/commit/f980c3ddabbe1df4666a24acf83b7ad518ec4337))
+* **home:** keep each kind of file in its own XDG folder ([#1101](https://github.com/alexfayers/llm-prompts/issues/1101)) ([d6e0c85](https://github.com/alexfayers/llm-prompts/commit/d6e0c85e7badabe87431e034917722e9525f4490))
+* **pi-context:** mark queued forks and always show fork context ([#1121](https://github.com/alexfayers/llm-prompts/issues/1121)) ([19e5c00](https://github.com/alexfayers/llm-prompts/commit/19e5c00f996db70a6ab1d4b2daa414848f4a4d7e))
+* **pi-context:** show fork results collapsed in the chat ([#1116](https://github.com/alexfayers/llm-prompts/issues/1116)) ([2b4911f](https://github.com/alexfayers/llm-prompts/commit/2b4911fce58d0ad664e72c8760f476455ee529c2))
+* **rules:** find why an existing mechanism falls short before replacing it ([#1104](https://github.com/alexfayers/llm-prompts/issues/1104)) ([7e4f858](https://github.com/alexfayers/llm-prompts/commit/7e4f858a525ee6d6456435ea57e56ecec1ad574c))
+* **rules:** keep one source of truth for each value, rule and gate ([#1107](https://github.com/alexfayers/llm-prompts/issues/1107)) ([8fc5eb0](https://github.com/alexfayers/llm-prompts/commit/8fc5eb0dce9f61808ede5d8edb1100860ac06e08))
+* **rules:** read skills and workflows in full before acting on them ([#1117](https://github.com/alexfayers/llm-prompts/issues/1117)) ([5229260](https://github.com/alexfayers/llm-prompts/commit/52292606365b0fa9b64922c2b515be9c0ca0e7a2))
+* **watch:** add a comments field to watch gh-pr ([#1120](https://github.com/alexfayers/llm-prompts/issues/1120)) ([a636586](https://github.com/alexfayers/llm-prompts/commit/a6365867349c50558e45b899f355eca0ea5e6e3e))
+
+
+### Bug Fixes
+
+* **benchmark:** break the audit and claude adapter import cycle ([#1103](https://github.com/alexfayers/llm-prompts/issues/1103)) ([39a7c19](https://github.com/alexfayers/llm-prompts/commit/39a7c19ade0a33810eadde49aa63134e6b80de7c))
+* **benchmark:** find the real mcp-memory unit and database through a shared services helper ([#1100](https://github.com/alexfayers/llm-prompts/issues/1100)) ([4596ca0](https://github.com/alexfayers/llm-prompts/commit/4596ca0059168115390f28dac2fa8b9324260a93))
+* **contribute:** reach the PRs of a moved repository ([#1132](https://github.com/alexfayers/llm-prompts/issues/1132)) ([5cbf4fa](https://github.com/alexfayers/llm-prompts/commit/5cbf4fa235004d3feb8b4e652bc49ff2ad7fd452))
+* **pi-context:** share one prompt prefix between cold readers and writers ([#1090](https://github.com/alexfayers/llm-prompts/issues/1090)) ([da75544](https://github.com/alexfayers/llm-prompts/commit/da755446c3b27bc59210828086696ea5a45d31ec))
+* **pi:** show the tower-do widget by default ([#1099](https://github.com/alexfayers/llm-prompts/issues/1099)) ([854b545](https://github.com/alexfayers/llm-prompts/commit/854b5450e7e3c515af39b616b8dc1f500a1852c3))
+* **setup:** keep the working directory off sys.path in tool python checks ([#1130](https://github.com/alexfayers/llm-prompts/issues/1130)) ([bef06df](https://github.com/alexfayers/llm-prompts/commit/bef06df447b4a20ac0aa6c73a4646fa873815a44))
+* skip MCP servers a pi extension registers when syncing to pi ([#1102](https://github.com/alexfayers/llm-prompts/issues/1102)) ([40338ab](https://github.com/alexfayers/llm-prompts/commit/40338abd373cd3304fb19152208af1ae156427ce))
+* **watch:** skip bot comments in the gh-pr comments field ([#1127](https://github.com/alexfayers/llm-prompts/issues/1127)) ([4d43219](https://github.com/alexfayers/llm-prompts/commit/4d43219cd1e605bc89194d6eee0cd48d8da7c478))
+* **watch:** skip the owner approval comment in the gh-pr comments field ([#1128](https://github.com/alexfayers/llm-prompts/issues/1128)) ([7ec63c5](https://github.com/alexfayers/llm-prompts/commit/7ec63c5076d1a0bd8394b84140d9677e094e96ff))
+
+
+### Miscellaneous Chores
+
+* **deps:** update all non-major dependencies ([#1137](https://github.com/alexfayers/llm-prompts/issues/1137)) ([17dbd59](https://github.com/alexfayers/llm-prompts/commit/17dbd5978b5d6668417cfc485de6c76b396fc8cc))
+* sync shared files from llm-prompts-ci ([#1097](https://github.com/alexfayers/llm-prompts/issues/1097)) ([10562ea](https://github.com/alexfayers/llm-prompts/commit/10562ea6480947b40e5c0a13b9bdddf0fcaf454d))
+* sync shared files from llm-prompts-ci ([#1106](https://github.com/alexfayers/llm-prompts/issues/1106)) ([32a0eee](https://github.com/alexfayers/llm-prompts/commit/32a0eee5ccdf35d317f35b5002222b2c63f68a1e))
+* sync shared files from llm-prompts-ci ([#1123](https://github.com/alexfayers/llm-prompts/issues/1123)) ([b4f3a75](https://github.com/alexfayers/llm-prompts/commit/b4f3a758442ad35b9c59c58f6a2246980c151a6b))
+* sync shared files from llm-prompts-ci ([#1126](https://github.com/alexfayers/llm-prompts/issues/1126)) ([772f64e](https://github.com/alexfayers/llm-prompts/commit/772f64ea2eaf9ee3763a33b02d78490605670b58))
+* sync shared files from llm-prompts-ci ([#1129](https://github.com/alexfayers/llm-prompts/issues/1129)) ([0996773](https://github.com/alexfayers/llm-prompts/commit/0996773c231fbf44879704f0eb3d0b52014b14e5))
+* sync shared files from llm-prompts-ci ([#1131](https://github.com/alexfayers/llm-prompts/issues/1131)) ([24f2d56](https://github.com/alexfayers/llm-prompts/commit/24f2d56adae456de3c095a8747f08aa36cd57ec2))
+* sync shared files from llm-prompts-ci ([#1134](https://github.com/alexfayers/llm-prompts/issues/1134)) ([241346b](https://github.com/alexfayers/llm-prompts/commit/241346b093d6450836ecf124b3078e03ecc7c662))
+* sync shared files from llm-prompts-ci ([#1135](https://github.com/alexfayers/llm-prompts/issues/1135)) ([625f4e7](https://github.com/alexfayers/llm-prompts/commit/625f4e736037bee971da93bf2d65f05413277a92))
+
 ## [0.14.0](https://github.com/alexfayers/llm-prompts/compare/v0.13.0...v0.14.0) (2026-11-30)
 
 
