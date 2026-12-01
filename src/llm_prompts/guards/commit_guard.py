@@ -861,13 +861,17 @@ class CommitGuard(HooksPlugin):
                     )
                 )
                 pathspecs = [f":(literal){name}" for name in sorted(unadded)]
-                if (
-                    pathspecs
-                    and _git_diff(repo[0], "--quiet", "--", *pathspecs).returncode
-                ):
-                    return HookResult(
-                        block=f"MUST stage the fixes the test run made to {_named(unadded)} before git {verb}."
+                if pathspecs:
+                    diff = _git_diff(repo[0], "--name-only", "-z", "--", *pathspecs)
+                    unstaged = (
+                        unadded
+                        if diff.returncode
+                        else {n for n in os.fsdecode(diff.stdout).split("\0") if n}
                     )
+                    if unstaged:
+                        return HookResult(
+                            block=f"MUST stage the fixes the test run made to {_named(unstaged)} before git {verb}."
+                        )
                 left_out = verb == "commit" and _left_out(directory, words, set(fixes))
                 if left_out:
                     return HookResult(
