@@ -10,7 +10,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -26,6 +26,8 @@ from .setup import _expand, _is_local_path, config_path, read_config
 _CHECKOUT_LOCKS = get_data_dir() / "checkout-locks.json"
 LOCK_FD_ENV = "LLM_PROMPTS_UPDATE_LOCK_FD"
 UPDATE_RUNNING = "Another llm-prompts update is running. Rerun once it finishes."
+UPDATE_CHECKING = "An llm-prompts update check is running. Rerun in a few seconds."
+_CHECK_MARKER = "check"
 
 
 def state_dir() -> Path:
@@ -152,8 +154,11 @@ def _handed_over_lock(lock_path: Path) -> bool:
 
 
 @contextmanager
-def lock() -> Iterator[bool]:
+def lock(check: bool = False) -> Iterator[bool]:
     """Yield True while this process holds the update lock, False if another holds it.
+
+    With ``check``, the lock file marks the holder as an update check, which
+    ``busy_message`` reports.
 
     The holder keeps the lock file open across exec and hands it to children
     through ``LOCK_FD_ENV``, so a restart in place or an ``update --auto`` child
@@ -170,12 +175,25 @@ def lock() -> Iterator[bool]:
         except BlockingIOError:
             yield False
             return
+        lock_file.truncate(0)
+        lock_file.write(_CHECK_MARKER if check else "")
+        lock_file.flush()
         os.set_inheritable(lock_file.fileno(), True)
         os.environ[LOCK_FD_ENV] = str(lock_file.fileno())
         try:
             yield True
         finally:
             os.environ.pop(LOCK_FD_ENV, None)
+
+
+def busy_message() -> str:
+    """Return the note for a command that found the update lock held, naming an update check."""
+    with suppress(OSError):
+        if (state_dir() / "auto-update.lock").read_text(
+            encoding="utf-8"
+        ) == _CHECK_MARKER:
+            return UPDATE_CHECKING
+    return UPDATE_RUNNING
 
 
 def _fingerprint() -> str:
