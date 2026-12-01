@@ -502,15 +502,28 @@ def unpublished(repo: Path, upstream: str, copied: Collection[str]) -> list[str]
     return [sha for sha, rest in reversed(rows) if _identity(rest) not in on_open_prs]
 
 
+def _as_commit(repo: Path, rev: str) -> str:
+    """Return ``rev``, or a parentless commit of its tree where it names a tree: older git takes only commits in `git merge-tree`."""
+    if _read(repo, "cat-file", "-t", rev).strip() != "tree":
+        return rev
+    return _read(
+        repo,
+        "commit-tree",
+        rev,
+        "-m",
+        "llm-prompts: merge-tree input",
+        env=_EARLIER_MAINS_IDENTITY,
+    ).strip()
+
+
 def _merge_tree(repo: Path, base: str, ours: str, theirs: str) -> str:
     result = run_git(
         repo,
         "merge-tree",
         "--write-tree",
         "--name-only",
-        f"--merge-base={base}",
-        ours,
-        theirs,
+        f"--merge-base={_as_commit(repo, base)}",
+        *(_as_commit(repo, rev) for rev in (ours, theirs)),
     )
     if result.returncode == 0:
         return result.stdout.splitlines()[0]

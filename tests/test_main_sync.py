@@ -704,6 +704,21 @@ class TestMergeTree:
             "theirs",
         ]
 
+    def test_tree_input_merges_as_a_commit(
+        self, fake_subprocess: FakeSubprocess
+    ) -> None:
+        fake_subprocess.on("cat-file", "-t", "base", stdout="tree\n")
+        fake_subprocess.on("commit-tree", "base", stdout="commit-b\n")
+        fake_subprocess.on("merge-tree", stdout="tree-x\n")
+
+        _merge_tree(REPO, "base", "ours", "theirs")
+
+        assert fake_subprocess.commands[-1][-3:] == [
+            "--merge-base=commit-b",
+            "ours",
+            "theirs",
+        ]
+
     def test_conflict_carries_the_conflicted_paths(
         self, fake_subprocess: FakeSubprocess
     ) -> None:
