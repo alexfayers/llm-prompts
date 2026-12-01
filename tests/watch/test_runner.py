@@ -58,6 +58,21 @@ def test_watch_with_require_all_waits_for_every_source(
     assert capsys.readouterr().out == "a: state=done\nb: state=done\n"
 
 
+def test_watch_stops_at_the_first_match_before_reading_a_later_missing_field(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    class FieldsSource(StubSource):
+        polls = iter([{"exit": "1", "detail": "pending"}, {"exit": "0"}])
+
+        def poll(self) -> Fields:
+            return next(self.polls)
+
+    source = FieldsSource("a")
+
+    assert watch([source], ["exit=0", "detail=ready"], interval=0, timeout=5) == 0
+    assert capsys.readouterr().out == "a: exit=0\n"
+
+
 def test_watch_stops_on_an_early_match_before_polling_a_failing_source() -> None:
     sources = [StubSource("a", "done"), StubSource("b")]
 
@@ -70,6 +85,11 @@ def test_watch_stops_on_an_early_match_before_polling_a_failing_source() -> None
         (
             "changed:state",
             ("x", "y", "y", "z"),
+            ["a: changed:state (state=y)", "a: changed:state (state=z)"],
+        ),
+        (
+            "changed:state",
+            ("x", "y", "z"),
             ["a: changed:state (state=y)", "a: changed:state (state=z)"],
         ),
         ("state=done", ("x", "done", "done", "x", "done"), ["a: state=done"] * 2),
@@ -127,6 +147,25 @@ def test_watch_follow_reports_each_newly_added_matching_label_once(
     ]
 
 
+@pytest.mark.usefixtures("loop_clock")
+def test_watch_follow_reports_labels_added_on_consecutive_polls(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    source = LabelledSource(
+        ("", "pending"),
+        ("blocked:checks", "pending"),
+        ("blocked:checks,blocked:conflicts", "pending"),
+    )
+
+    assert (
+        watch([source], ["label=blocked:*"], interval=0, timeout=10, follow=True) == 124
+    )
+    assert capsys.readouterr().out.splitlines()[:-1] == [
+        "pr: label=blocked:* (labels=blocked:checks)",
+        "pr: label=blocked:* (labels=blocked:checks,blocked:conflicts)",
+    ]
+
+
 class CrLikeSource:
     default_interval = 0.0
     aliases: ClassVar[dict[str, list[str]]] = {
@@ -167,6 +206,36 @@ def test_watch_follow_exits_after_printing_a_terminal_state(
 
 
 @pytest.mark.usefixtures("loop_clock")
+def test_watch_follow_prints_every_condition_that_matches_in_one_poll(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    class OpenCr(CrLikeSource):
+        terminal: ClassVar[list[str]] = []
+
+    source = OpenCr(("", "false"), ("a", "true"), ("a", "true"))
+
+    untils = ["update", "merged"]
+    assert watch([source], untils, interval=0, timeout=10, follow=True) == 124
+    assert capsys.readouterr().out.splitlines()[:-1] == [
+        "cr: update (approvals=a)",
+        "cr: merged (merged=true)",
+    ]
+
+
+@pytest.mark.usefixtures("loop_clock")
+def test_watch_follow_prints_a_terminal_state_that_matches_with_an_until(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    source = CrLikeSource(("", "false"), ("a", "true"))
+
+    assert watch([source], ["update"], interval=0, timeout=5, follow=True) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "cr: update (approvals=a)",
+        "cr: merged=true",
+    ]
+
+
+@pytest.mark.usefixtures("loop_clock")
 def test_watch_follow_keeps_watching_until_every_source_is_terminal(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -176,6 +245,7 @@ def test_watch_follow_keeps_watching_until_every_source_is_terminal(
     assert watch([done, open_], ["update"], interval=0, timeout=10, follow=True) == 124
     assert capsys.readouterr().out.splitlines()[:-1] == [
         "cr: update (approvals=a)",
+        "cr: merged=true",
         "cr: update (approvals=b)",
     ]
 
@@ -196,4 +266,19 @@ def test_watch_discover_rejoins_a_source_that_ended_and_is_listed_again(
 
     watch([], ["changed:state"], interval=0, timeout=10, follow=True, discover=listed)
 
-    assert capsys.readouterr().out.count("pr: ") == 2
+    assert (
+        capsys.readouterr().out.splitlines() == ["pr: changed:state (state=closed)"] * 2
+    )
+
+
+@pytest.mark.usefixtures("loop_clock")
+def test_watch_follow_skips_a_terminal_line_that_a_changed_match_already_shows(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    class Ending(StubSource):
+        terminal: ClassVar[list[str]] = ["state=closed"]
+
+    source = Ending("pr", "open", "closed")
+
+    assert watch([source], ["changed:state"], interval=0, timeout=5, follow=True) == 0
+    assert capsys.readouterr().out.splitlines() == ["pr: changed:state (state=closed)"]

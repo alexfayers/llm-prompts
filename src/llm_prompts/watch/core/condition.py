@@ -25,6 +25,11 @@ class Condition(NamedTuple):
             return current[self.field] != baseline[self.field]
         return current[self.field] == self.value
 
+    @property
+    def level(self) -> bool:
+        """Return whether this condition keeps matching while its state holds."""
+        return self.value is not None
+
 
 class LabelCondition(Condition):
     """Holds when a label matching the glob value is added, or is on at the first poll."""
@@ -33,6 +38,11 @@ class LabelCondition(Condition):
         """Return whether current has a matching label that baseline lacks."""
         before = set() if baseline is current else self._matching(baseline)
         return bool(self._matching(current) - before)
+
+    @property
+    def level(self) -> bool:
+        """Return False: a label matches only on the poll that adds it."""
+        return False
 
     def _matching(self, fields: Fields) -> set[str]:
         # shortcut: labels are split on commas, so a label name holding a comma never matches.

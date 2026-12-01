@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import sys
 import time
 from collections.abc import Callable, Sequence
@@ -63,7 +64,6 @@ def _poll_until_done(
             terminals.append(terminal)
             conditions.append(
                 expand(untils, source.aliases, getattr(found_source, "values", {}))
-                + terminal
             )
         return added
 
@@ -72,7 +72,7 @@ def _poll_until_done(
     stop = None if timeout is None else start + timeout
     baselines: dict[int, Fields] = {}
     currents: dict[int, Fields] = {}
-    reported: dict[int, Fields] = {}
+    reported: dict[int, set[Condition]] = {}
     while True:
         if discover:
             watched = {sources[index].describe() for index in waiting}
@@ -81,29 +81,32 @@ def _poll_until_done(
             current = currents[index] = sources[index].poll()
             if index not in baselines:
                 baselines[index] = current
-                for condition in conditions[index]:
+                for condition in conditions[index] + terminals[index]:
                     if condition.field not in current:
                         raise WatchError(
                             f"Unknown field '{condition.field}'. Fields: {', '.join(current)}."
                         )
-            for condition in conditions[index]:
-                if condition.matched(baselines[index], current):
-                    if follow and reported.get(index) == current:
-                        break
-                    print(
-                        f"{sources[index].describe()}: {_describe(condition, current)}",
-                        flush=True,
-                    )
-                    if follow and not any(
-                        terminal.matched(current, current)
-                        for terminal in terminals[index]
-                    ):
-                        baselines[index] = reported[index] = current
-                    else:
-                        waiting.remove(index)
-                    break
+            matches = (
+                condition
+                for condition in conditions[index]
+                if condition.matched(baselines[index], current)
+            )
+            ended = [t for t in terminals[index] if t.matched(current, current)]
+            if follow:
+                matched = list(matches)
+                fresh = [c for c in matched if c not in reported.get(index, set())]
+                reported[index] = {c for c in matched if c.level}
             else:
-                reported.pop(index, None)
+                fresh = list(itertools.islice(matches, 1))
+            shown = {c.field for c in fresh}
+            for condition in fresh + [t for t in ended[:1] if t.field not in shown]:
+                print(
+                    f"{sources[index].describe()}: {_describe(condition, current)}",
+                    flush=True,
+                )
+            if ended or (fresh and not follow):
+                waiting.remove(index)
+            else:
                 baselines[index] = current
             if not require_all and not follow and index not in waiting:
                 return 0
