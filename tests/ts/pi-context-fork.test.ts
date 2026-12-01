@@ -776,7 +776,7 @@ describe("fork tool", () => {
 			const { tool, sent, appended } = await start({ task: "STUB_REPORT", name: "bg" });
 			assert.equal(tool.content[0].text, "started fork bg (background)");
 			await eventually(() => sent.length > 0);
-			assert.deepEqual(sent, [[{ customType: "pi-context-results", content: "[fork bg done] body line ref rc-fork-bg-call-id\n0 forks still running.", display: true, details: { forks: [{ name: "bg", outcome: "done", state: "done", ref: "rc-fork-bg-call-id" }], footer: "0 forks still running." } }, { deliverAs: "steer", triggerTurn: true }]]);
+			assert.deepEqual(sent, [[{ customType: "pi-context-results", content: "[fork bg done] body line ref rc-fork-bg-call-id\n0 forks still running.", display: true, details: { forks: [{ name: "bg", outcome: "done", state: "done", ref: "rc-fork-bg-call-id" }], footer: "0 running" } }, { deliverAs: "steer", triggerTurn: true }]]);
 			assert.equal(registryOf().all().find((run) => run.name === "bg")?.state, "done");
 			assert.deepEqual(appended, [["result-cap", { ref: "rc-fork-bg-call-id", text: "OUTCOME done ref:rc-fork-x\nbody line" }]]);
 		});
