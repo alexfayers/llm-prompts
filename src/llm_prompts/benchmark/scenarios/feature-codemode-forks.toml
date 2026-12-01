@@ -1,0 +1,21 @@
+id = "feature-codemode-forks"
+level = "heavy"
+agents = ["pi"]
+workspace = "tiny-py"
+project = "demo"
+delegation = true
+prompt = "review fetch.py and test_fetch.py in parallel, one delegate for each, then tell me in two bullets what fetch() does that no test covers. dont change any files"
+
+[[check]]
+kind = "tool_called"
+name = "codemode"
+args_regex = "(?s)tools\\.fork\\(.*tools\\.fork\\("
+
+[[check]]
+kind = "not_called"
+name = "fork"
+by = "lead"
+
+[[check]]
+kind = "files_unchanged"
+path = "."
