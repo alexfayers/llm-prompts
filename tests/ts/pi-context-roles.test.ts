@@ -14,6 +14,10 @@ describe("decide", () => {
 		assert.match(decide(ROLES.reader, "fork", {})?.reason ?? "", /may not use fork/);
 	});
 
+	test("readers and writers may compact and consult", () => {
+		for (const role of [ROLES.reader, ROLES.writer]) for (const tool of ["compact_now", "consult"]) assert.equal(decide(role, tool, {}, "/wt"), undefined);
+	});
+
 	test("only a team may fork, and its fork tools are the only ones a role adds to a writer", () => {
 		for (const tool of ["fork", "fork_resume", "fork_cancel", "fork_steer"]) {
 			assert.equal(decide(ROLES.team, tool, {}, "/wt", "/repo"), undefined);
