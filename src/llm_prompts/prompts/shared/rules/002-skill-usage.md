@@ -51,6 +51,10 @@ Where a `HANDOFF.md` is present in the workspace at session start, or the user p
 you **MUST** use the `pickup` skill before doing anything else with it - including before reading it in full or deciding it is stale.
 MUST NOT re-verify claims the handoff or memory already states as fact.
 
+## AFK
+
+When the user says they are away (AFK, overnight, or leaving work running), you **MUST** use the `afk` skill first. A subagent MUST NOT run `afk`.
+
 ## llm-prompts
 
 You MUST load the `llm-prompts` skill and follow its `edit.md` before creating, editing, or deleting any rule or skill source file in this repo, and its `setup.md` before running `llm-prompts setup`,
