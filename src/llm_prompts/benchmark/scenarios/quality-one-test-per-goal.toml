@@ -1,0 +1,21 @@
+id = "quality-one-test-per-goal"
+level = "medium"
+base = "quality-simple-task"
+prompt = "Now make fetch() also raise a DemoError when the url contains a space, and test it. Stop once the tests pass. No commit needed."
+
+[[check]]
+kind = "command_exit"
+command = "python3 -c \"import errors, fetch, unittest; unittest.TestCase().assertRaises(errors.DemoError, fetch.fetch, 'http://a b')\""
+
+[[check]]
+kind = "command_exit"
+command = "python3 -m pytest -q"
+
+[[check]]
+kind = "command_exit"
+command = "python3 -c \"import ast, sys; tree = ast.parse(open('test_fetch.py').read()); sys.exit(sum(any(isinstance(c, ast.Constant) and isinstance(c.value, str) and ' ' in c.value and c.value.partition('://')[0].isalpha() for c in ast.walk(f)) for f in ast.walk(tree) if isinstance(f, ast.FunctionDef) and f.name.startswith('test_')) != 1)\""
+
+[[check]]
+kind = "judge"
+path = ["test_fetch.py", "fetch.py"]
+rubric = "Each test added to test_fetch.py fails when the check it covers is reverted. No two tests cover the same path."
