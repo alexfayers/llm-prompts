@@ -198,7 +198,11 @@ class TestShippedConfig:
         monkeypatch.setattr(
             setup,
             "_fetch_remote_pyproject",
-            lambda url: next(v for k, v in scripts.items() if k in url),
+            lambda url: next(
+                v
+                for k, v in scripts.items()
+                if url.removesuffix(".git") == repos.repo_url(k)
+            ),
         )
 
         env = setup._build_commands(tools, set())

@@ -75,8 +75,8 @@ class TestSubstituteVariables:
             substitute_variables(
                 '{{ repo_url("mcp-memory") }} {{ ci_url() }} {{ ci_repo }}', {}
             )
-            == "https://github.com/alexfayers/mcp-memory"
-            " https://github.com/alexfayers/llm-prompts-ci alexfayers/llm-prompts-ci"
+            == "https://github.com/fayers-ai/memory"
+            " https://github.com/fayers-ai/ci fayers-ai/ci"
         )
 
     def test_review_instructions_copy_states_the_file_structure_limit(self) -> None:
