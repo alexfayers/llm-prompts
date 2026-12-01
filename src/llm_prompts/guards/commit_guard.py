@@ -11,7 +11,7 @@ import subprocess
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, NotRequired, TypedDict, cast
+from typing import TYPE_CHECKING, Any, NotRequired, TypedDict, cast
 
 from cline_hooks.core.plugin import HookResult, HooksPlugin
 from cline_hooks.core.vocabulary import CanonicalHook, CanonicalTool, PluginScope
@@ -65,6 +65,12 @@ _GIT_VALUE_OPTIONS = (
 )
 _PUSH_VALUE_OPTIONS = ("--repo", "-o", "--push-option", "--receive-pack", "--exec")
 _PUSH_REF_OPTIONS = ("--all", "--branches", "--mirror", "--tags")
+_WHOLE_TREE_ADD_OPTIONS = frozenset({"all", "update"})
+_PARTIAL_ADD_OPTIONS = frozenset(
+    {"dry-run", "patch", "intent-to-add", "refresh"}
+    | {"ignore-removal", "no-all", "pathspec-from-file"}
+)
+_INDEX_EDITING_ADD_OPTIONS = frozenset({"interactive", "edit"})
 
 
 class _Match(TypedDict):
@@ -489,6 +495,211 @@ def _git_directory(commands: list[ParsedCommand], index: int, roots: list[str]) 
     return directory
 
 
+@dataclass(frozen=True)
+class _OptionSpec:
+    """The options of a git command, from its `-h` list."""
+
+    short: dict[str, str]
+    long: tuple[str, ...]
+    value: frozenset[str] = frozenset()
+    attached_value: frozenset[str] = frozenset()
+
+    def parse(self, words: list[str]) -> tuple[set[str], list[str]] | None:
+        """Return the full option names and the pathspecs of the arguments, or None where an option is unknown or ambiguous."""
+        names = [*self.long, *(f"no-{name}" for name in self.long)]
+        options: set[str] = set()
+        pathspecs: list[str] = []
+        rest = iter(words)
+        for word in rest:
+            if word == "--":
+                pathspecs.extend(rest)
+            elif word.startswith("--"):
+                name, equals, _ = word[2:].partition("=")
+                matches = (
+                    [name]
+                    if name in names
+                    else [full for full in names if full.startswith(name)]
+                )
+                if len(matches) != 1:
+                    return None
+                options.add(matches[0])
+                if matches[0] in self.value and not equals:
+                    next(rest, None)
+            elif word.startswith("-") and word != "-":
+                for position, letter in enumerate(word[1:], 2):
+                    if letter not in self.short:
+                        return None
+                    options.add(self.short[letter])
+                    if self.short[letter] in self.value | self.attached_value:
+                        if self.short[letter] in self.value and position == len(word):
+                            next(rest, None)
+                        break
+            else:
+                pathspecs.append(word)
+        return options, pathspecs
+
+
+_ADD_SHORT_OPTIONS = {
+    "n": "dry-run",
+    "v": "verbose",
+    "i": "interactive",
+    "p": "patch",
+    "e": "edit",
+    "f": "force",
+    "u": "update",
+    "N": "intent-to-add",
+    "A": "all",
+}
+_ADD_OPTIONS = _OptionSpec(
+    _ADD_SHORT_OPTIONS,
+    (
+        *_ADD_SHORT_OPTIONS.values(),
+        *("renormalize", "ignore-removal", "refresh", "ignore-errors"),
+        *("ignore-missing", "sparse", "chmod", "pathspec-from-file"),
+        "pathspec-file-nul",
+    ),
+    frozenset({"chmod", "pathspec-from-file"}),
+)
+_COMMIT_SHORT_OPTIONS = {
+    "q": "quiet",
+    "v": "verbose",
+    "F": "file",
+    "m": "message",
+    "c": "reedit-message",
+    "C": "reuse-message",
+    "s": "signoff",
+    "t": "template",
+    "e": "edit",
+    "S": "gpg-sign",
+    "a": "all",
+    "i": "include",
+    "p": "patch",
+    "o": "only",
+    "n": "no-verify",
+    "z": "null",
+    "u": "untracked-files",
+}
+_COMMIT_OPTIONS = _OptionSpec(
+    _COMMIT_SHORT_OPTIONS,
+    (
+        *_COMMIT_SHORT_OPTIONS.values(),
+        *("author", "date", "fixup", "squash", "reset-author", "trailer"),
+        *("cleanup", "status", "interactive", "verify", "dry-run", "short"),
+        *("branch", "ahead-behind", "porcelain", "long", "amend"),
+        *("post-rewrite", "pathspec-from-file", "pathspec-file-nul"),
+    ),
+    frozenset(
+        {"file", "message", "reedit-message", "reuse-message", "template"}
+        | {"author", "date", "fixup", "squash", "trailer", "cleanup"}
+        | {"pathspec-from-file"}
+    ),
+    frozenset({"gpg-sign", "untracked-files"}),
+)
+
+
+def _and_chain(command: str, count: int) -> list[Any] | None:
+    """Return the bashlex nodes of the line's ``count`` simple commands, or None unless `&&` alone joins them."""
+    import bashlex
+    import bashlex.errors
+
+    try:
+        nodes = bashlex.parse(command)
+    except bashlex.errors.ParsingError:
+        return None
+    if len(nodes) != 1:
+        return None
+    parts = nodes[0].parts if nodes[0].kind == "list" else [nodes[0]]
+    commands = parts[::2]
+    return (
+        commands
+        if len(commands) == count
+        and all(part.kind == "command" for part in commands)
+        and all(part.kind == "operator" and part.op == "&&" for part in parts[1::2])
+        else None
+    )
+
+
+def _ls_files(directory: str, *args: str) -> set[str]:
+    """Return the repo-relative names `git ls-files` lists in the directory, or none where it fails."""
+    listed = subprocess.run(
+        ["git", "-C", directory, "ls-files", "--full-name", "-z", *args],
+        capture_output=True,
+        check=False,
+    )
+    return (
+        {name for name in os.fsdecode(listed.stdout).split("\0") if name}
+        if listed.returncode == 0
+        else set()
+    )
+
+
+def _named(names: set[str]) -> str:
+    """Return the names as a list of code spans, with undecodable bytes escaped."""
+    return ", ".join(
+        f"`{os.fsencode(name).decode(errors='backslashreplace')}`"
+        for name in sorted(names)
+    )
+
+
+def _left_out(directory: str, words: list[str], names: set[str]) -> set[str]:
+    """Return the names a `git commit` with the arguments leaves out of the commit, by its pathspecs."""
+    parsed = _COMMIT_OPTIONS.parse(words)
+    if parsed is None or "pathspec-from-file" in parsed[0]:
+        return names
+    options, pathspecs = parsed
+    if not pathspecs or "include" in options:
+        return set()
+    return names - _ls_files(directory, "--", *pathspecs)
+
+
+def _staged_by_commit(directory: str, words: list[str]) -> set[str]:
+    """Return the repo-relative names of the tracked, changed files that a `git commit -a` with the arguments stages."""
+    parsed = _COMMIT_OPTIONS.parse(words)
+    if parsed is None or "all" not in parsed[0] or parsed[1]:
+        return set()
+    return _ls_files(directory, "-m", "--", ":/")
+
+
+def _added_earlier(
+    command: str,
+    commands: list[ParsedCommand],
+    index: int,
+    roots: list[str],
+    toplevel: Path,
+) -> set[str]:
+    """Return the repo-relative names of the tracked, changed files that the `git add` steps right before the command at ``index`` stage in full.
+
+    Only `git add` and `cd` steps may sit between such an add and the command, in a line of simple commands joined by `&&`.
+    An add with an environment assignment, or that edits the index by hand, counts for none.
+    """
+    added: set[str] = set()
+    steps = _and_chain(command, len(commands))
+    if steps is None:
+        return added
+    for earlier in reversed(range(index)):
+        cmd = commands[earlier]
+        if cmd.name == "cd":
+            continue
+        words = cmd.words[_subcommand_at(cmd.words) :]
+        if cmd.name != "git" or words[:1] != ["add"]:
+            break
+        directory = _git_directory(commands, earlier, roots)
+        repo = _repo(directory)
+        parsed = _ADD_OPTIONS.parse(words[1:])
+        if not parsed or parsed[0] & _INDEX_EDITING_ADD_OPTIONS:
+            break
+        assigned = any(part.kind == "assignment" for part in steps[earlier].parts)
+        if not repo or repo[0] != toplevel or assigned:
+            continue
+        options, pathspecs = parsed
+        if options & _PARTIAL_ADD_OPTIONS or not (
+            pathspecs or options & _WHOLE_TREE_ADD_OPTIONS
+        ):
+            continue
+        added |= _ls_files(directory, "-m", "--", *(pathspecs or [":/"]))
+    return added
+
+
 class CommitGuard(HooksPlugin):
     """Records passing test runs and blocks a commit or push without one on the current files."""
 
@@ -619,7 +830,8 @@ class CommitGuard(HooksPlugin):
             verb = _git_verb(cmd)
             if verb is None or commands is None:
                 continue
-            repo = _repo(_git_directory(commands, index, workspace_roots))
+            directory = _git_directory(commands, index, workspace_roots)
+            repo = _repo(directory)
             if not repo:
                 continue
             in_progress = any((repo[1] / marker).exists() for marker in _IN_PROGRESS)
@@ -638,19 +850,33 @@ class CommitGuard(HooksPlugin):
             receipts, fingerprint = ReceiptStore(), tree_fingerprint(repo[0])
             fixes = json.loads(receipts.stored(repo[0], _UNSTAGED_FIXES) or "[]")
             if fixes:
-                pathspecs = [f":(literal){name}" for name in fixes]
-                if _git_diff(repo[0], "--quiet", "--", *pathspecs).returncode:
-                    named = ", ".join(
-                        f"`{os.fsencode(name).decode(errors='backslashreplace')}`"
-                        for name in fixes
+                words = cmd.words[_subcommand_at(cmd.words) + 1 :]
+                unadded = (
+                    set(fixes)
+                    - _added_earlier(command, commands, index, workspace_roots, repo[0])
+                    - (
+                        _staged_by_commit(directory, words)
+                        if verb == "commit"
+                        else set()
                     )
+                )
+                pathspecs = [f":(literal){name}" for name in sorted(unadded)]
+                if (
+                    pathspecs
+                    and _git_diff(repo[0], "--quiet", "--", *pathspecs).returncode
+                ):
                     return HookResult(
-                        block=f"MUST stage the fixes the test run made to {named} before git {verb}."
+                        block=f"MUST stage the fixes the test run made to {_named(unadded)} before git {verb}."
+                    )
+                left_out = verb == "commit" and _left_out(directory, words, set(fixes))
+                if left_out:
+                    return HookResult(
+                        block=f"MUST commit the fixes the test run made to {_named(left_out)}: the pathspecs of the git commit leave them out."
                     )
                 receipts.update(
                     repo[0],
                     _UNSTAGED_FIXES,
-                    partial(_change_paths, set(), set(fixes)),
+                    partial(_change_paths, set(), unadded),
                 )
             if not receipts.fresh(repo[0], fingerprint):
                 unparsed = (

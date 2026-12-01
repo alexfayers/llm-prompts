@@ -298,6 +298,85 @@ class TestCommitGuard:
         subprocess.run(["git", "-C", str(repo), "add", "a.txt"], check=True)
         assert hook("PreShell", command="git commit -m x") is None
 
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "git add a.txt && git commit -m x",
+            "git commit -am x",
+            "git commit --all -m x",
+        ],
+    )
+    def test_a_commit_counts_the_fixes_its_line_stages(
+        self, hook: RunHook, repo: Path, command: str
+    ) -> None:
+        subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+        ran(
+            hook,
+            "just",
+            changes=lambda: (repo / "a.txt").write_text("fixed", encoding="utf-8"),
+        )
+        assert hook("PreShell", command=command) is None
+
+    @pytest.mark.parametrize(
+        "lines",
+        [
+            ["git add a.txt || git commit -m x"],
+            ["false && git add a.txt; git commit -m x"],
+            ["git add a.txt | git commit -m x"],
+            ["git add a.txt & git commit -m x"],
+            ["(git add a.txt) && git commit -m x"],
+            ["git add a.txt && git reset a.txt && git commit -m x"],
+            ["git commit -m x && git add a.txt"],
+            *(
+                [f"git add {options} a.txt && git commit -m x"]
+                for options in ["-vp", "-nA", "--patc", "--dry", "--intent"]
+            ),
+            ["git add --refresh a.txt && git commit -m x"],
+            ["GIT_INDEX_FILE=/tmp/idx git add a.txt && git commit -m x"],
+            ["git add a.txt && git add -i && git commit -m x"],
+            ["git add a.txt && git add -e && git commit -m x"],
+            ["git add a.txt && git commit -m x b.txt"],
+            ["git add a.txt", "git commit -m x b.txt"],
+            ["git add a.txt", "git commit -om x -- b.txt"],
+            ["git add a.txt && git commit -m x && git push", "git commit -m x"],
+        ],
+    )
+    def test_a_commit_waits_for_fixes_an_earlier_step_may_not_stage(
+        self, hook: RunHook, repo: Path, lines: list[str]
+    ) -> None:
+        subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+        ran(
+            hook,
+            "just",
+            changes=lambda: (repo / "a.txt").write_text("fixed", encoding="utf-8"),
+        )
+        for line in lines[:-1]:
+            if hook("PreShell", command=line) is None:
+                subprocess.run(line, shell=True, cwd=repo, check=True)
+        blocked = hook("PreShell", command=lines[-1])
+        assert blocked is not None and "`a.txt`" in (blocked.block or "")
+
+    def test_a_run_and_commit_after_cd_count_in_the_cd_directory(
+        self, repo: Path, tmp_path: Path
+    ) -> None:
+        def elsewhere(hook_name: str, **kwargs: object) -> HookResult | None:
+            return CommitGuard().on_hook(
+                hook_name, logger=LOGGER, workspace_roots=[str(tmp_path)], **kwargs
+            )
+
+        subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+        ran(
+            elsewhere,
+            f"cd {repo} && just",
+            changes=lambda: (repo / "a.txt").write_text("fixed", encoding="utf-8"),
+        )
+        assert (
+            elsewhere(
+                "PreShell", command=f"cd {repo} && git add a.txt && git commit -m x"
+            )
+            is None
+        )
+
     def test_a_commit_waits_for_the_fixes_of_a_run_to_a_file_with_a_non_utf8_name(
         self, hook: RunHook, repo: Path
     ) -> None:
