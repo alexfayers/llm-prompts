@@ -7,7 +7,7 @@
 - `AGENTS.md` with the lead's rules, and one file per rule under `rules/`.
 - `AGENTS.delegate.md` and `AGENTS.reader.md`: the rules for delegates and for read-only delegates. `AGENTS.writer.md`: the writer-only rules, which a cold writer gets in its first message.
 - One agent definition per role, built from the rules for that role. A change applies to new agents only.
-- [cline-hooks](https://github.com/alexfayers/cline-hooks) as a pi extension, and the pi packages in `prompts/pi/settings.json`. Packages you add yourself are left alone.
+- [cline-hooks](https://github.com/fayers-ai/hooks) as a pi extension, and the pi packages in `prompts/pi/settings.json`. Packages you add yourself are left alone.
 - The memory servers in `mcp.json`, from `mcp-memory install pi`.
 - The extensions in `src/llm_prompts/prompts/pi/extensions/`.
 - The config files in `src/llm_prompts/prompts/pi/seed/`, copied only where absent, so they stay yours to edit.

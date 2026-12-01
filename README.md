@@ -5,7 +5,7 @@ Installs one shared set of rules, skills, workflows and agents into several LLM 
 ## Install
 
 ```bash
-curl -LsSf https://raw.githubusercontent.com/alexfayers/llm-prompts/main/install.sh | sh
+curl -LsSf https://raw.githubusercontent.com/fayers-ai/prompts/main/install.sh | sh
 ```
 
 This installs [uv](https://docs.astral.sh/uv/) if needed, then `llm-prompts` and a starter config.
@@ -35,5 +35,5 @@ Telemetry is anonymous. Turn it off with `DO_NOT_TRACK=1` or `LLM_PROMPTS_NO_TEL
 
 ## Related
 
-- [mcp-memory](https://github.com/alexfayers/mcp-memory): persistent memory MCP server.
-- [cline-hooks](https://github.com/alexfayers/cline-hooks): lifecycle hooks for AI coding assistants.
+- [mcp-memory](https://github.com/fayers-ai/memory): persistent memory MCP server.
+- [cline-hooks](https://github.com/fayers-ai/hooks): lifecycle hooks for AI coding assistants.

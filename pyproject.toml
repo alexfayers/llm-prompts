@@ -73,4 +73,4 @@ dev = [
 ]
 
 [tool.uv.sources]
-cline-hooks = { git = "https://github.com/alexfayers/cline-hooks.git" }
+cline-hooks = { git = "https://github.com/fayers-ai/hooks.git" }

@@ -20,7 +20,7 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.0
         with:
           enable-cache: true
-      - uses: alexfayers/llm-prompts-ci/.github/actions/setup-just@main
+      - uses: fayers-ai/ci/.github/actions/setup-just@main
       - run: uv sync --locked
       - run: just lint-check
       - run: just check
@@ -33,7 +33,7 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.0
         with:
           enable-cache: true
-      - uses: alexfayers/llm-prompts-ci/.github/actions/setup-just@main
+      - uses: fayers-ai/ci/.github/actions/setup-just@main
       - run: uv sync --locked
       - run: just type-check
       - uses: pnpm/action-setup@v6
@@ -54,7 +54,7 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.0
         with:
           enable-cache: true
-      - uses: alexfayers/llm-prompts-ci/.github/actions/setup-just@main
+      - uses: fayers-ai/ci/.github/actions/setup-just@main
       - run: uv sync --locked
       - run: just test
       - uses: py-cov-action/python-coverage-comment-action@v4.7
@@ -69,7 +69,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7
-      - uses: alexfayers/llm-prompts-ci/.github/actions/setup-just@main
+      - uses: fayers-ai/ci/.github/actions/setup-just@main
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
@@ -88,7 +88,7 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.0
         with:
           enable-cache: true
-      - uses: alexfayers/llm-prompts-ci/.github/actions/setup-just@main
+      - uses: fayers-ai/ci/.github/actions/setup-just@main
       - run: uv sync --locked
       - run: just test
 
@@ -99,7 +99,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7
-      - uses: alexfayers/llm-prompts-ci/.github/actions/setup-just@main
+      - uses: fayers-ai/ci/.github/actions/setup-just@main
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
@@ -111,7 +111,7 @@ jobs:
   upgrade-smoke:
     permissions:
       contents: read
-    uses: alexfayers/llm-prompts-ci/.github/workflows/upgrade-smoke.yml@main
+    uses: fayers-ai/ci/.github/workflows/upgrade-smoke.yml@main
     with:
       repo: llm-prompts
 

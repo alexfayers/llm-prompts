@@ -91,7 +91,7 @@ wheels = [
 [[package]]
 name = "cline-hooks"
 version = "0.7.1"
-source = { git = "https://github.com/alexfayers/cline-hooks.git#cf24c50fb96fb11ee6fbb9ebf98ce1b1cee137a4" }
+source = { git = "https://github.com/fayers-ai/hooks.git#cf24c50fb96fb11ee6fbb9ebf98ce1b1cee137a4" }
 dependencies = [
     { name = "bashlex" },
     { name = "gitpython" },
@@ -414,7 +414,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "cline-hooks", git = "https://github.com/alexfayers/cline-hooks.git" },
+    { name = "cline-hooks", git = "https://github.com/fayers-ai/hooks.git" },
     { name = "jinja2", specifier = ">=3.1.6" },
     { name = "platformdirs", specifier = ">=4.11.7" },
     { name = "rich", specifier = ">=15.0.0" },
