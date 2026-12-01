@@ -359,21 +359,45 @@ def _git_diff(toplevel: Path, *args: str) -> subprocess.CompletedProcess[bytes]:
 
 
 def _unstaged(toplevel: Path) -> dict[str, str]:
-    """Return a hash of the working tree content of each tracked file with unstaged changes."""
-    # shortcut: hashes every unstaged file on each marked shell call, so large unstaged binaries slow each call; hash by stat (size, mtime) once that cost shows up.
-    names = os.fsdecode(
-        subprocess.run(
-            ["git", "-C", str(toplevel), "diff-files", "--name-only", "-z"],
-            capture_output=True,
-            check=False,
-        ).stdout
-    )
+    """Return a hash of the working tree content and mode of each tracked file whose content or mode differs from the index."""
+    # shortcut: hashes every unstaged file twice (git blob and sha256) on each marked shell call, so large unstaged binaries slow each call; hash by stat (size, mtime) once that cost shows up.
+    git = ["git", "-C", str(toplevel)]
+    run = partial(subprocess.run, capture_output=True, check=False)
+    fields = os.fsdecode(run([*git, "diff-files", "-z"]).stdout).split("\0")
+    entries = {
+        name: meta[1:].split(" ")
+        for meta, name in zip(fields[::2], fields[1::2], strict=False)
+    }
+    present = [
+        (name, blob)
+        for name, (old_mode, new_mode, blob, *_) in entries.items()
+        if old_mode == new_mode
+        and new_mode in ("100644", "100755")
+        and not {"\n", "\r"} & set(name)
+        and not name.startswith('"')
+        and (toplevel / name).is_file()
+    ]
+    touched: set[str] = set()
+    if present:
+        hashed = run(
+            [*git, "hash-object", "--stdin-paths"],
+            input=os.fsencode("\n".join(name for name, _ in present)),
+        )
+        worktree = os.fsdecode(hashed.stdout).split()
+        if hashed.returncode == 0 and len(worktree) == len(present):
+            touched = {
+                name
+                for (name, blob), new in zip(present, worktree, strict=True)
+                if blob == new
+            }
     return {
         name: hashlib.sha256(
-            b"file\0" + path.read_bytes() if path.is_file() else b"none"
+            b"file\0" + new_mode.encode() + b"\0" + path.read_bytes()
+            if path.is_file()
+            else b"none"
         ).hexdigest()
-        for name in names.split("\0")
-        if name and (path := toplevel / name)
+        for name, (_, new_mode, *_) in entries.items()
+        if name not in touched and (path := toplevel / name)
     }
 
 
