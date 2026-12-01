@@ -94,6 +94,10 @@ export class RpcChild {
 	private nextId = 0;
 	private ended: Exit | undefined;
 	private busy = false;
+	/** Steering messages that arrived before the first prompt, sent once the child takes it. */
+	private early: string[] | undefined = [];
+	/** The held steering messages that the child did not take. */
+	private unsent: string[] = [];
 	private onRecord: ((record: Message) => void) | undefined;
 	private watchers = new Set<(record: Message) => void>();
 
@@ -163,8 +167,19 @@ export class RpcChild {
 		this.send({ type: "abort" });
 	}
 
-	/** Queues a steering message for the running prompt, and returns why the child refused it, if it did. */
+	/** Whether `steer` holds a message for the first prompt, as none has started yet. */
+	get holding(): boolean {
+		return Boolean(this.early);
+	}
+
+	/** The held steering messages that the child has not taken. */
+	get dropped(): string[] {
+		return [...(this.early ?? []), ...this.unsent];
+	}
+
+	/** Queues a steering message for the running prompt, or for the first prompt before one starts, and returns why the child refused it, if it did. */
 	async steer(text: string): Promise<string | undefined> {
+		if (this.early) return void this.early.push(text);
 		if (!this.busy) return "it is not running a prompt";
 		const reply = await this.request({ type: "steer", message: text });
 		return reply.success ? undefined : (reply.error ?? this.endReason());
@@ -210,6 +225,9 @@ export class RpcChild {
 			};
 		});
 		const accepted = await this.request({ type: "prompt", message: text });
+		const taken = accepted.success && accepted.data?.disposition !== "handled";
+		for (const message of this.early ?? []) if (!taken || !(await this.request({ type: "steer", message })).success) this.unsent.push(message);
+		this.early = undefined;
 		if (!accepted.success) return failedTurn(accepted.error ?? this.endReason());
 		if (accepted.data?.disposition === "handled") return { text: "", usage };
 		await Promise.race([settled, this.exited]);

@@ -1,9 +1,10 @@
-// Stands in for `pi --mode rpc`: the prompt text picks the behaviour.
+// Stands in for `pi --mode rpc`: the prompt text picks the behaviour, and a steer ends a turn that says whether a prompt came first.
 const out = (record) => process.stdout.write(`${JSON.stringify(record)}\n`);
 const usage = (cacheRead) => ({ input: 10, output: 5, cacheRead, cacheWrite: 1 });
 const respond = (cmd, data) => out({ id: cmd.id, type: "response", command: cmd.type, success: true, data });
 let lastText = null;
 let pendingUi = null;
+let prompted = false;
 
 function runTurn(text) {
 	lastText = `echo: ${text}`;
@@ -15,6 +16,7 @@ function runTurn(text) {
 
 function onPrompt(cmd) {
 	const text = cmd.message;
+	prompted = true;
 	if (text === "crash") process.exit(3);
 	respond(cmd, { disposition: text === "handled" ? "handled" : "started" });
 	if (text === "handled") lastText = "stale";
@@ -42,6 +44,9 @@ function onLine(line) {
 	else if (cmd.type === "extension_ui_response") {
 		if (pendingUi) runTurn(`ui:${JSON.stringify({ confirmed: cmd.confirmed, cancelled: cmd.cancelled })}`);
 		pendingUi = null;
+	} else if (cmd.type === "steer") {
+		respond(cmd);
+		runTurn(`${prompted ? "after" : "before"} the prompt: ${cmd.message}`);
 	} else if (cmd.type === "get_last_assistant_text") respond(cmd, { text: lastText });
 	else if (cmd.type === "abort") {
 		respond(cmd);

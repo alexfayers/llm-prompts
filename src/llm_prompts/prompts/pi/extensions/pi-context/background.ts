@@ -21,7 +21,8 @@ export const renderResults: MessageRenderer<DigestDetails> = (message, { expande
 	return box;
 };
 
-type Steerable = Watchable & { steer(text: string): Promise<string | undefined> };
+type Steerable = Watchable & { steer(text: string): Promise<string | undefined>; holding?: boolean; dropped?: string[] };
+const DROPPED_PREVIEW_CHARS = 80;
 const MAX_HOLD_MS = 2 * 60 * 60 * 1000;
 const MINUTE_MS = 60_000;
 const DEFAULT_CHECK_IN_MINUTES = 5;
@@ -80,6 +81,8 @@ export class Slots {
 export class Background {
 	private controllers = new Map<string, AbortController>();
 	private children = new Map<string, Steerable>();
+	/** Steering messages for live runs whose child is not attached yet. shortcut: held in memory only, so a reload drops them; keep them in the registry if forks must survive a reload while starting. */
+	private early = new Map<string, string[]>();
 	private holding = false;
 	/** Each started run's end, once its delegate has stopped and its landing is over. */
 	private following = new Map<string, Promise<unknown>>();
@@ -121,25 +124,41 @@ export class Background {
 		return this.following.get(runId);
 	}
 
-	/** Lets `steer` reach the run's child. */
+	/** Lets `steer` reach the run's child, and passes it the messages steered before it started. */
 	attach(runId: string, child: Steerable): void {
 		this.children.set(runId, child);
 		this.view?.watch(runId, child);
+		for (const message of this.early.get(runId) ?? []) void child.steer(message);
+		this.early.delete(runId);
 	}
 
-	/** Sends a steering message to a live background run by name. */
-	async steer(name: string, message: string): Promise<void> {
+	/** Sends a steering message to a live background run by name. A run whose child has not started its first prompt holds it, and the result says so. */
+	async steer(name: string, message: string): Promise<string | undefined> {
 		const live = this.registry.live().filter((run) => !run.stub);
 		const run = live.find((candidate) => candidate.name === name);
 		const child = run && this.children.get(run.id);
+		if (run && (!child || child.holding)) {
+			if (child) await child.steer(message);
+			else this.early.set(run.id, [...(this.early.get(run.id) ?? []), message]);
+			return `held the message for fork ${name} until it starts. A reload before then drops it.`;
+		}
 		if (!child) throw new Error(`no live background fork ${name}. Live forks: ${live.map((candidate) => candidate.name).join(", ") || "none"}`);
 		const refused = await child.steer(message);
 		if (refused) throw new Error(`fork ${name} did not take the message: ${refused}`);
+		return undefined;
+	}
+
+	/** Names the held steering messages of the run that its child did not take, and forgets them. */
+	private dropHeld(runId: string): string | undefined {
+		const dropped = [...(this.early.get(runId) ?? []), ...(this.children.get(runId)?.dropped ?? [])];
+		this.early.delete(runId);
+		return dropped.length ? `[held steers not delivered: ${dropped.map((message) => JSON.stringify(message.slice(0, DROPPED_PREVIEW_CHARS))).join(", ")}]` : undefined;
 	}
 
 	/** Records how a background run ended and wakes main. A cancelled run is ignored, and a stub that finished done is recorded without a message. */
 	finish(ctx: Pick<ExtensionContext, "isIdle">, runId: string, patch: Partial<Run>, text: string | Reply, note?: string): void {
 		this.controllers.delete(runId);
+		const dropped = this.dropHeld(runId);
 		this.children.delete(runId);
 		const current = this.registry.get(runId);
 		if (!current || !isLive(current)) return;
@@ -149,7 +168,7 @@ export class Background {
 			this.registry.update(runId, ended);
 			return;
 		}
-		const run = this.registry.update(runId, { ...ended, unread: [current.unread, digestLine(ended, text, note)].filter(Boolean).join("\n") });
+		const run = this.registry.update(runId, { ...ended, unread: [current.unread, digestLine(ended, text, [note, dropped].filter(Boolean).join(" ") || undefined)].filter(Boolean).join("\n") });
 		if (!run) return;
 		const refreshed = this.capacity?.refresh?.();
 		if (!wakeReason(run) || held) return;
@@ -159,18 +178,20 @@ export class Background {
 	}
 
 	/** Stops a live background run by name. */
-	cancel(name: string): Run | undefined {
+	cancel(name: string): (Run & { dropped?: string }) | undefined {
 		return this.cancelRun(this.registry.live().find((live) => !live.stub && live.name === name)?.id);
 	}
 
-	/** Stops a live background run by id. */
-	cancelRun(runId: string | undefined): Run | undefined {
+	/** Stops a live background run by id, with `dropped` naming the held steering messages it did not take. */
+	cancelRun(runId: string | undefined): (Run & { dropped?: string }) | undefined {
 		const run = runId && this.registry.live().find((live) => live.id === runId);
 		if (!run) return undefined;
 		this.controllers.get(run.id)?.abort();
 		this.controllers.delete(run.id);
+		const dropped = this.dropHeld(run.id);
 		this.children.delete(run.id);
-		return this.registry.update(run.id, { state: "cancelled", endedAt: Date.now() });
+		const cancelled = this.registry.update(run.id, { state: "cancelled", endedAt: Date.now() });
+		return cancelled && { ...cancelled, dropped };
 	}
 
 	/** The digest lines of the runs that finished since main last received them and the running and queued fork counts, as a results message, or undefined. A line stays unread until the run that received it settles. The forks and footer for the collapsed view are in `details`. */

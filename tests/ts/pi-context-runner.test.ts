@@ -34,6 +34,20 @@ describe("RpcChild.prompt", { timeout: 10_000 }, () => {
 		assert.equal((await child.prompt("hello")).reply, undefined);
 	});
 
+	test("a steer before the first prompt is sent once the child accepts the prompt", async () => {
+		const child = start();
+		assert.equal(await child.steer("also b"), undefined);
+		assert.equal((await child.prompt("hang")).text, "echo: after the prompt: also b");
+		assert.deepEqual(child.dropped, []);
+	});
+
+	test("a steer held for a first prompt the child handles itself is dropped", async () => {
+		const child = start();
+		await child.steer("also b");
+		await child.prompt("handled");
+		assert.deepEqual(child.dropped, ["also b"]);
+	});
+
 	test("ignores malformed and non-protocol lines", async () => {
 		const turn = await start().prompt("garbage");
 		assert.equal(turn.text, "echo: garbage");

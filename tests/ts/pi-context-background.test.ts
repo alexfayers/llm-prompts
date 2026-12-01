@@ -96,6 +96,23 @@ describe("Background", () => {
 		assert.equal(background.cancel("nope"), undefined);
 	});
 
+	test("steers before the child is attached are held and passed on in order when it is", async () => {
+		assert.equal(await background.steer("a", "one"), "held the message for fork a until it starts. A reload before then drops it.");
+		await background.steer("a", "two");
+		const steered: string[] = [];
+		background.attach("a", { steer: async (text) => void steered.push(text), watch: () => () => undefined });
+		assert.deepEqual(steered, ["one", "two"]);
+	});
+
+	test("finish and cancel name the held steers that the run did not take", async () => {
+		await background.steer("a", "one");
+		await background.steer("a", "two");
+		background.finish(ctx(), "a", { state: "failed" }, "boom");
+		assert.match(sent[0][0].content, /\[held steers not delivered: "one", "two"\]/);
+		background.attach("b", { steer: async () => undefined, holding: true, dropped: ["three"], watch: () => () => undefined });
+		assert.equal(background.cancel("b")?.dropped, '[held steers not delivered: "three"]');
+	});
+
 	test("hold ends when a run finishes and sends no wake of its own", async () => {
 		const hold = background.hold();
 		background.finish(ctx(), "a", done(), "OUTCOME done ref:rc");
