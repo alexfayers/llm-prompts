@@ -4,6 +4,7 @@
 
 - `install` runs `setup` first. `--no-update` skips it.
 - `watch` exits 0 on a match, 124 on `--timeout` and 1 on an error.
+- `watch --json` prints each match and timeout as one JSON object per line: `{"source", "condition", "fields"}`. `fields` holds every field the source read on that poll, and a timeout's `condition` is `timeout`.
 - `watch gh-pr` keeps `ci` at `pending` while a commit status is pending, except contexts in `ignore_statuses` under `[watch]` in `config.toml`.
 - `watch gh-pr --until comments` stops on a new issue or inline review comment from a person, not a bot, whose body does not start with `[LLM]`. It also skips the repo owner's approval comment, read from `approvalComment` in the repo's `.github/review.json`.
 - `update`, `install`, `setup`, `contribute sync --apply` and the automatic update share one lock. A second run refuses to start.

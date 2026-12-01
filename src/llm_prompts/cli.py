@@ -1394,6 +1394,11 @@ def _add_watch_parser(
             action="store_true",
             help="Print each match, then keep watching from the new state until the timeout or a terminal state.",
         )
+        source_parser.add_argument(
+            "--json",
+            action="store_true",
+            help="Print each match and timeout as one JSON object per line, with source, condition and fields.",
+        )
 
 
 def _run_command(
@@ -2143,6 +2148,7 @@ def _run_command(
             timeout=args.timeout,
             require_all=args.all,
             follow=args.follow,
+            as_json=args.json,
         )
     elif args.command == "benchmark":
         from .benchmark.command import RunOptions
