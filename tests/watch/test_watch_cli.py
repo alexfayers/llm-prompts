@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from types import SimpleNamespace
 
@@ -132,3 +133,17 @@ def test_cli_exits_1_on_a_value_a_field_never_takes_before_any_pr_is_found(
     assert capsys.readouterr().err == (
         "watch: ci takes pass, fail, pending or none, not 'failure'.\n"
     )
+
+
+def test_cli_json_prints_each_match_as_one_json_object(
+    fake_subprocess: FakeSubprocess,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    fake_subprocess.on("test", stdout=json.dumps({"note": "two words\nnext line"}))
+
+    assert run_cli(monkeypatch, "cmd", "--until", "ok", "--json", "--", "test") == 0
+    match = json.loads(capsys.readouterr().out)
+    assert (match["source"], match["condition"]) == ("cmd test", "ok")
+    assert match["fields"]["exit"] == "0"
+    assert match["fields"]["note"] == "two words\nnext line"

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import itertools
+import json
 import sys
 import time
 from collections.abc import Callable, Sequence
@@ -30,6 +31,18 @@ def _describe(condition: Condition, current: Fields) -> str:
     return f"{condition.label} ({detail})"
 
 
+def _report(
+    source: Source, label: str, text: str, fields: Fields, as_json: bool
+) -> None:
+    if as_json:
+        text = json.dumps(
+            {"source": source.describe(), "condition": label, "fields": dict(fields)}
+        )
+    else:
+        text = f"{source.describe()}: {text}"
+    print(text, flush=True)
+
+
 Discover = Callable[[], Sequence[Source]]
 
 
@@ -41,6 +54,7 @@ def _poll_until_done(
     require_all: bool,
     follow: bool,
     discover: Discover | None = None,
+    as_json: bool = False,
 ) -> int:
     sources: list[Source] = []
     terminals: list[list[Condition]] = []
@@ -100,9 +114,12 @@ def _poll_until_done(
                 fresh = list(itertools.islice(matches, 1))
             shown = {c.field for c in fresh}
             for condition in fresh + [t for t in ended[:1] if t.field not in shown]:
-                print(
-                    f"{sources[index].describe()}: {_describe(condition, current)}",
-                    flush=True,
+                _report(
+                    sources[index],
+                    condition.label,
+                    _describe(condition, current),
+                    current,
+                    as_json,
                 )
             if ended or (fresh and not follow):
                 waiting.remove(index)
@@ -115,9 +132,12 @@ def _poll_until_done(
         now = time.time()
         if stop is not None and now >= stop:
             for index in waiting:
-                print(
-                    f"{sources[index].describe()}: {_timeout_text(currents[index])}",
-                    flush=True,
+                _report(
+                    sources[index],
+                    "timeout",
+                    _timeout_text(currents[index]),
+                    currents[index],
+                    as_json,
                 )
             return EXIT_TIMEOUT
         pause = sources[0].default_interval if interval is None else interval
@@ -133,16 +153,18 @@ def watch(
     require_all: bool = False,
     follow: bool = False,
     discover: Discover | None = None,
+    as_json: bool = False,
 ) -> int:
     """Poll until any source, or every source with require_all, matches, and return the exit code.
 
     With follow, print each match once per change, reset its baseline and keep polling until the timeout
     or a state in the source's optional ``terminal`` conditions.
     With discover, call it before each poll and add the sources it returns that are new, so the watch never ends on its own.
+    With as_json, print each match and timeout as one JSON object with source, condition and fields.
     """
     try:
         return _poll_until_done(
-            sources, untils, interval, timeout, require_all, follow, discover
+            sources, untils, interval, timeout, require_all, follow, discover, as_json
         )
     except WatchError as error:
         print(f"watch: {error}", file=sys.stderr)
