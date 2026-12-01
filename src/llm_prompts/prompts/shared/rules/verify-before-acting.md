@@ -43,6 +43,7 @@ Ask which is meant before planning or acting.
 
 - Where the user asks whether something is possible, what the current state is, or whether work is complete, answer and stop. Investigating is expected, changing anything is not.
 - If the user having to write "don't do it, but..." is the only thing keeping you out of the files, you are about to act on a question.
+- Where a user message holds a question, MUST answer it first in the reply, after any milestone opener and before any further work. Where tool calls follow, MUST end the reply with that answer.
 - Where the user says they will do something themselves, that step is theirs: give them what they need and wait. Do not run it or substitute a proxy check.
 - MUST NOT chase a discrepancy that does not change the deliverable, nor re-report it. Verify the deliverable, move on, and ask before investigating.
 
