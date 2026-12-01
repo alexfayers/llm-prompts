@@ -46,7 +46,7 @@
 | src/llm\_prompts/benchmark/transient.py                                       |       41 |        0 |    100% |           |
 | src/llm\_prompts/benchmark/types.py                                           |      233 |        0 |    100% |           |
 | src/llm\_prompts/claude\_models.py                                            |       23 |        0 |    100% |           |
-| src/llm\_prompts/cli.py                                                       |      968 |       64 |     93% |108-109, 135-136, 143-156, 262-263, 283-288, 430, 733, 736, 761, 788, 826, 865, 1005, 1212-1214, 1227-1230, 1301-1310, 1915-1917, 1920-1926, 1938-1940, 1951-1957, 1967, 1972, 1984, 2202-2203, 2208 |
+| src/llm\_prompts/cli.py                                                       |      969 |       64 |     93% |108-109, 135-136, 143-156, 262-263, 283-288, 430, 733, 736, 761, 788, 826, 865, 1005, 1212-1214, 1227-1230, 1301-1310, 1920-1922, 1925-1931, 1943-1945, 1956-1962, 1972, 1977, 1989, 2208-2209, 2214 |
 | src/llm\_prompts/clones.py                                                    |      145 |       12 |     92% |75, 93-94, 127-129, 182-184, 248, 266-267 |
 | src/llm\_prompts/collection\_size.py                                          |      133 |        3 |     98% |295-296, 500 |
 | src/llm\_prompts/colors.py                                                    |        6 |        0 |    100% |           |
@@ -106,7 +106,7 @@
 | src/llm\_prompts/watch/core/\_\_init\_\_.py                                   |        0 |        0 |    100% |           |
 | src/llm\_prompts/watch/core/condition.py                                      |       50 |        3 |     94% | 61, 88-89 |
 | src/llm\_prompts/watch/core/registry.py                                       |       13 |        0 |    100% |           |
-| src/llm\_prompts/watch/core/runner.py                                         |       85 |        1 |     99% |        86 |
+| src/llm\_prompts/watch/core/runner.py                                         |       91 |        1 |     99% |       100 |
 | src/llm\_prompts/watch/core/source.py                                         |       29 |        0 |    100% |           |
 | src/llm\_prompts/watch/core/store.py                                          |       61 |        1 |     98% |        43 |
 | src/llm\_prompts/watch/sources/\_\_init\_\_.py                                |        0 |        0 |    100% |           |
@@ -218,9 +218,9 @@
 | tests/watch/sources/test\_github\_pr.py                                       |      345 |        0 |    100% |           |
 | tests/watch/sources/test\_github\_triage.py                                   |       92 |        0 |    100% |           |
 | tests/watch/test\_runner.py                                                   |      120 |        0 |    100% |           |
-| tests/watch/test\_watch\_cli.py                                               |       51 |        0 |    100% |           |
+| tests/watch/test\_watch\_cli.py                                               |       59 |        0 |    100% |           |
 | tests/worker\_share.py                                                        |       54 |        1 |     98% |        21 |
-| **TOTAL**                                                                     | **40670** |  **841** | **98%** |           |
+| **TOTAL**                                                                     | **40685** |  **841** | **98%** |           |
 
 
 ## Setup coverage badge
