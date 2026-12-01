@@ -8,6 +8,9 @@ targets: claude-code, pi
 
 - Every question to the user - a decision, clarification, confirmation or missing value - MUST go through the `{{TOOL_ASK_QUESTION}}` tool, never plain response text.
   This is how every "ask the user" in other rules is delivered.
+- MUST NOT ask when the choice is reversible and stays local (e.g. a scratch file name or a local branch name).
+- Where the project's instructions allow it, MUST NOT ask in an unattended run (the user said they are away, or it is a background or scheduled job). MUST decide, act, and report what was done.
+  `stop-on-fail.md` stops, and destructive, irreversible, production and push steps, and rule or skill edits, still need the user's yes. MUST record such an ask in memory and end the turn.
 {% if AGENT == "pi" %}
 - `{{TOOL_ASK_QUESTION}}` takes exactly one of `question` or `questions` (2-4 independent questions per batch); options are `{title, description}`,
   with `allowMultiple` and `allowFreeform` per question.
