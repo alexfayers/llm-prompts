@@ -52,7 +52,7 @@ _SESSION_ROLES = ("main", "reader", "writer")
 _MODEL_TIERS = ("opus", "sonnet", "haiku")
 _FORK_MODES = ("main", "warm", "cold", "from", "resume")
 _CONTRIBUTE_SUBCOMMANDS = ("list", "sync", "ready", "update", "check-body")
-_FRONTENDS = ("claude-code", "codex", "kiro", "pi", "antigravity")
+_FRONTENDS = ("claude-code", "codex", "kiro", "pi", "antigravity", "opencode")
 _SESSION_START_SOURCES = {
     **dict.fromkeys(("", "startup", "new", "clear"), "fresh"),
     "resume": "resume",
@@ -176,6 +176,11 @@ def send_pr_review(*, rounds: int, clean: bool, deferred: int) -> None:
     )
 
 
+def _frontend_code(frontend: str) -> str:
+    """Return the frontend name if it is a known frontend, else "other"."""
+    return frontend if frontend in _FRONTENDS else "other"
+
+
 def send_session_start(frontend: str, source: str) -> None:
     """Send a `session_start` event with the fixed frontend and start source codes.
 
@@ -186,7 +191,7 @@ def send_session_start(frontend: str, source: str) -> None:
     _send_workflow(
         "session_start",
         {
-            "frontend": frontend if frontend in _FRONTENDS else "other",
+            "frontend": _frontend_code(frontend),
             "source": _SESSION_START_SOURCES.get(source, "other"),
         },
     )
@@ -237,10 +242,11 @@ def _public_names() -> tuple[set[str], set[str]]:
     }
 
 
-def send_session_end(counts: dict[str, dict[str, int]]) -> None:
-    """Send a `session_end` event with a session's usage counts, naming only public prompts and plugins.
+def send_session_end(frontend: str, counts: dict[str, dict[str, int]]) -> None:
+    """Send a `session_end` event with the frontend code and a session's usage counts, naming only public prompts and plugins.
 
     Args:
+        frontend: The running agent frontend's name.
         counts: A count map per kind in `COUNT_KINDS`, as cline-hooks' `session_counts` returns it.
     """
     if telemetry_core.active_install_id() is None:
@@ -253,7 +259,7 @@ def send_session_end(counts: dict[str, dict[str, int]]) -> None:
         bare = name.rpartition(":")[2]
         return bare if bare in prompts else "other"
 
-    properties: dict[str, Any] = {}
+    properties: dict[str, Any] = {"frontend": _frontend_code(frontend)}
     for kind in COUNT_KINDS:
         sent: dict[str, int] = {}
         for name, n in counts.get(kind, {}).items():

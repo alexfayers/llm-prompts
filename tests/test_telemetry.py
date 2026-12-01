@@ -1184,20 +1184,21 @@ def test_a_session_end_names_only_public_prompts_and_plugins(
     _fresh_record(isolated_config_dir)
 
     telemetry.send_session_end(
+        "pi",
         {
             "agents": {"reasoner": 2, "Explore": 1, "secret-agent": 3},
             "skills": {"tdd": 1, "secretplugin:tdd": 1, "secret-skill": 2},
             "commands": {"skill:git-usage": 1, "simplify": 1, "secret": 4},
             "blocks": {"ShellRules": 1, "SecretGuard": 1},
             "plugins": {"ShellRules:PreToolUse": 5, "SecretGuard:Stop": 2},
-        }
+        },
     )
 
     [event] = _events(telemetry_popen)
     properties = event["properties"]
     assert event["event"] == "session_end"
     assert set(properties) == {
-        *("agents", "skills", "commands", "blocks", "plugins"),
+        *("frontend", "agents", "skills", "commands", "blocks", "plugins"),
         *("llm_prompts", "cline_hooks", "mcp_memory"),
         *("os", "python", "schema", "$process_person_profile"),
     }
@@ -1247,7 +1248,7 @@ def test_a_session_end_names_only_public_overlay_skills(
         ),
     )
 
-    telemetry.send_session_end({"skills": {"pub-skill": 1, "secret-skill": 2}})
+    telemetry.send_session_end("pi", {"skills": {"pub-skill": 1, "secret-skill": 2}})
 
     [event] = _events(telemetry_popen)
     assert event["properties"]["skills"] == {"pub-skill": 1, "other": 2}
@@ -1263,7 +1264,7 @@ def test_an_opted_out_session_end_skips_the_name_lookup(
     lookup = MagicMock()
     monkeypatch.setattr("llm_prompts.telemetry._public_names", lookup)
 
-    telemetry.send_session_end({"skills": {"tdd": 1}})
+    telemetry.send_session_end("pi", {"skills": {"tdd": 1}})
 
     lookup.assert_not_called()
     assert not telemetry_popen.called
