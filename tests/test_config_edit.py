@@ -16,7 +16,7 @@ _CONFIG = """\
 # my tools
 [[tools]]
 name = "llm-prompts"
-source = "https://github.com/example/llm-prompts.git"
+source = "https://github.com/example/some-tool.git"
 
 [update]
 auto = true  # keep updated
