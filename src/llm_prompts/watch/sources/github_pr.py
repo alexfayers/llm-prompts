@@ -21,6 +21,8 @@ FAILED_CONCLUSIONS = frozenset(
 ADVISORY_CHECK = "automate / rebase-queue"
 ADVISORY_WORKFLOW = ".github/workflows/project-automation.yml"
 DEFAULT_IGNORED_STATUSES = ("codeowner-review",)
+DEPENDENCY_LABEL = "blocked:dependencies"
+UNBLOCKED_STATUS = "unblocked"
 PAGE = "?per_page=100"
 REVIEW_CONFIG = ".github/review.json"
 BOOLEAN = ["true", "false"]
@@ -71,13 +73,25 @@ def _ignored_statuses() -> set[str]:
     return set(names)
 
 
-def _ci(runs: list[dict[str, Any]], statuses: list[dict[str, Any]]) -> str:
+def blocking_labels(labels: list[str]) -> list[str]:
+    return [
+        label
+        for label in labels
+        if label.startswith("blocked") and label != DEPENDENCY_LABEL
+    ]
+
+
+def _ci(
+    runs: list[dict[str, Any]], statuses: list[dict[str, Any]], labels: list[str]
+) -> str:
     current = _current(runs)
     if any(item["state"] in {"failure", "error"} for item in statuses) or any(
         run["conclusion"] in FAILED_CONCLUSIONS for run in current
     ):
         return "fail"
     ignored = _ignored_statuses()
+    if DEPENDENCY_LABEL in labels and not blocking_labels(labels):
+        ignored.add(UNBLOCKED_STATUS)
     machine = [item for item in statuses if item["context"] not in ignored]
     if any(
         run["status"] != "completed" or run["conclusion"] == "cancelled"
@@ -169,7 +183,8 @@ class GithubPrSource:
         "update": ["changed:reviews"],
         "comments": ["changed:comments"],
         "conflicts": ["conflicts=true"],
-        "blocked": ["label=blocked*"],
+        # shortcut: [!d]* skips every blocked:d* label, not only blocked:dependencies. Fine while that is the only one.
+        "blocked": ["label=blocked", "label=blocked:[!d]*"],
     }
     terminal: ClassVar[Sequence[str]] = ["merged=true", "state=CLOSED"]
     values: ClassVar[Mapping[str, Sequence[str]]] = {
@@ -361,6 +376,7 @@ class GithubPrSource:
         pulls = f"repos/{self._repo}/pulls/{self._number}"
         pull, _ = self._get(pulls)
         sha = pull["head"]["sha"]
+        labels = sorted(label["name"] for label in pull["labels"])
         reviews = self._get_all(f"{pulls}/reviews{PAGE}")
         approval = self._approval_comment() if pull.get("comments") else None
         owner = self._repo.partition("/")[0]
@@ -395,6 +411,7 @@ class GithubPrSource:
                 self._get_all(
                     f"repos/{self._repo}/commits/{sha}/status{PAGE}", "statuses"
                 ),
+                labels,
             )
         return {
             "state": pull["state"].upper(),
@@ -404,6 +421,6 @@ class GithubPrSource:
             "reviews": ",".join(sorted(f"{r['id']}:{r['state']}" for r in reviews)),
             "comments": ",".join(sorted(comments)),
             "ci": ci,
-            "labels": ",".join(sorted(label["name"] for label in pull["labels"])),
+            "labels": ",".join(labels),
             "conflicts": str(pull.get("mergeable") is False).lower(),
         }

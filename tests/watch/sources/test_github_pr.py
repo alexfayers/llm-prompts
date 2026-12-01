@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 from conftest import FakeSubprocess
 
+from llm_prompts import contribute
 from llm_prompts.home import live_dir
 from llm_prompts.watch.core.runner import watch
 from llm_prompts.watch.core.store import Persisted
@@ -51,12 +52,14 @@ class FakeGithub:
             argv, 0, f"HTTP/2.0 200 OK\n{headers}\n{body}", ""
         )
 
-    def pr(self, runs: list[dict[str, Any]] | None = None) -> None:
+    def pr(
+        self, runs: list[dict[str, Any]] | None = None, labels: tuple[str, ...] = ()
+    ) -> None:
         self.bodies["repos/o/r/pulls/7"] = {
             "state": "open",
             "merged": False,
             "head": {"sha": "abc123"},
-            "labels": [],
+            "labels": [{"name": name} for name in labels],
         }
         self.bodies["repos/o/r/pulls/7/reviews?per_page=100"] = []
         self.bodies["repos/o/r/commits/abc123/check-runs?filter=all&per_page=100"] = {
@@ -369,6 +372,30 @@ def test_gh_pr_ci_ignores_a_pending_owner_review_status_when_runs_passed(
     assert GithubPrSource("o/r", 7, None).poll()["ci"] == "pass"
 
 
+def test_gh_pr_ci_ignores_the_unblocked_status_when_only_dependencies_block(
+    github: FakeGithub,
+) -> None:
+    github.pr(
+        [{"status": "completed", "conclusion": "success"}],
+        labels=("blocked:dependencies",),
+    )
+    github.status(("unblocked", "pending"))
+
+    assert GithubPrSource("o/r", 7, None).poll()["ci"] == "pass"
+
+
+def test_gh_pr_ci_waits_on_the_unblocked_status_beside_another_blocked_label(
+    github: FakeGithub,
+) -> None:
+    github.pr(
+        [{"status": "completed", "conclusion": "success"}],
+        labels=("blocked:dependencies", "blocked:checks"),
+    )
+    github.status(("unblocked", "pending"))
+
+    assert GithubPrSource("o/r", 7, None).poll()["ci"] == "pending"
+
+
 def test_gh_pr_ci_ignores_a_pending_owner_review_status_with_no_runs(
     github: FakeGithub,
 ) -> None:
@@ -492,21 +519,22 @@ def test_gh_pr_follow_exits_on_a_merged_or_closed_pr(
 
 
 @pytest.mark.parametrize(
-    ("until", "code"),
+    ("until", "label", "code"),
     [
-        ("label=blocked:conflicts", 0),
-        ("label=blocked:*", 0),
-        ("label=blocked:checks", 124),
-        ("blocked", 0),
+        ("label=blocked:conflicts", "blocked:conflicts", 0),
+        ("label=blocked:*", "blocked:conflicts", 0),
+        ("label=blocked:checks", "blocked:conflicts", 124),
+        ("blocked", "blocked:conflicts", 0),
+        ("blocked", "blocked:dependencies", 124),
     ],
 )
 def test_gh_pr_stops_while_the_pr_has_a_matching_label(
-    github: FakeGithub, until: str, code: int
+    github: FakeGithub, until: str, label: str, code: int
 ) -> None:
     github.pr()
     github.bodies["repos/o/r/pulls/7"]["labels"] = [  # type: ignore[index]
         {"name": "docs"},
-        {"name": "blocked:conflicts"},
+        {"name": label},
     ]
 
     assert (
@@ -832,3 +860,18 @@ def test_gh_pr_reads_comments_again_only_when_the_pr_count_changes(
     watch([GithubPrSource("o/r", 7, None)], ["state=OPEN"], interval=0, timeout=5)
 
     assert not any(issue in " ".join(argv) for argv in github.requests)
+
+
+def test_ready_accepts_a_pr_blocked_only_by_dependencies_with_a_pending_unblocked_status(
+    github: FakeGithub, fake_subprocess: FakeSubprocess, tmp_path: Path
+) -> None:
+    github.pr(
+        [{"status": "completed", "conclusion": "success"}],
+        labels=("blocked:dependencies",),
+    )
+    github.status(("unblocked", "pending"))
+    fake_subprocess.on("remote", "get-url", "upstream", returncode=2)
+    fake_subprocess.on("remote", "get-url", "origin", stdout="git@github.com:o/r.git\n")
+    fake_subprocess.on("gh", "api", "repos/o/r/labels", stdout="review:agent\n")
+
+    assert contribute.run_ready(tmp_path, 7, "agent") == 0

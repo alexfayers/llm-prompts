@@ -1844,7 +1844,7 @@ def _run_command(
 
     ready_parser = contribute_sub.add_parser(
         "ready",
-        help="Mark a PR ready with its review:<tier> label, enable squash auto-merge, and name its blocked* labels.",
+        help="Mark a PR ready with its review:<tier> label and enable squash auto-merge, only if its CI passes and it has no blocked* label besides blocked:dependencies.",
         parents=[tool_parser],
     )
     ready_parser.add_argument("number", type=int, help="The PR number.")
@@ -1857,7 +1857,7 @@ def _run_command(
 
     pr_parser = subparsers.add_parser(
         "pr",
-        help="Check the size of a PR's prompts, rebase it onto main, mark it ready and set auto-merge.",
+        help="Check the size of a PR's prompts, rebase it onto main, wait for its CI, mark it ready and set auto-merge.",
     )
     pr_parser.add_argument("number", type=int, help="The PR number.")
     pr_parser.add_argument(

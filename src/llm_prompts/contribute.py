@@ -38,6 +38,8 @@ from .git_snapshot import (
 )
 from .network import run_with_retries, with_retries
 from .squash_subject import SQUASH_SUFFIX, squash_pr_number
+from .watch.core.source import WatchError
+from .watch.sources.github_pr import GithubPrSource, blocking_labels
 from .worktrees import Link, WorktreeEntry
 
 _DEPENDS_PREFIX = "Depends on "
@@ -903,8 +905,19 @@ REVIEW_LABEL_PREFIX = "review:"
 
 
 def run_ready(repo: Path, number: int, tier: str) -> int:
-    """Mark PR ``number`` of ``repo``'s base repository ready with squash auto-merge on, setting its ``review:<tier>`` label first, and print its ``blocked*`` labels."""
+    """Mark PR ``number`` of ``repo``'s base repository ready with squash auto-merge on, setting its ``review:<tier>`` label first, only if it has no ``blocked*`` label other than ``blocked:dependencies`` and its CI passes."""
     owner, name = github_api.base_repo(repo)
+    try:
+        fields = GithubPrSource(f"{owner}/{name}", number, None).poll()
+    except WatchError as error:
+        print(f"#{number}: not marked ready ({error})")
+        return 1
+    if blocked := blocking_labels(fields["labels"].split(",")):
+        print(f"#{number}: not marked ready (blocked by {', '.join(blocked)})")
+        return 1
+    if fields["ci"] != "pass":
+        print(f"#{number}: not marked ready (CI is {fields['ci']})")
+        return 1
 
     def pr_command(verb: str, *flags: str) -> list[str]:
         return ["gh", "pr", verb, str(number), "--repo", f"{owner}/{name}", *flags]
@@ -946,21 +959,7 @@ def run_ready(repo: Path, number: int, tier: str) -> int:
             f"Retry: {shlex.join(merge)}"
         )
         return 1
-    try:
-        labels = _run_with_retries(
-            ["gh", "api", f"repos/{owner}/{name}/issues/{number}/labels"]
-            + ["--paginate", "--jq", ".[].name"],
-            repo,
-        ).splitlines()
-    except subprocess.CalledProcessError as error:
-        print(
-            f"#{number}: ready, auto-merge on, "
-            f"blocked-label check failed ({first_stderr_line(error)})"
-        )
-        return 0
-    blocked = [label for label in labels if label.startswith("blocked")]
-    suffix = f", blocked by {', '.join(blocked)}" if blocked else ""
-    print(f"#{number}: ready, auto-merge on{suffix}")
+    print(f"#{number}: ready, auto-merge on")
     return 0
 
 

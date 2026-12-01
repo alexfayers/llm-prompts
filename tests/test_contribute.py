@@ -27,6 +27,7 @@ from llm_prompts.contribute import (
     rewrite_what,
     stale_main_warning,
 )
+from llm_prompts.watch.core.source import WatchError
 
 
 @pytest.fixture(autouse=True)
@@ -255,6 +256,8 @@ class TestRunReady:
         tier: str = "agent",
         labels: str = "review:agent\nreview:owner\nreview:non-owner\n",
         labels_returncode: int = 0,
+        ci: str | WatchError = "pass",
+        pr_labels: str = "docs",
     ) -> int:
         fake_subprocess.on("remote", "get-url", "upstream", returncode=2)
         fake_subprocess.on(
@@ -268,7 +271,57 @@ class TestRunReady:
             returncode=labels_returncode,
             stderr="boom\n" * bool(labels_returncode),
         )
-        return contribute.run_ready(tmp_path, 7, tier)
+        with patch("llm_prompts.contribute.GithubPrSource") as source:
+            source.return_value.poll.side_effect = (
+                ci
+                if isinstance(ci, WatchError)
+                else lambda: {"ci": ci, "labels": pr_labels}
+            )
+            return contribute.run_ready(tmp_path, 7, tier)
+
+    @pytest.mark.parametrize("ci", ["pending", "fail", "none"])
+    def test_unpassed_ci_changes_nothing(
+        self,
+        fake_subprocess: FakeSubprocess,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+        ci: str,
+    ) -> None:
+        assert self._run(fake_subprocess, tmp_path, ci=ci) == 1
+
+        assert f"#7: not marked ready (CI is {ci})" in capsys.readouterr().out
+        assert not any(verb.startswith("gh pr") for verb in fake_subprocess.verbs)
+
+    def test_other_blocked_labels_still_block_beside_the_dependency_label(
+        self,
+        fake_subprocess: FakeSubprocess,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        labels = "blocked:checks,blocked:dependencies,blocked"
+
+        assert self._run(fake_subprocess, tmp_path, pr_labels=labels) == 1
+
+        assert capsys.readouterr().out == (
+            "#7: not marked ready (blocked by blocked:checks, blocked)\n"
+        )
+        assert not any(verb.startswith("gh pr") for verb in fake_subprocess.verbs)
+
+    def test_failed_ci_read_changes_nothing(
+        self,
+        fake_subprocess: FakeSubprocess,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        error = WatchError("GitHub request failed for octo/widgets#7.")
+
+        assert self._run(fake_subprocess, tmp_path, ci=error) == 1
+
+        assert (
+            "#7: not marked ready (GitHub request failed for octo/widgets#7.)"
+            in capsys.readouterr().out
+        )
+        assert not any(verb.startswith("gh pr") for verb in fake_subprocess.verbs)
 
     @pytest.mark.parametrize(
         ("tier", "removed"),
@@ -283,7 +336,7 @@ class TestRunReady:
     ) -> None:
         assert self._run(fake_subprocess, tmp_path, tier) == 0
 
-        assert fake_subprocess.verbs[-4:-1] == [
+        assert fake_subprocess.verbs[-3:] == [
             f"gh pr edit 7 --repo octo/widgets --add-label review:{tier} --remove-label {removed}",
             "gh pr ready 7 --repo octo/widgets",
             "gh pr merge 7 --repo octo/widgets --auto --squash",
@@ -351,45 +404,15 @@ class TestRunReady:
             in capsys.readouterr().out
         )
 
-    def test_ready_names_blocked_labels_already_on_the_pr(
+    def test_ready_reports_auto_merge_on(
         self,
         fake_subprocess: FakeSubprocess,
         tmp_path: Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        fake_subprocess.on(
-            "gh",
-            "api",
-            "repos/octo/widgets/issues/7/labels",
-            stdout="docs\nblocked:conflicts\nblocked:checks\n",
-        )
-
         assert self._run(fake_subprocess, tmp_path) == 0
 
-        assert capsys.readouterr().out == (
-            "#7: ready, auto-merge on, blocked by blocked:conflicts, blocked:checks\n"
-        )
-
-    def test_ready_notes_a_failed_label_check(
-        self,
-        fake_subprocess: FakeSubprocess,
-        tmp_path: Path,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        fake_subprocess.on(
-            "gh",
-            "api",
-            "repos/octo/widgets/issues/7/labels",
-            returncode=1,
-            stderr="HTTP 404: Not Found\n",
-        )
-
-        assert self._run(fake_subprocess, tmp_path) == 0
-
-        assert capsys.readouterr().out == (
-            "#7: ready, auto-merge on, blocked-label check failed "
-            "(HTTP 404: Not Found)\n"
-        )
+        assert capsys.readouterr().out == "#7: ready, auto-merge on\n"
 
     def test_failed_label_stops_before_ready(
         self,
