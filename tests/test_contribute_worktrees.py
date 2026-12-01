@@ -406,6 +406,57 @@ def test_sync_copies_a_branch_that_reuses_the_name_of_an_ended_pr(
     assert [(e.branch, e.pr) for e in project.entries()] == [("feat/a", None)]
 
 
+@pytest.mark.parametrize(
+    ("copied_local", "head_local", "state", "restored"),
+    [
+        (True, True, "OPEN", True),
+        (False, True, "OPEN", True),
+        (True, True, "CLOSED", False),
+        (False, False, "OPEN", False),
+    ],
+    ids=["copied-tip", "pr-head", "closed-pr", "neither-local"],
+)
+def test_copying_restores_a_recorded_branch_that_is_gone_only_while_its_pr_is_open(
+    project: Project,
+    capsys: pytest.CaptureFixture[str],
+    copied_local: bool,
+    head_local: bool,
+    state: str,
+    restored: bool,
+) -> None:
+    path = project.worktree("feat/a", "feat: a")
+    project.run(branch="feat/a")
+    project.run(ready="feat/a")
+    tip = git(project.repo, "rev-parse", "feat/a")
+    assert copy_recorded(project) == 0
+    missing = "0" * 40
+    head = tip if head_local else missing
+    project.add_pr(7, "feat/a", headRefOid=head, state=state)
+    copied = None if copied_local else missing
+    worktrees.save_entries(
+        project.record,
+        [
+            e._replace(pr=7, copied_tip=copied or e.copied_tip)
+            for e in project.entries()
+        ],
+    )
+    git(project.repo, "worktree", "remove", "--force", str(path))
+    git(project.repo, "branch", "-D", "feat/a")
+
+    assert copy_recorded(project) == (0 if restored or state == "CLOSED" else 1)
+
+    out = capsys.readouterr().out
+    if restored:
+        assert git(project.repo, "rev-parse", "feat/a") == tip
+        assert "It has no worktree" in out
+    elif state == "CLOSED":
+        assert "PR #7 is closed; forgotten" in out
+        assert project.entries() == []
+    else:
+        assert f"Run `git fetch origin {missing}`, then rerun" in out
+    assert project.main_subjects() == ["feat: a"]
+
+
 def configure_sources(project: Project, test: str = "", ref: str = "") -> None:
     """Point the config at every cloned tool of ``project``, each with the test command ``test`` and the ref ``ref``."""
     test_line = f"test = {json.dumps(test)}\n" if test else ""
