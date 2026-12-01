@@ -17,7 +17,7 @@ Paths, usernames, hostnames, repo names, PR numbers, branches, titles, review te
 
 ## Events
 
-- Each command sends one event: the command and its flag names (never their values), agent names, tool and public overlay versions, outcome, duration, platform, a random run id and a random install id. An early exit adds one code from a fixed list. A failed pi install step adds one code: the name of a public pi package llm-prompts installs, `cline-hooks` or `other`. `contribute` adds its subcommand: `list`, `sync`, `ready`, `update`, `check-body` or `other`.
+- Each command sends one event: the command and its flag names (never their values), agent names, tool and public overlay versions, outcome, duration, platform, a random run id and a random install id. An early exit adds one code from a fixed list. A failed pi install step adds one code: the name of a public pi package llm-prompts installs, `cline-hooks` or `other`. A failed update step adds one kind: `conflict`, `timeout`, `auth`, `network`, `npm_exit`, `size_guard`, `dirty`, `crash` or `other`. `contribute` adds its subcommand: `list`, `sync`, `ready`, `update`, `check-body` or `other`.
 - A failure sends a second event with the exception types and the llm-prompts, cline-hooks and mcp-memory stack frames. Only llm-prompts and cline-hooks send a message, cut short and with local values removed.
 - Session events cover session start, the startup update check, pi session usage, PRs opened and `llm-prompts pr` review loops. They hold counts, timings, fixed codes, tool versions and platform fields.
 - A failed command sends only its exit status. Ctrl-C sends no failure event.

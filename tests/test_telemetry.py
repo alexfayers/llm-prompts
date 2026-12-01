@@ -120,7 +120,7 @@ def test_event_carries_only_allowlisted_properties(
     assert set(properties) == {
         *("command", "from", "to", "agents", "overlay_count", "overlays", "outcome"),
         *("exit_reason", "auto_update", "check_failed_source", "subcommand"),
-        *("pi_failed", "run_id"),
+        *("pi_failed", "error_kind", "run_id"),
         *("flags", "duration_s", "os", "python", "schema", "$process_person_profile"),
     }
     assert properties["from"]["cline-hooks"] == {
@@ -590,6 +590,7 @@ def test_a_failed_pi_step_is_named_only_by_a_fixed_code(
         _main(*argv)
 
     assert _props(telemetry_popen)["pi_failed"] == expected
+    assert _props(telemetry_popen)["error_kind"] == "npm_exit"
     assert "private" not in json.dumps(_props(telemetry_popen))
 
 
