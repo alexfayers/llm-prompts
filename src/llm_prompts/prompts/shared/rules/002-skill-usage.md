@@ -20,7 +20,7 @@ Before you begin the implementation (when the user switches to {{ACT_MODE}}), yo
 
 ## TDD
 
-Before writing code for new behaviour or a reported bug, you **MUST** load the `tdd` skill and follow its vertical-slice workflow. MUST NOT batch all tests first then implement.
+Before writing code for a new user-facing goal or a reported bug, you **MUST** load the `tdd` skill. MUST NOT batch all tests first then implement.
 
 ## Session End
 
