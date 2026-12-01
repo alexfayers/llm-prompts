@@ -12,6 +12,7 @@ import pytest
 from cline_hooks.plugins.file_structure import MAX_FILES_PER_FOLDER
 from jinja2 import TemplateSyntaxError
 
+from llm_prompts import repos
 from llm_prompts.render_template import (
     _JINJA_ENV,
     _read_text,
@@ -69,6 +70,15 @@ class TestSubstituteVariables:
             MAX_FILES_PER_FOLDER
         )
 
+    def test_repo_urls_read_the_registry(self) -> None:
+        assert (
+            substitute_variables(
+                '{{ repo_url("mcp-memory") }} {{ ci_url() }} {{ ci_repo }}', {}
+            )
+            == "https://github.com/alexfayers/mcp-memory"
+            " https://github.com/alexfayers/llm-prompts-ci alexfayers/llm-prompts-ci"
+        )
+
     def test_review_instructions_copy_states_the_file_structure_limit(self) -> None:
         instructions = (
             Path(__file__).resolve().parents[1]
@@ -78,9 +88,7 @@ class TestSubstituteVariables:
         assert (
             f"folder from {MAX_FILES_PER_FOLDER - 1} to {MAX_FILES_PER_FOLDER} files"
             in instructions
-        ), (
-            "Update .github/instructions/review.instructions.md in alexfayers/llm-prompts-ci."
-        )
+        ), f"Update .github/instructions/review.instructions.md in {repos.CI_REPO}."
 
     @pytest.mark.parametrize(
         ("config", "expected"), [("", ""), ("[output]\nno_yap = true\n", "on\n")]

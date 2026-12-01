@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, Self
 from urllib.parse import urlparse
 
-from . import github_api, telemetry, telemetry_core
+from . import github_api, repos, telemetry, telemetry_core
 from .console import log
 from .exit_reason import ExitReason, Reason
 from .home import set_root
@@ -50,10 +50,10 @@ if TYPE_CHECKING:
 
 _AGENTS = tuple(AGENT_CLASSES)
 _MEMORY_TOOL = "mcp-memory"
-_OWN_TOOL = "llm-prompts"
+_OWN_TOOL = telemetry_core.OWN
 _MEMORY_FLUSH_TIMEOUT_SECONDS = 10
 _ARGPARSE_USAGE_ERROR = 2
-_RUN_SETUP_TRACKED_TOOLS = telemetry_core.TRACKED[1:]
+_RUN_SETUP_TRACKED_TOOLS = telemetry_core.DEPENDENCIES
 _UPDATE_RESUME_ENV = "LLM_PROMPTS_UPDATE_RESUME"
 _INSTALLING_COMMANDS = frozenset({"install", "setup", "update"})
 _URL_CREDENTIALS = re.compile(r"(://)[^/@\s]+@")
@@ -1765,10 +1765,11 @@ def _run_command(
         parents=[tool_parser],
     )
     ready_parser.add_argument("number", type=int, help="The PR number.")
+    tier_help = f"The review tier. It must match one of the repo's review:<tier> labels, which it sets. What each tier needs: {repos.ci_url()}#blocked-prs."
     ready_parser.add_argument(
         "--tier",
         required=True,
-        help="The review tier. It must match one of the repo's review:<tier> labels, which it sets. What each tier needs: https://github.com/alexfayers/llm-prompts-ci#blocked-prs.",
+        help=tier_help,
     )
 
     pr_parser = subparsers.add_parser(
@@ -1785,7 +1786,7 @@ def _run_command(
     pr_parser.add_argument(
         "--tier",
         required=True,
-        help="The review tier. It must match one of the repo's review:<tier> labels, which it sets. What each tier needs: https://github.com/alexfayers/llm-prompts-ci#blocked-prs.",
+        help=tier_help,
     )
 
     args = parser.parse_args()

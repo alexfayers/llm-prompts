@@ -6,7 +6,7 @@ Covers llm-prompts, cline-hooks and mcp-memory. Read the TARGET repo's AGENTS.md
 - MUST NOT rewrite commits backing an approved or in-review PR. New work MUST get its own commit and PR. MUST ask if unsure.
 - MUST get different-model review and fix notes until re-review has none, then MUST run `contribute ready --tool NAME N --tier TIER`
   to mark it ready, turn on squash auto-merge and set `review:<tier>`. MUST NOT use `--admin`.
-  What each tier needs: <https://github.com/alexfayers/llm-prompts-ci#blocked-prs>.
+  What each tier needs: <{{ ci_url() }}#blocked-prs>.
 - `watch gh-pr` MUST add `--until comments`, on ready PRs also `--until 'label=blocked*'`.
 
 ## Prompt sources (`**/prompts/**`)
@@ -33,7 +33,7 @@ Prompts use `llm-prompts contribute`, never a manual branch. Each worktree branc
 - MUST keep each primary checkout on `main` and work in a worktree, never a fresh clone.
 - Every PR SHOULD target `main`. Link PRs across repos only with `sync --depends-on` (`TOOL:BRANCH` or `owner/repo#N`).
   Sync writes the `Depends on` lines. MUST NOT copy another PR's commits or add rebase notes.
-- Shared CI logic MUST live in llm-prompts-ci. Other repos MUST import it, not copy it.
+- Shared CI logic MUST live in {{ ci_repo }}. Other repos MUST import it, not copy it.
 - Check push access with `gh repo view --json viewerPermission`. Without `WRITE`/`MAINTAIN`/`ADMIN`, push to a fork from `gh repo fork --remote`, else `git push -u origin <branch>`.
   Then `gh pr create --draft --fill` (`--head <username>:<branch>` for a fork).
 - To change your own PR, MUST fold each change into its commit with `git commit --fixup=<sha>` and `GIT_SEQUENCE_EDITOR=: git rebase -i --autosquash <base>`, push with `--force-with-lease`

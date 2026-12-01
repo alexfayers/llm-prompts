@@ -13,7 +13,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from conftest import FakeSubprocess
 
-from llm_prompts import cli, network, setup
+from llm_prompts import cli, network, repos, setup
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
 
@@ -180,6 +180,12 @@ class TestValidatePaths:
 
 
 class TestShippedConfig:
+    def test_each_tool_installs_from_its_registry_repo(self) -> None:
+        assert {
+            "name": "mcp-memory",
+            "source": f"git+{repos.repo_url('mcp-memory')}.git",
+        } in tomllib.loads(setup._DEFAULT_CONFIG)["tools"]
+
     def test_scripted_tools_are_installed_into_the_first_tools_env(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
