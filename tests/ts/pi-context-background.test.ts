@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, mock, test } from "node:test";
+import { initTheme } from "@earendil-works/pi-coding-agent";
 import { useEnv } from "./helpers.ts";
 import { openAsks } from "../../src/llm_prompts/prompts/pi/extensions/pending-asks.ts";
 import { Background, registerBackgroundHooks, renderResults, useBoardCapacity } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/background.ts";
@@ -483,6 +484,7 @@ describe("hooks", () => {
 });
 
 describe("renderResults", () => {
+	initTheme();
 	const theme = { fg: (_color: string, text: string) => text, bg: (_color: string, text: string) => text } as any;
 	const options = (expanded: boolean) => ({ expanded, outputPad: 0, keyHint: (_key: string, text: string) => `ctrl+o ${text}`, keyText: () => "ctrl+o" }) as any;
 	const message = (details?: unknown) => ({ role: "custom", customType: "pi-context-results", content: "[fork a done] long body ref rc\n1 fork still running.", display: true, details, timestamp: 1 }) as any;
@@ -491,6 +493,16 @@ describe("renderResults", () => {
 
 	test("collapsed, a digest shows one line per fork, the footer and the expand hint", () => {
 		assert.deepEqual(shown(message(details), false), ["[fork a done] ref rc", "1 fork still running. ctrl+o to expand"]);
+	});
+
+	test("a click opens a collapsed digest to its full text, and a second click closes it", () => {
+		const msg = message(details);
+		const click = () => renderResults(msg, options(false), theme)!.handleMouse!({ type: "click", button: "left", x: 0, y: 0, width: 40, height: 3 } as any);
+		assert.deepEqual(click(), { handled: true });
+		const opened = shown(msg, false)!;
+		assert.ok(opened.some((line) => line.includes("[pi-context-results]")) && opened.some((line) => line.includes("long body")));
+		click();
+		assert.deepEqual(shown(msg, false), ["[fork a done] ref rc", "1 fork still running. ctrl+o to expand"]);
 	});
 
 	test("expanded, or without details, a digest falls back to pi's full-text view", () => {

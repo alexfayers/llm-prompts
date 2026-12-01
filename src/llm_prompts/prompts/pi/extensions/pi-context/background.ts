@@ -1,7 +1,7 @@
 // Tracks background fork runs: wakes an idle main session when one finishes, delivers results that arrive during a run at the end of its turn, holds a session without a UI until they finish and notes a fork that runs long.
 // Config: llmPrompts.forks.checkInMinutes in pi settings (minutes a fork runs before the next tool result names it, default 5; 0 turns the note off)
-import type { ExtensionAPI, ExtensionContext, MessageRenderer } from "@earendil-works/pi-coding-agent";
-import { Box, Text } from "@earendil-works/pi-tui";
+import { CustomMessageComponent, type ExtensionAPI, type ExtensionContext, type MessageRenderer } from "@earendil-works/pi-coding-agent";
+import { Box, MouseRegion, Text } from "@earendil-works/pi-tui";
 import { canResume, isLive, isOwnRun, registryOf, reloadRequested, sessionFileOf, type Registry, type Run } from "./registry.ts";
 import type { LiveView, Watchable } from "./live-view.ts";
 import type { Reply } from "./reply.ts";
@@ -13,12 +13,29 @@ export const RESULTS_TYPE = "pi-context-results";
 
 const digestFork = ({ name, outcome, state, ref }: Run): DigestDetails["forks"][number] => ({ name, outcome, state, ref });
 
-/** Shows a results message collapsed to one line per fork with an expand hint, on the default custom message background. Expanded, or without details, pi draws its full text. */
+/** Digests a click opened while ctrl+o keeps them collapsed. pi keeps the message object across rebuilds, so it keys the state. */
+const clickOpened = new WeakSet<object>();
+
+/**
+ * Shows a results message collapsed to one line per fork with an expand hint, on the default custom message background.
+ * A click toggles it, as pi and pi-compact-tools do for tool rows. Expanded by ctrl+o, or without details, pi draws its full text.
+ * shortcut: a click-opened digest skips pi's Markdown transformers, because a message renderer cannot reach them. Upgrade when pi passes them in.
+ */
 export const renderResults: MessageRenderer<DigestDetails> = (message, { expanded, outputPad, keyHint }, theme) => {
-	if (expanded || !message.details) return undefined;
-	const box = new Box(outputPad, 1, (text) => theme.bg("customMessageBg", text));
-	box.addChild(new Text(`${theme.fg("customMessageText", collapseDigest(message.details))} ${keyHint("app.tools.expand", "to expand")}`, 0, 0));
-	return box;
+	const details = message.details;
+	if (expanded) clickOpened.delete(message);
+	if (expanded || !details) return undefined;
+	const collapsed = new Box(outputPad, 1, (text) => theme.bg("customMessageBg", text));
+	collapsed.addChild(new Text(`${theme.fg("customMessageText", collapseDigest(details))} ${keyHint("app.tools.expand", "to expand")}`, 0, 0));
+	// pi's own default render, built on first click. Its leading spacer is dropped because pi already draws one above this renderer's component.
+	let full: CustomMessageComponent | undefined;
+	const renderFull = (width: number) => (full ??= new CustomMessageComponent(message, undefined, undefined, outputPad)).render(width).slice(1);
+	const shown = { render: (width: number) => (clickOpened.has(message) ? renderFull(width) : collapsed.render(width)), invalidate: () => (collapsed.invalidate(), full?.invalidate()) };
+	return new MouseRegion(shown, (event) => {
+		if (event.type !== "click" || event.button !== "left") return undefined;
+		if (!clickOpened.delete(message)) clickOpened.add(message);
+		return { handled: true };
+	});
 };
 
 type Steerable = Watchable & { steer(text: string): Promise<string | undefined>; holding?: boolean; dropped?: string[] };
