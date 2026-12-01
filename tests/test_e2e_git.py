@@ -285,6 +285,24 @@ class TestPullLocalSourceE2E:
         assert result.mode in {"rebased", "reset"}
         git(clone, "merge-base", "--is-ancestor", head, main_sync.EARLIER_MAINS_REF)
 
+    def test_e2e_a_diverged_clone_with_local_edits_is_held_untouched(
+        self, clone: Path, other: Path
+    ) -> None:
+        commit_file(clone, "local.txt", "local\n", "local change")
+        push_commit(other, "upstream change", "up\n")
+        git(clone, "fetch", "-q")
+        git(clone, "config", "rebase.autoStash", "true")
+        (clone / "local.txt").write_text("edited\n")
+        head = git(clone, "rev-parse", "HEAD")
+
+        result = main_sync.sync_diverged(clone)
+
+        assert result == main_sync.SyncResult(
+            "failed", detail="local edits; commit or stash them, then rerun"
+        )
+        assert git(clone, "rev-parse", "HEAD") == head
+        assert git(clone, "status", "--porcelain") == "M local.txt"
+
     def test_e2e_conflicting_rebase_is_aborted_leaving_clean_tree(
         self, clone: Path, other: Path
     ) -> None:

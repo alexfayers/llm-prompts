@@ -196,7 +196,14 @@ def sync_diverged(repo: Path, upstream: str = "@{u}") -> SyncResult:
         if reset.returncode != 0:
             return _failed(repo, reset.stderr.strip())
         return SyncResult("reset")
-    rebase = run_git(repo, "rebase", "--quiet", upstream)
+    status = run_git(repo, "status", "--porcelain", "--untracked-files=no")
+    if status.returncode != 0:
+        return _failed(repo, status.stderr.strip())
+    if status.stdout.strip():
+        return SyncResult(
+            "failed", detail="local edits; commit or stash them, then rerun"
+        )
+    rebase = run_git(repo, "rebase", "--quiet", "--no-autostash", upstream)
     if rebase.returncode == 0:
         return SyncResult("rebased")
     abort = run_git(repo, "rebase", "--abort")
