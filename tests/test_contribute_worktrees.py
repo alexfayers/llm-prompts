@@ -2262,6 +2262,132 @@ def test_a_rewrite_is_not_forced_onto_a_pr_that_is_no_longer_a_draft(
     assert "PR #100 is not a draft" in capsys.readouterr().out
 
 
+def _ready_worktree(project: Project, justfile: str | None = None) -> Path:
+    """Record a ready worktree on feat/a, committing ``justfile`` when given."""
+    path = project.worktree("feat/a", "feat: a")
+    if justfile is not None:
+        project.commit(path, "justfile", justfile, "feat: add a justfile")
+    project.run(branch="feat/a")
+    project.run(ready="feat/a")
+    return path
+
+
+def test_a_branch_behind_origin_main_is_rebased_onto_it_before_the_push(
+    project: Project,
+) -> None:
+    path = _ready_worktree(project)
+    _land_upstream(project, "up.txt")
+
+    assert project.run(apply=True) == 0
+
+    tip = git(path, "rev-parse", "HEAD")
+    assert git(project.origin, "rev-parse", _remote("feat/a")) == tip
+    assert git(project.origin, "rev-parse", f"{tip}~") == git(
+        project.origin, "rev-parse", "main"
+    )
+
+
+def test_a_branch_whose_rebase_onto_origin_main_conflicts_is_not_pushed(
+    project: Project, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = project.worktree("feat/a")
+    tip = project.commit(path, "up.txt", "mine\n", "feat: a")
+    project.run(branch="feat/a")
+    project.run(ready="feat/a")
+    _land_upstream(project, "up.txt", pull=False)
+
+    assert project.run(apply=True) == 1
+
+    assert project.remote_branches() == []
+    assert git(path, "rev-parse", "HEAD") == tip
+    assert git(path, "status", "--porcelain") == ""
+    assert (
+        "feat/a: not pushed, the rebase onto origin/main stopped"
+        in capsys.readouterr().out
+    )
+
+
+def test_a_behind_branch_with_uncommitted_edits_is_rebased_and_keeps_them(
+    project: Project,
+) -> None:
+    path = project.worktree("feat/a")
+    project.commit(path, "a.txt", "a\n", "feat: a")
+    project.run(branch="feat/a")
+    project.run(ready="feat/a")
+    _land_upstream(project, "up.txt")
+    (path / "a.txt").write_text("edited\n", encoding="utf-8")
+
+    assert project.run(apply=True) == 0
+
+    tip = git(path, "rev-parse", "HEAD")
+    assert git(project.origin, "rev-parse", _remote("feat/a")) == tip
+    assert git(path, "rev-parse", f"{tip}~") == git(project.origin, "rev-parse", "main")
+    assert git(path, "status", "--porcelain") == "M a.txt"
+    assert (path / "up.txt").exists()
+
+
+def test_a_missing_just_fails_only_its_entry(
+    project: Project,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _ready_worktree(project, "default:\n    true\n")
+    run = subprocess.run
+
+    def no_just(argv: list[str], *args: Any, **kwargs: Any) -> Any:
+        if argv[0] == "just":
+            raise FileNotFoundError("just")
+        return run(argv, *args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", no_just)
+
+    assert project.run(apply=True) == 1
+
+    assert project.remote_branches() == []
+    assert "feat/a: not pushed, `just` did not start" in capsys.readouterr().out
+
+
+def test_a_branch_whose_just_fails_is_not_pushed_and_its_output_tail_is_shown(
+    project: Project, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _ready_worktree(
+        project,
+        "default:\n    @echo early\n    @seq 1 100\n    @echo boom\n    @exit 3\n",
+    )
+
+    assert project.run(apply=True) == 1
+
+    out = capsys.readouterr().out
+    assert project.remote_branches() == []
+    assert "feat/a: not pushed, `just` failed:" in out
+    assert "boom" in out
+    assert "early" not in out
+
+
+def test_just_runs_on_a_clean_checkout_of_the_tip_then_bench_diff_against_the_base(
+    project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("VIRTUAL_ENV", str(project.root / "venv"))
+    base = git(project.repo, "rev-parse", "origin/main")
+    path = _ready_worktree(
+        project,
+        "default:\n"
+        '    test -z "${VIRTUAL_ENV:-}"\n'
+        "    test ! -e untracked.txt\n\n"
+        "bench-diff ref:\n"
+        f'    test "{{{{ref}}}}" = {base}\n'
+        f"    touch {project.root / 'bench-ran'}\n",
+    )
+    (path / "untracked.txt").write_text("x\n", encoding="utf-8")
+
+    assert project.run(apply=True) == 0
+
+    assert git(project.origin, "rev-parse", _remote("feat/a")) == git(
+        path, "rev-parse", "HEAD"
+    )
+    assert (project.root / "bench-ran").exists()
+
+
 def test_a_local_only_worktree_with_a_pr_is_never_pushed_or_edited(
     project: Project, pushed: Path
 ) -> None:

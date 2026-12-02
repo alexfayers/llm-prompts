@@ -9,6 +9,7 @@
 - `watch gh-pr` keeps `ci` at `pending` while a commit status is pending, except contexts in `ignore_statuses` under `[watch]` in `config.toml`.
 - `watch gh-pr --until comments` stops on a new issue or inline review comment from a person, not a bot, whose body does not start with `[LLM]`. It also skips the repo owner's approval comment, read from `approvalComment` in the repo's `.github/review.json`.
 - `update`, `install`, `setup`, `contribute sync --apply` and the automatic update share one lock. A second run refuses to start.
+- `contribute sync --apply` rebases a branch onto `origin/main` before it pushes it. It then runs the repo's CI checks on a clean clone of the branch: `uv sync --locked` and `pnpm install --frozen-lockfile` where their lockfile exists, `just`, and `just bench-diff <base>` where the justfile has that recipe. On a failure it prints the failing command's output tail and does not push.
 - `update` stops before it installs when a pull or copy fails. A conflict in a copy leaves `main` as it is and prints the worktree to resolve it in.
 - `uninstall` also removes the cline-hooks hooks and the mcp-memory server it added. It keeps the memory service unless `install` created it and no other agent uses it.
 

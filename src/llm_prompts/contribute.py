@@ -2,14 +2,16 @@
 
 A recorded worktree is any number of commits on its own branch. ``sync``
 squashes them into one commit in local ``main``, pulls remote changes into the
-worktree, pushes the branch and opens a draft PR once the entry is marked ready,
-and removes the worktree after its PR merges.
+worktree, rebases the branch onto the base, checks it with the repo's ``just``,
+pushes it and opens a draft PR once the entry is marked ready, and removes the
+worktree after its PR merges.
 """
 
 from __future__ import annotations
 
 import graphlib
 import json
+import os
 import re
 import shlex
 import shutil
@@ -55,6 +57,9 @@ _PR_CHECKER_PATH = ".github/scripts/pr-body.js"
 PR_BODY_FILES = (_PR_TEMPLATE_PATH, _PR_LIMITS_PATH, _PR_CHECKER_PATH)
 _SLUG_MAX_LEN = 50
 _LEFTOVER_COMMENT = "leftover placeholder comment '<!--'"
+_JUSTFILES = ("justfile", "Justfile", ".justfile")
+_CHECK_TAIL_LINES = 40
+_DEV_ENV_VARS = ("VIRTUAL_ENV", "UV_PROJECT_ENVIRONMENT")
 
 
 class Commit(NamedTuple):
@@ -1867,6 +1872,71 @@ def _open_pr(
     return int(_PR_URL_NUMBER.search(url)[1]), False  # type: ignore[index]
 
 
+def _check_commands(checkout: Path, base: str) -> list[list[str]]:
+    """Return the commands CI runs on ``checkout``: the locked installs, ``just``, and ``just bench-diff BASE`` where the justfile has that recipe."""
+    commands = []
+    if (checkout / "uv.lock").exists():
+        commands.append(["uv", "sync", "--locked"])
+    if (checkout / "pnpm-lock.yaml").exists():
+        commands.append(["pnpm", "install", "--frozen-lockfile"])
+    commands.append(["just"])
+    try:
+        recipes = subprocess.run(
+            ["just", "--summary"],
+            cwd=checkout,
+            capture_output=True,
+            text=True,
+            check=False,
+        ).stdout.split()
+    except OSError:
+        recipes = []
+    if "bench-diff" in recipes:
+        commands.append(["just", "bench-diff", base])
+    return commands
+
+
+def check_tip(repo: Path, tip: str, base: str) -> str | None:
+    """Run the repo's CI checks on a fresh clone of ``tip``, and return the first failing command with its output tail, or None.
+
+    The clone sits apart from the repo's other checkouts, so a justfile finds no
+    sibling checkout to install as editable. A tip with no justfile passes.
+    """
+    base_sha = _git("rev-parse", base, repo=repo)
+    env = {k: v for k, v in os.environ.items() if k not in _DEV_ENV_VARS}
+    with tempfile.TemporaryDirectory(prefix="contribute-check-") as scratch:
+        checkout = Path(scratch) / repo.name
+        _git(
+            "clone",
+            "--quiet",
+            "--shared",
+            "--no-checkout",
+            ".",
+            str(checkout),
+            repo=repo,
+        )
+        _git("checkout", "--quiet", "--detach", tip, repo=checkout)
+        if not any((checkout / name).exists() for name in _JUSTFILES):
+            return None
+        for argv in _check_commands(checkout, base_sha):
+            try:
+                ran = subprocess.run(
+                    argv,
+                    cwd=checkout,
+                    env=env,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    check=False,
+                )
+            except OSError as error:
+                return f"`{shlex.join(argv)}` did not start ({error})"
+            if ran.returncode != 0:
+                tail = ran.stdout.splitlines()[-_CHECK_TAIL_LINES:]
+                return "\n".join([f"`{shlex.join(argv)}` failed:", *tail])
+    return None
+
+
 class PrState(NamedTuple):
     """A PR as GitHub reports it right now."""
 
@@ -2458,13 +2528,24 @@ class _RepoSync:
         if unreviewed:
             self.fail(entry, f"not pushed, {unreviewed}")
             return
+        behind = bool(action) and not _contains(self.repo, self.base, tip)
         if not self.apply:
             if action:
-                self.say(entry, f"would {action}")
+                rebase = f"rebase onto {self.base} and " if behind else ""
+                self.say(entry, f"would {rebase}{action}")
             return
         remote, forked = self.remote()
         number = entry.pr
         try:
+            if behind:
+                tip = self.rebase(entry)
+                if not tip:
+                    return
+                if name in self.remote_heads:
+                    relation = "force"
+            if action and (failure := check_tip(self.repo, tip, self.base)):
+                self.fail(entry, f"not pushed, {failure}")
+                return
             if action:
                 lease: tuple[str, ...] = ()
                 if relation == "force":
@@ -2506,6 +2587,48 @@ class _RepoSync:
                 self.settle_body(entry, pr, tip)
         except subprocess.CalledProcessError as error:
             self.fail(entry, f"not pushed ({first_stderr_line(error)})")
+
+    def rebase(self, entry: WorktreeEntry) -> str:
+        """Rebase ``entry``'s branch onto the base in a scratch worktree, move its worktree there keeping uncommitted edits, and return the new tip, or "" after a step that stopped."""
+        step = f"the rebase onto {self.base}"
+        with tempfile.TemporaryDirectory(prefix="contribute-rebase-") as scratch:
+            work = Path(scratch) / "rebase"
+            _git(
+                "worktree",
+                "add",
+                "--quiet",
+                "--detach",
+                str(work),
+                self.tip(entry),
+                repo=self.repo,
+            )
+            try:
+                done = subprocess.run(
+                    ["git", "-C", str(work), "rebase", "--quiet", self.base],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                if done.returncode == 0:
+                    step = f"moving {entry.path} to the rebased tip"
+                    done = subprocess.run(
+                        ["git", "-C", entry.path, "reset", "--quiet", "--keep"]
+                        + [_git("rev-parse", "HEAD", repo=work)],
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+            finally:
+                _git("worktree", "remove", "--force", str(work), repo=self.repo)
+        _refs_moved()
+        if done.returncode == 0:
+            return self.tip(entry)
+        reason = (done.stderr or done.stdout).strip().splitlines()
+        self.fail(
+            entry,
+            f"not pushed, {step} stopped ({reason[0] if reason else 'no output'})",
+        )
+        return ""
 
     def adopt(self, entry: WorktreeEntry) -> WorktreeEntry:
         """Record the open PR already on ``entry``'s branch, if any."""

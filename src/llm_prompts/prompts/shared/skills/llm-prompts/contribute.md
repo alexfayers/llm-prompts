@@ -22,7 +22,8 @@ Prompts use `llm-prompts contribute`, never a manual branch. Each worktree branc
 - `sync --tool NAME --ready B` lets `sync --apply` push B as `<login>/contribute/B` and open a draft PR per the repo's template,
   then refresh its What, and its title only while sync wrote it. `--local B` reverses it. `--forget B` drops it.
 - `sync --rescan` records your open PRs in worktrees, local only. `--only B` syncs B alone.
-- `sync` is a dry run until `--apply`. It force-pushes only a draft PR unchanged remotely since last sync. Once it merges, `--apply` removes the worktree and branch.
+- `sync` is a dry run until `--apply`. It rebases onto `origin/main` and runs CI checks before pushing.
+  It force-pushes only a draft PR unchanged remotely since last sync. Once it merges, `--apply` removes the worktree and branch.
 - `update --apply` rebases your open PRs behind `main`, leaving auto-merge PRs to the rebase queue unless `--include-auto-merge` or `--pr` names them.
 - MUST NOT edit local `main` by hand. `update` copies ready worktrees into it, then installs. On a conflict naming a worktree, MUST resolve its files, `git add`, rerun.
   A merged PR's copy fails, keeping no worktree.
