@@ -1,6 +1,6 @@
 ---
 name: handoff
-description: Write a handoff doc for a fresh session to resume work. Use when ending mid-effort, context high, or user says hand off. Resuming uses `pickup`.
+description: {% if AGENT == "pi" %}Compact the context into a summary and continue. Use when context is high or the user says hand off.{% else %}Write a handoff doc for a fresh session to resume work. Use when ending mid-effort, context high, or user says hand off. Resuming uses `pickup`.{% endif %}
 ---
 
 # handoff
@@ -12,12 +12,14 @@ Then stop the work it hands over, unless the doc compacts the context or goes to
 
 ## Where it goes
 
+{% if AGENT != "pi" %}
 A live handoff continues the work in a fresh session.
 
+{% endif %}
 {% if AGENT == "pi" %}
 Unless starting a new session, MUST pass the doc as the `compact_now` `instructions` and omit Step 0.
 MUST use `change_dir` for a cwd or worktree change only when the tool is available and permits the move.
-MUST NOT write `HANDOFF.md` or start a new session unless the user asks, the work needs a parallel session, the env or process must change, or the cwd or worktree cannot change in this session.
+MUST NOT write `HANDOFF.md` or start a new session unless the user asks for one.
 When starting a new session, {% if has_command("herdr") %}MUST follow the next paragraph.{% else %}write `HANDOFF.md`.{% endif %}
 
 {% endif %}
@@ -81,4 +83,9 @@ Then include, in order:
 - For multi-step work, MUST tell the resuming session to track steps with the harness task tools
   ({% if AGENT == "pi" %}`tower_do`/`tower_do_status`{% else %}TaskCreate/TaskUpdate/TaskList{% endif %}) and update status as it goes.
 - For multi-phase work, MUST carry context or references (file:line, gate) for EVERY remaining phase.
+{% if AGENT == "pi" %}
+- Unless the doc went to `compact_now`, after writing the doc, run `session-end` except its step 4 task review.
+  If you came from `session-end`, do not run it again. Then tell the user where the doc lives.
+{% else %}
 - After writing the doc, run `session-end` except its step 4 task review. If you came from `session-end`, do not run it again. Then tell the user where the doc lives.
+{% endif %}
