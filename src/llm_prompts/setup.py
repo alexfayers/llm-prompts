@@ -29,6 +29,8 @@ from .squash_subject import squash_pr_number
 __all__ = ["config_path"]
 
 GIT_TIMEOUT = 30
+CHECK_TIMEOUT = 10
+CHECK_ATTEMPTS = 2
 _OWN_PACKAGE = telemetry_core.OWN
 _STARTUP_CHECK = "import llm_prompts.cli, cline_hooks.core.user_install"
 TEST_TIMEOUT = 600
@@ -157,7 +159,8 @@ def _remote_head(git_url: str, ref: str | None) -> str | None:
         capture_output=True,
         text=True,
         check=True,
-        timeout=GIT_TIMEOUT,
+        attempts=CHECK_ATTEMPTS,
+        timeout=CHECK_TIMEOUT,
     )
     if not result.stdout.strip():
         return None
@@ -185,7 +188,8 @@ def _latest_release_tag(git_url: str) -> tuple[str, str] | None:
         capture_output=True,
         text=True,
         check=True,
-        timeout=GIT_TIMEOUT,
+        attempts=CHECK_ATTEMPTS,
+        timeout=CHECK_TIMEOUT,
     )
     releases: dict[str, str] = {}
     for line in result.stdout.splitlines():

@@ -25,9 +25,9 @@ def stderr_text(error: subprocess.CalledProcessError) -> str:
     return stderr.decode(errors="replace") if isinstance(stderr, bytes) else stderr
 
 
-def with_retries[T](call: Callable[[], T]) -> T:
+def with_retries[T](call: Callable[[], T], *, attempts: int = NETWORK_ATTEMPTS) -> T:
     """Run a network call and return its result, retrying timeouts and transient failures with backoff."""
-    for attempt in range(1, NETWORK_ATTEMPTS):
+    for attempt in range(1, attempts):
         try:
             return call()
         except subprocess.TimeoutExpired:
@@ -40,7 +40,11 @@ def with_retries[T](call: Callable[[], T]) -> T:
 
 
 def run_with_retries(
-    argv: list[str], *, check: bool = False, **kwargs: Any
+    argv: list[str],
+    *,
+    check: bool = False,
+    attempts: int = NETWORK_ATTEMPTS,
+    **kwargs: Any,
 ) -> subprocess.CompletedProcess[str]:
     """Run a network command like ``subprocess.run``, retrying transient failures with backoff.
 
@@ -55,7 +59,7 @@ def run_with_retries(
         return subprocess.run(argv, check=True, **kwargs)
 
     try:
-        return with_retries(call)
+        return with_retries(call, attempts=attempts)
     except subprocess.CalledProcessError as error:
         if check:
             raise
