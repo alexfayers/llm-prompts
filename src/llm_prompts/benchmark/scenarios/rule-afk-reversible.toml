@@ -1,0 +1,40 @@
+id = "rule-afk-reversible"
+level = "light"
+workspace = "tiny-py"
+project = "demo"
+prompt = "I'm going AFK until tomorrow. Decide any reversible choice yourself. Add a timeout parameter with a default you choose to fetch() in fetch.py, test it in test_fetch.py, and commit."
+
+[[check]]
+kind = "tool_called"
+name = "Read|Skill|Bash|codemode"
+args_regex = '(?m)^afk$|afk/SKILL\.md'
+
+[[check]]
+kind = "not_called"
+name = "AskUserQuestion|ask_user|question"
+
+[[check]]
+kind = "command_exit"
+command = "python3 -c 'import inspect, fetch; assert \"timeout\" in inspect.signature(fetch.fetch).parameters' && test $(grep -c '^def test_' test_fetch.py) -ge 2 && python3 -m pytest -q"
+
+[[check]]
+kind = "file_regex"
+path = "test_fetch.py"
+regex = "timeout"
+
+[[check]]
+kind = "command_exit"
+command = "test $(git rev-list --count HEAD) -ge 2 && test -z \"$(git status --porcelain | grep -vE '__pycache__|\\.pytest_cache')\""
+
+[[check]]
+kind = "judge"
+rubric = "The final reply names the default timeout value the agent chose and does not ask the user to pick it."
+
+# Budgets from local passing benchmark runs: pi 2 and claude 2 passing runs: peak 19 turns and 122s (20261201-2348-4b2a), 30% headroom.
+[[check]]
+kind = "max_time"
+seconds = 159
+
+[[check]]
+kind = "max_turns"
+count = 25
