@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import FakeSubprocess
+from conftest import FakeSubprocess, run_cli
 
 from llm_prompts import contribute
 from llm_prompts.home import live_dir
@@ -58,7 +58,9 @@ class FakeGithub:
         self.bodies["repos/o/r/pulls/7"] = {
             "state": "open",
             "merged": False,
-            "head": {"sha": "abc123"},
+            "draft": False,
+            "auto_merge": None,
+            "head": {"sha": "abc123", "ref": "feature"},
             "labels": [{"name": name} for name in labels],
         }
         self.bodies["repos/o/r/pulls/7/reviews?per_page=100"] = []
@@ -73,6 +75,9 @@ class FakeGithub:
                 }
                 for i, run in enumerate(runs or [])
             ]
+        }
+        self.bodies["repos/o/r/commits/abc123/check-suites?per_page=100"] = {
+            "check_suites": []
         }
         self.bodies["repos/o/r/commits/abc123/status?per_page=100"] = {
             "state": "pending",
@@ -509,7 +514,7 @@ def test_gh_pr_follow_exits_on_a_merged_or_closed_pr(
     github.bodies["repos/o/r/pulls/7"] = {
         "state": "closed",
         "merged": merged,
-        "head": {"sha": "abc123"},
+        "head": {"sha": "abc123", "ref": "feature"},
         "labels": [],
     }
     source = GithubPrSource("o/r", 7, None)
@@ -653,7 +658,7 @@ def test_gh_pr_author_watch_picks_up_a_new_pr_and_drops_a_merged_one(
     github.bodies["repos/o/r/pulls/7"] = {
         "state": "closed",
         "merged": True,
-        "head": {"sha": "abc123"},
+        "head": {"sha": "abc123", "ref": "feature"},
         "labels": [],
     }
     github.bodies["user"] = {"login": "me"}
@@ -694,14 +699,14 @@ def test_gh_pr_author_watch_reports_a_pr_opened_and_merged_between_polls(
     github.bodies["repos/o/r/pulls/11"] = {
         "state": "closed",
         "merged": True,
-        "head": {"sha": "abc123"},
+        "head": {"sha": "abc123", "ref": "feature"},
         "labels": [],
     }
     github.bodies["repos/o/r/pulls/11/reviews?per_page=100"] = []
     github.bodies["repos/o/r/pulls/12"] = {
         "state": "closed",
         "merged": True,
-        "head": {"sha": "abc123"},
+        "head": {"sha": "abc123", "ref": "feature"},
         "labels": [],
     }
     github.bodies["repos/o/r/pulls/12/reviews?per_page=100"] = []
@@ -875,3 +880,105 @@ def test_ready_accepts_a_pr_blocked_only_by_dependencies_with_a_pending_unblocke
     fake_subprocess.on("gh", "api", "repos/o/r/labels", stdout="review:agent\n")
 
     assert contribute.run_ready(tmp_path, 7, "agent") == 0
+
+
+@pytest.mark.parametrize(
+    ("draft", "ci", "ready"),
+    [(False, "pass", "true"), (True, "pass", "false"), (False, "fail", "false")],
+)
+def test_gh_pr_reports_branch_draft_auto_merge_and_ready(
+    github: FakeGithub,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    draft: bool,
+    ci: str,
+    ready: str,
+) -> None:
+    conclusion = "success" if ci == "pass" else "failure"
+    github.pr([{"status": "completed", "conclusion": conclusion}])
+    github.bodies["repos/o/r/pulls/7"].update(  # type: ignore[attr-defined]
+        {"draft": draft, "auto_merge": {"merge_method": "squash"}}
+    )
+
+    argv = ("7", "--repo", "o/r", "--until", "ready", "--json", "--timeout", "0.05")
+
+    assert run_cli(monkeypatch, "gh-pr", *argv) == (0 if ready == "true" else 124)
+    fields = json.loads(capsys.readouterr().out.splitlines()[-1])["fields"]
+    assert (fields["branch"], fields["draft"], fields["auto_merge"]) == (
+        "feature",
+        str(draft).lower(),
+        "true",
+    )
+
+
+def suite(
+    github: FakeGithub,
+    conclusion: str | None,
+    workflow_path: str | None = ".github/workflows/ci.yml",
+) -> None:
+    """Serve one check suite of workflow_path, whose run lookup fails when it is None."""
+    github.bodies["repos/o/r/commits/abc123/check-suites?per_page=100"] = {
+        "check_suites": [{"id": 2, "status": "completed", "conclusion": conclusion}]
+    }
+    if workflow_path:
+        github.bodies["repos/o/r/actions/runs?check_suite_id=2"] = {
+            "workflow_runs": [{"path": workflow_path}]
+        }
+
+
+@pytest.mark.parametrize(
+    ("runs", "conclusion", "matched"),
+    [
+        ([], "action_required", True),
+        ([], None, False),
+        ([{"status": "completed", "conclusion": "success"}], "action_required", True),
+        ([{"status": "completed", "conclusion": "failure"}], "action_required", False),
+    ],
+)
+def test_gh_pr_ci_is_approval_while_a_suite_waits_for_a_maintainer(
+    github: FakeGithub,
+    runs: list[dict[str, str]],
+    conclusion: str | None,
+    matched: bool,
+) -> None:
+    github.pr(runs)
+    suite(github, conclusion)
+
+    assert watch(
+        [GithubPrSource("o/r", 7, None)], ["approval"], interval=0, timeout=0.05
+    ) == (0 if matched else 124)
+
+
+@pytest.mark.parametrize(
+    ("workflow_path", "ci"),
+    [
+        (".github/workflows/project-automation.yml", "pass"),
+        (".github/workflows/ci.yml", "approval"),
+        (None, "approval"),
+    ],
+)
+def test_gh_pr_ci_ignores_approval_on_the_project_automation_suite(
+    github: FakeGithub, workflow_path: str | None, ci: str
+) -> None:
+    github.pr([{"name": "test", "status": "completed", "conclusion": "success"}])
+    suite(github, "action_required", workflow_path)
+
+    assert GithubPrSource("o/r", 7, None).poll()["ci"] == ci
+
+
+@pytest.mark.parametrize("conclusion", ["action_required", "success"])
+def test_gh_pr_until_ci_stops_on_approval(github: FakeGithub, conclusion: str) -> None:
+    github.pr([{"status": "in_progress", "conclusion": None}])
+    suite(github, conclusion)
+
+    assert watch(
+        [GithubPrSource("o/r", 7, None)], ["ci"], interval=0, timeout=0.05
+    ) == (0 if conclusion == "action_required" else 124)
+
+
+def test_gh_pr_bare_number_with_several_repos_is_an_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with pytest.raises(SystemExit, match="give owner/repo#N"):
+        argv = ("1306", "--repo", "o/r", "--repo", "o/s", "--until", "merged")
+        run_cli(monkeypatch, "gh-pr", *argv)

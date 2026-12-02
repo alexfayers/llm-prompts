@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import urllib.error
@@ -28,6 +29,7 @@ from worker_share import (
 )
 
 from llm_prompts import (
+    cli,
     clones,
     github_api,
     install,
@@ -328,6 +330,12 @@ class _ScopedFake:
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._fake, name)
+
+
+def run_cli(monkeypatch: pytest.MonkeyPatch, *argv: str) -> int | None:
+    """Run ``llm-prompts watch`` with ``argv``."""
+    monkeypatch.setattr(sys, "argv", ["llm-prompts", "watch", *argv])
+    return cli.main()
 
 
 def batch_branch(login: str, slug: str) -> str:

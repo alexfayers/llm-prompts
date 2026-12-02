@@ -279,7 +279,7 @@ class TestRunReady:
             )
             return contribute.run_ready(tmp_path, 7, tier)
 
-    @pytest.mark.parametrize("ci", ["pending", "fail", "none"])
+    @pytest.mark.parametrize("ci", ["pending", "fail", "none", "approval"])
     def test_unpassed_ci_changes_nothing(
         self,
         fake_subprocess: FakeSubprocess,
