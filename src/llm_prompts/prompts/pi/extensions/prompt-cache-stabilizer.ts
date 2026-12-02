@@ -5,6 +5,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 const CWD_SECTION = "cwd";
 const MOVED_SECTIONS = [CWD_SECTION];
 const BUILT_IN_SECTIONS = new Set(["preamble", "tools", "rules", "docs", "addendum", "project_context", "skills", CWD_SECTION]);
+const FROZEN_SECTIONS = new Set([...BUILT_IN_SECTIONS].filter((name) => !["tools", "rules", ...MOVED_SECTIONS].includes(name)));
 
 type Message = {
 	role: string;
@@ -29,9 +30,10 @@ export function stabilizeSystemMessages(messages: Message[], options: Options): 
 		const sections = Object.fromEntries(
 			Object.entries(message.sections).filter(
 				([name, text]) =>
-					text !== null ||
-					(!reAdded(name) &&
-						(!options.triggered || (message.timestamp ?? 0) <= options.since || BUILT_IN_SECTIONS.has(name))),
+					text !== null
+						? !FROZEN_SECTIONS.has(name)
+						: !reAdded(name) &&
+						(!options.triggered || (message.timestamp ?? 0) <= options.since || BUILT_IN_SECTIONS.has(name)),
 			),
 		);
 		if (Object.keys(sections).length === Object.keys(message.sections).length) return [message];
@@ -143,9 +145,16 @@ export default function (pi: ExtensionAPI) {
 		let stabilized: Message[] | undefined;
 		if (foldsSystemMessages(ctx.model)) {
 			const options = { triggered, since: lastPromptedAt };
-			const branchSystemMessages = ctx.sessionManager
-				.getBranch()
-				.flatMap((entry) => (entry.type === "message" && entry.message.role === "system" ? [entry.message as Message] : []));
+			const branch = ctx.sessionManager.getBranch();
+			const branchSystemMessages = branch
+				.slice(Math.max(branch.map((entry) => entry.type).lastIndexOf("compaction"), 0))
+				.flatMap((entry) =>
+					entry.type === "message" && entry.message.role === "system"
+						? [entry.message as Message]
+						: entry.type === "compaction" && entry.systemMessage
+							? [entry.systemMessage as Message]
+							: [],
+				);
 			stabilized = stabilizeSystemMessages(eventMessages, options) ?? stabilizeMergedHead(eventMessages, branchSystemMessages, options);
 		}
 		const messages = moveCwdToFirstUserMessage(stabilized ?? eventMessages) ?? stabilized;
