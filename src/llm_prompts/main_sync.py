@@ -28,6 +28,7 @@ RESOLVE_WORKTREE = "llm-prompts-resolve"
 _RESOLUTIONS_REF = "refs/llm-prompts/resolutions"
 _RESOLUTION_FILE = "llm-prompts-resolution"
 _RESOLVE_STEPS = "resolve the files there, git add them, then rerun"
+_IGNORED_NAMES = 3
 _RERERE = ("-c", "rerere.enabled=true", "-c", "rerere.autoUpdate=true")
 UPSTREAM = "refs/llm-prompts/upstream"
 CONFLICT_BRANCH_PREFIX = "llm-prompts/conflict-"
@@ -787,7 +788,7 @@ def _record_resolution(repo: Path) -> None:
     """Record the hand resolution left in the resolve worktree with git rerere, and store its staged tree under the ref its merge names.
 
     Raises:
-        _Stopped: The worktree has unresolved conflicts, changes that are not staged, or names no merge.
+        _Stopped: The worktree has unresolved conflicts, changes that are not staged, ignored files, or names no merge.
     """
     work = resolve_worktree(repo)
     if not work.exists():
@@ -798,13 +799,21 @@ def _record_resolution(repo: Path) -> None:
             f"conflicts in {work} are unresolved; {_RESOLVE_STEPS}, or drop them with:"
             f" {drop}"
         )
-    if any(
-        line[1] != " "
+    unstaged = [
+        line
         for line in _read(
             work, "status", "--porcelain", "--ignored", "--untracked-files=all"
         ).splitlines()
-    ):
+        if line[1] != " "
+    ]
+    if any(not line.startswith("!!") for line in unstaged):
         raise _Stopped(f"{work} has changes that are not staged; {_RESOLVE_STEPS}")
+    if unstaged:
+        names = ", ".join(line[3:] for line in unstaged[:_IGNORED_NAMES])
+        more = ", ..." if len(unstaged) > _IGNORED_NAMES else ""
+        raise _Stopped(
+            f"ignored files block {work}: {names}{more}; move or delete them, then rerun"
+        )
     if not (named := _resolution_file(work)).exists():
         raise _Stopped(
             f"{work} names no merge to reuse its resolution for; save its changes,"

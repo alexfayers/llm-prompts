@@ -1493,6 +1493,13 @@ def test_a_hand_resolution_with_unstaged_work_stays_in_its_worktree(
     assert rebuilt.mode == "stopped"
     assert git(project.repo, "rev-parse", "main") == main
     assert (work / name).read_text(encoding="utf-8") == "unstaged\n"
+    if hidden == "ignored":
+        assert (
+            f"ignored files block {work}: {name}; move or delete them, then rerun"
+            in (rebuilt.detail)
+        )
+    else:
+        assert "has changes that are not staged" in rebuilt.detail
 
 
 def test_a_second_conflict_takes_the_resolve_worktree_after_the_first_is_resolved(
