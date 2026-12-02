@@ -432,6 +432,7 @@ class TestPullLocalSources:
             "rev-parse --verify",
             "commit-tree",
             "update-ref",
+            "status --porcelain",
             "rebase --quiet",
             "log --format=%s",
             "cherry",
@@ -634,6 +635,7 @@ class TestPullLocalSources:
             "rev-parse --verify",
             "commit-tree",
             "update-ref",
+            "status --porcelain",
             "rebase --quiet",
             "rebase --abort",
             "rev-parse --abbrev-ref",
@@ -1352,19 +1354,21 @@ class TestUpdateCommandPullsPlugins:
         mock_setup.assert_not_called()
         mock_install.assert_called_once_with(["kiro"], size_baseline={}, verbose=False)
 
-    def test_update_stops_before_plugins_and_installs_when_a_source_fails_to_sync(
+    def test_update_holds_a_source_that_fails_to_sync_and_updates_the_rest(
         self,
         tmp_path: Path,
         capsys: pytest.CaptureFixture[str],
         fake_subprocess: FakeSubprocess,
     ) -> None:
-        clone = tmp_path / "clone"
-        (clone / ".git").mkdir(parents=True)
-        fake_subprocess.on("fetch", returncode=1, stderr="network down")
-        fake_subprocess.on("rev-list", "--count", stdout="1\n")
-        fake_subprocess.on("pull", "--ff-only", returncode=1)
-        fake_subprocess.on("diff", "--quiet", returncode=1)
-        config = [{"name": "core", "source": str(clone)}]
+        core, other = tmp_path / "core", tmp_path / "other"
+        for clone in (core, other):
+            (clone / ".git").mkdir(parents=True)
+        fake_subprocess.on("fetch", returncode=1, stderr="network down", repo=core)
+        fake_subprocess.on("rev-list", "--count", stdout="0\n")
+        config = [
+            {"name": "core", "source": str(core)},
+            {"name": "other", "source": str(other)},
+        ]
 
         with (
             patch("sys.argv", ["llm-prompts", "update"]),
@@ -1374,28 +1378,62 @@ class TestUpdateCommandPullsPlugins:
             ),
             patch("llm_prompts.setup.config_path") as mock_config,
             patch("llm_prompts.setup._load_config", return_value=config),
-            patch("llm_prompts.plugins._load_plugins", return_value=[{"name": "p"}]),
-            patch(
-                "llm_prompts.plugins._pull_one_plugin_source", return_value=[]
-            ) as mock_plugin_pull,
             patch("llm_prompts.setup.detect_stale_local_tools", return_value=set()),
-            patch("llm_prompts.setup._require_uv"),
-            patch("llm_prompts.install.main") as mock_install,
-            patch("llm_prompts.cli._reconfigure_agents") as mock_reconfigure,
+            patch("llm_prompts.setup.run_setup", return_value=False) as mock_setup,
+            patch("llm_prompts.install.main", return_value=None) as mock_install,
             patch("llm_prompts.plugins.pull_plugin_sources") as mock_pull,
             patch("llm_prompts.size_guard.snapshot_sources", return_value={}),
         ):
             mock_config.return_value.exists.return_value = True
-            with pytest.raises(SystemExit) as exit_info:
+            mock_pull.return_value = {"p": "source_merge_failed"}
+            assert run_capturing_exit(main) == cli.PARTIAL_UPDATE_EXIT
+
+        mock_pull.assert_called_once()
+        mock_setup.assert_called_once_with(
+            force_reinstall=None,
+            hold={"core"},
+            held={"core": "source_fetch_failed", "plugin:p": "source_merge_failed"},
+        )
+        mock_install.assert_called_once()
+        assert (
+            "Updated except: core (could not fetch upstream), "
+            "plugin:p (could not merge upstream)"
+        ) in capsys.readouterr().out
+
+    def test_update_reports_the_held_sources_when_setup_then_fails(
+        self,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+        fake_subprocess: FakeSubprocess,
+    ) -> None:
+        core = tmp_path / "core"
+        (core / ".git").mkdir(parents=True)
+        fake_subprocess.on("fetch", returncode=1, stderr="network down", repo=core)
+        fake_subprocess.on("rev-list", "--count", stdout="0\n")
+
+        with (
+            patch("sys.argv", ["llm-prompts", "update"]),
+            patch(
+                "llm_prompts.manifest.read_manifest",
+                return_value={"kiro": {"files": []}},
+            ),
+            patch("llm_prompts.setup.config_path") as mock_config,
+            patch(
+                "llm_prompts.setup._load_config",
+                return_value=[{"name": "core", "source": str(core)}],
+            ),
+            patch("llm_prompts.setup.detect_stale_local_tools", return_value=set()),
+            patch("llm_prompts.setup.run_setup", side_effect=RuntimeError("boom")),
+            patch("llm_prompts.plugins.pull_plugin_sources", return_value={}),
+            patch("llm_prompts.size_guard.snapshot_sources", return_value={}),
+        ):
+            mock_config.return_value.exists.return_value = True
+            with pytest.raises(RuntimeError):
                 main()
 
-        assert exit_info.value.code == 1
-        mock_pull.assert_not_called()
-        mock_plugin_pull.assert_not_called()
-        mock_install.assert_not_called()
-        mock_reconfigure.assert_not_called()
-        assert not [argv for argv in fake_subprocess.commands if argv[0] == "uv"]
-        assert "Update stopped: core" in capsys.readouterr().out
+        assert "Updated except: core (could not fetch upstream)" in (
+            capsys.readouterr().out
+        )
 
     def test_update_verbose_flag_reaches_the_install(self) -> None:
         with (
@@ -1439,7 +1477,7 @@ class TestUpdateCommandPullsPlugins:
             mock_config.return_value.exists.return_value = False
             main()
 
-        assert order.mock_calls == [call.status(), call.pull({}, set())]
+        assert order.mock_calls == [call.status(), call.pull({}, set(), {})]
 
     def test_update_skips_agents_no_longer_supported(self) -> None:
         with (
@@ -1483,7 +1521,9 @@ class TestUpdateCommandPullsPlugins:
             mock_config.return_value.exists.return_value = True
             main()
 
-        mock_setup.assert_called_once_with(force_reinstall={"cline-hooks"}, hold=set())
+        mock_setup.assert_called_once_with(
+            force_reinstall={"cline-hooks"}, hold=set(), held={}
+        )
 
     def test_update_runs_setup_whenever_the_config_exists(self) -> None:
         with (
@@ -1503,7 +1543,7 @@ class TestUpdateCommandPullsPlugins:
             mock_config.return_value.exists.return_value = True
             main()
 
-        mock_setup.assert_called_once_with(force_reinstall=None, hold=set())
+        mock_setup.assert_called_once_with(force_reinstall=None, hold=set(), held={})
 
     def test_update_passes_held_tools_and_plugins_on_separately(self) -> None:
         argv = ["llm-prompts", "update", "--hold=core", "--hold=plugin:core"]
@@ -1524,9 +1564,9 @@ class TestUpdateCommandPullsPlugins:
             mock_config.return_value.exists.return_value = True
             main()
 
-        mock_pull.assert_called_once_with({}, {"core"})
+        mock_pull.assert_called_once_with({}, {"core"}, {})
         mock_plugins.assert_called_once_with({"core"})
-        mock_setup.assert_called_once_with(force_reinstall=None, hold={"core"})
+        mock_setup.assert_called_once_with(force_reinstall=None, hold={"core"}, held={})
 
 
 class TestUpdateReexecsAfterUpgradingItself:
@@ -2045,7 +2085,7 @@ class TestUpdateReconfiguresOnlyAfterASuccessfulPull:
             )
 
         def move_into_shared_env(
-            force_reinstall: set[str] | None, hold: set[str]
+            force_reinstall: set[str] | None, hold: set[str], held: dict[str, str]
         ) -> None:
             install_tool("llm-prompts")
             next((uv_tools / "my-tool").rglob("direct_url.json")).unlink()
@@ -2157,7 +2197,7 @@ class TestInstallSizeGuardSkipExitCode:
 
 class TestUpdateSizeGuardSkipExitCode:
     def _run_update(
-        self, size_guard_failed: bool, changed: set[str]
+        self, size_guard_failed: str | bool, changed: set[str]
     ) -> tuple[int | str | None, dict[str, MagicMock]]:
         with (
             patch("sys.argv", ["llm-prompts", "update"]),
@@ -2189,19 +2229,25 @@ class TestUpdateSizeGuardSkipExitCode:
             "migrate": migrate,
         }
 
-    def test_skip_exits_with_code_1(self) -> None:
-        exit_code, _ = self._run_update(True, set())
-        assert exit_code == 1
+    def test_skip_keeps_the_installed_copies_and_exits_partial(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        exit_code, _ = self._run_update("size_guard_failed", set())
+        assert exit_code == cli.PARTIAL_UPDATE_EXIT
+        assert (
+            "Updated except: prompts (a prompt is over its size limit)"
+            in capsys.readouterr().out
+        )
 
     def test_skip_still_runs_post_install_steps(self) -> None:
-        exit_code, mocks = self._run_update(True, {"cline-hooks"})
-        assert exit_code == 1
+        exit_code, mocks = self._run_update("size_guard_failed", {"cline-hooks"})
+        assert exit_code == cli.PARTIAL_UPDATE_EXIT
         mocks["hooks"].assert_called_once_with()
         mocks["allow"].assert_called_once_with()
 
     def test_no_skip_exits_with_code_0(self) -> None:
         exit_code, _ = self._run_update(False, set())
-        assert exit_code in (0, None)
+        assert exit_code is None
 
 
 class TestCollectSourcesOverlayPrecedence:
@@ -2417,6 +2463,16 @@ class TestPrintUpdateStatus:
         with patch("llm_prompts.cli._collect_update_messages", return_value=[]):
             _print_update_status()
         assert capsys.readouterr().out == "Checking for updates...\nNo updates found.\n"
+
+    def test_a_failing_check_does_not_stop_the_update(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        with patch(
+            "llm_prompts.cli._collect_update_messages",
+            side_effect=RuntimeError("no config"),
+        ):
+            _print_update_status()
+        assert "[status unavailable: no config]" in capsys.readouterr().out
 
 
 class TestSizeGuardRoots:

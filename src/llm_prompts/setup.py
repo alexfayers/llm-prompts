@@ -21,7 +21,7 @@ from urllib.parse import unquote, urlparse
 
 from . import home, repos, telemetry_core
 from .config_file import config_path, load_config
-from .exit_reason import ExitReason
+from .exit_reason import ExitReason, Reason
 from .network import run_with_retries
 from .python_argv import python_argv
 from .squash_subject import squash_pr_number
@@ -750,7 +750,9 @@ def source_state(source: str) -> str:
 
 
 def _install_pins(
-    tools: list[dict[str, Any]], hold: Collection[str] = ()
+    tools: list[dict[str, Any]],
+    hold: Collection[str] = (),
+    held: dict[str, Reason] | None = None,
 ) -> dict[str, str]:
     """Return the ref each remote tool installs at: its configured ref, else its latest release tag.
 
@@ -761,6 +763,9 @@ def _install_pins(
     Args:
         tools: The configured tools.
         hold: Names of tools to keep at their installed commits.
+        held: When given, collects each installed tool whose release tags could
+            not be listed, which then stays at its installed commit instead of
+            stopping the run.
 
     Returns:
         Tool names mapped to the ref to pin their install source to.
@@ -772,22 +777,28 @@ def _install_pins(
         git_url = _extract_git_url(str(tool.get("source", "")))
         if not git_url or "@" in urlparse(git_url).path:
             continue
-        if tool["name"] in hold and (
-            installed := _get_installed_commit(tool["name"])
-            or _get_installed_revision(tool["name"])
+        name = str(tool["name"])
+        if name in hold and (
+            commit := _get_installed_commit(name) or _get_installed_revision(name)
         ):
-            pins[str(tool["name"])] = installed
+            pins[name] = commit
             continue
         if ref := tool.get("ref"):
-            pins[str(tool["name"])] = str(ref)
+            pins[name] = str(ref)
             continue
         try:
             release = _latest_release_tag(git_url)
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
             print(f"[{tool['name']}] Could not list release tags.", file=sys.stderr)
-            raise ExitReason("tool_release_lookup_failed") from None
+            if held is None or not (
+                commit := _get_installed_commit(name) or _get_installed_revision(name)
+            ):
+                raise ExitReason("tool_release_lookup_failed") from None
+            held[name] = "tool_release_lookup_failed"
+            pins[name] = commit
+            continue
         if release:
-            pins[str(tool["name"])] = release[0]
+            pins[name] = release[0]
     return pins
 
 
@@ -1115,15 +1126,29 @@ def init_config() -> None:
     print("Edit it to add your tools and overlay paths, then run `llm-prompts setup`.")
 
 
-def _run_install(env: SharedEnv) -> None:
-    """Run the shared env's install command, exiting on failure."""
+def _run_install(env: SharedEnv, held: dict[str, Reason] | None = None) -> bool:
+    """Run the shared env's install command, exiting on failure.
+
+    Args:
+        env: The shared env to install.
+        held: When given, a failed install that leaves the old env able to start
+            records the env here instead of exiting.
+
+    Returns:
+        True if the install ran, False if it failed and the old env was kept.
+    """
     result = subprocess.run(
         env.install_cmd, check=False, capture_output=True, text=True
     )
-    if result.returncode != 0:
-        print(result.stderr, end="")
-        print(f"\nFailed: {env.name}", file=sys.stderr)
+    if result.returncode == 0:
+        return True
+    print(result.stderr, end="")
+    print(f"\nFailed: {env.name}", file=sys.stderr)
+    python = _uv_tools_dir() / env.name / "bin" / "python"
+    if held is None or not python.exists() or _startup_problem(env) is not None:
         raise ExitReason("tool_install_failed")
+    held[env.name] = "tool_install_failed"
+    return False
 
 
 def _remove_member_envs(env: SharedEnv, *, dry_run: bool) -> bool:
@@ -1159,6 +1184,7 @@ def run_setup(
     dry_run: bool = False,
     force_reinstall: set[str] | None = None,
     hold: Collection[str] = (),
+    held: dict[str, Reason] | None = None,
 ) -> bool:
     """Install all configured tools into one shared uv tool env.
 
@@ -1173,6 +1199,10 @@ def run_setup(
             commit, since uv cannot upgrade it offline. A run that needs a full
             install stops instead when it would fetch a held git dependency
             that is not a configured tool, or a held tool with no installed commit.
+        held: When given, collects each source or env the run left at its
+            installed version, instead of stopping on a release-tag lookup
+            failure, a full install that would fetch a held source, or a failed
+            install that leaves the old env able to start.
 
     Returns:
         True if any packages were upgraded or installed.
@@ -1201,10 +1231,12 @@ def run_setup(
     force_reinstall = {package_names.get(n, n) for n in force_reinstall}
 
     changed_local = detect_changed_local_tools(tools)
-    pins = _install_pins(tools, hold)
+    pins = _install_pins(tools, hold, held)
+    hold = {*hold, *(held or {})}
     env = _build_commands(tools, changed_local, pins, hold)
     name = env.name
     unheld = [tool for tool in tools if tool["name"] not in hold]
+    # shortcut: a held tool pinned to a non-sha ref holds its whole env, upgrade when envs hold per tool.
     held_unpinned = {
         n
         for n, pin in pins.items()
@@ -1239,24 +1271,28 @@ def run_setup(
             print(f"[{name}] Upgrade failed, falling back to full install...")
             needs_install = True
 
-    held: list[str] = []
+    held_fetches: list[str] = []
     if needs_install and hold:
         git_dependencies = set(_git_dependencies(tools)) - set(package_names.values())
-        held = sorted(
+        held_fetches = sorted(
             {n for n in hold if _canonical_name(n) in git_dependencies} | held_unpinned
         )
-    if held:
+    if held_fetches:
         print(
-            f"[{name}] A full install would fetch {', '.join(held)}, whose update "
+            f"[{name}] A full install would fetch {', '.join(held_fetches)}, whose update "
             "check failed. Run `llm-prompts update` once they are reachable.",
             file=sys.stderr,
         )
-        raise ExitReason("held_source_needs_install")
+        if held is None:
+            raise ExitReason("held_source_needs_install")
+        held[name] = "held_source_needs_install"
+        return changed
 
     if needs_install:
         print(f"\n[{name}] {' '.join(env.install_cmd)}")
         if not dry_run:
-            _run_install(env)
+            if not _run_install(env, held):
+                return changed
             changed = True
 
     if _remove_member_envs(env, dry_run=dry_run):

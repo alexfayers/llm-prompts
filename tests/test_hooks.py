@@ -1516,6 +1516,23 @@ class TestUpdateCheckOnTaskStart:
         assert result is not None
         assert "automatic update failed: boom" in result.notes[-1]
 
+    def test_a_partial_auto_update_is_not_reported_as_failed(
+        self, tmp_path: Path
+    ) -> None:
+        plugin = AutoReinstallPlugin()
+        plugin._update_check_debouncer = _ReinstallDebouncer(
+            tmp_path / "update-stamp", interval_seconds=_UPDATE_CHECK_INTERVAL
+        )
+        (tmp_path / "update-stamp").write_text(str(time.time()))
+        held = "Updated except: core (could not fetch upstream)"
+        with patch("llm_prompts.auto_update.failure", return_value=held):
+            result = plugin.on_hook(
+                "TaskStart", task_id="t1", workspace_roots=[], source="compact"
+            )
+        assert result is not None
+        assert f"The automatic update finished. {held}" in result.notes[-1]
+        assert "failed" not in result.notes[-1]
+
     def _fresh_start(self, stamp: Path) -> HookResult | None:
         plugin = AutoReinstallPlugin()
         plugin._update_check_debouncer = _ReinstallDebouncer(stamp)
@@ -1588,7 +1605,8 @@ class TestUpdateCheckOnTaskStart:
         self, tmp_path: Path, background: list[list[str]]
     ) -> None:
         stamp = tmp_path / "update-stamp"
-        source = "git+https://user:secret@x.invalid/r.git"
+        password = "pw-0d8f3c-not-in-any-path"
+        source = f"git+https://user:{password}@x.invalid/r.git"
         with (
             patch("llm_prompts.setup.config_path") as mock_config,
             patch("llm_prompts.setup.read_config", return_value={}),
@@ -1607,8 +1625,8 @@ class TestUpdateCheckOnTaskStart:
             mock_config.return_value.exists.return_value = True
             refresh_update_check(str(stamp))
         (auto_update,) = background
-        assert "secret" not in " ".join(auto_update)
-        assert "secret" not in stamp.with_name(stamp.name + ".notice").read_text()
+        assert password not in " ".join(auto_update)
+        assert password not in stamp.with_name(stamp.name + ".notice").read_text()
 
     def test_rebuilt_failure_does_not_start_the_automatic_update(
         self, tmp_path: Path, background: list[list[str]]

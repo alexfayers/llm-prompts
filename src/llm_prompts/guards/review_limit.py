@@ -27,12 +27,22 @@ if TYPE_CHECKING:
 DEFAULT_LIMIT = 5
 
 
-def _gh(cwd: str, endpoint: str, jq: str, host: str = "") -> str | None:
-    """Return the output of a paginated `gh api` GET in the directory, or None when it fails."""
+QUEUED_PRS_QUERY = (
+    "query($owner:String!,$name:String!,$endCursor:String){viewer{login}"
+    "repository(owner:$owner,name:$name){pullRequests(states:OPEN,first:100,after:$endCursor)"
+    "{pageInfo{hasNextPage endCursor}nodes{author{login}mergeQueueEntry{id}}}}}"
+)
+QUEUED_PRS_ROWS = (
+    ".data as $d | $d.repository.pullRequests.nodes[]"
+    " | select(.mergeQueueEntry != null and .author.login == $d.viewer.login) | 1"
+)
+
+
+def _gh(cwd: str, args: list[str], host: str = "") -> str | None:
+    """Return the output of a `gh api` call in the directory, or None when it fails."""
     try:
         ran = subprocess.run(
-            ["gh", "api", "-X", "GET", endpoint, "--jq", jq, "--paginate"]
-            + (["--hostname", host] if host else []),
+            ["gh", "api", *args] + (["--hostname", host] if host else []),
             capture_output=True,
             text=True,
             timeout=10,
@@ -45,18 +55,61 @@ def _gh(cwd: str, endpoint: str, jq: str, host: str = "") -> str | None:
 
 
 def open_pr_count(cwd: str, repo: str) -> int | None:
-    """Return the user's open PRs in ``repo`` (``[host/]owner/name``), or None when gh cannot tell."""
+    """Return the user's open PRs in ``repo`` (``[host/]owner/name``), or None when gh cannot tell.
+
+    Queued PRs are left out only once the plain count reaches the limit.
+    """
     host, _, owner_repo = (
         repo.partition("/") if repo.count("/") == 2 else ("", "", repo)
     )
-    login = _gh(cwd, "user", ".login", host)
+    login = _gh(cwd, ["-X", "GET", "user", "--jq", ".login"], host)
     authors = login and _gh(
         cwd,
-        f"repos/{owner_repo}/pulls?state=open&per_page=100",
-        ".[].user.login",
+        [
+            "-X",
+            "GET",
+            f"repos/{owner_repo}/pulls?state=open&per_page=100",
+            "--jq",
+            ".[].user.login",
+            "--paginate",
+        ],
         host,
     )
-    return authors.split().count(login) if login and authors is not None else None
+    if not login or authors is None:
+        return None
+    count = authors.split().count(login)
+    if count < review_limit(repo):
+        return count
+    owner, _, name = owner_repo.partition("/")
+    queued = _gh(
+        cwd,
+        [
+            "graphql",
+            "--paginate",
+            "-f",
+            f"owner={owner}",
+            "-f",
+            f"name={name}",
+            "-f",
+            f"query={QUEUED_PRS_QUERY}",
+            "--jq",
+            QUEUED_PRS_ROWS,
+        ],
+        host,
+    )
+    return count - len(queued.split()) if queued is not None else count
+
+
+def review_limit(scope: str) -> int:
+    """Return the most reviews the user may have open in ``scope``."""
+    try:
+        reviews = read_config().get("reviews", {})
+        repos = {key.lower(): value for key, value in reviews.get("repos", {}).items()}
+        return int(
+            repos.get(scope.lower(), reviews.get("max_in_flight", DEFAULT_LIMIT))
+        )
+    except (AttributeError, TypeError, ValueError, OSError):
+        return DEFAULT_LIMIT
 
 
 def limit_block(scope: str, count: int, brief: bool = False) -> str | None:
@@ -64,14 +117,7 @@ def limit_block(scope: str, count: int, brief: bool = False) -> str | None:
 
     ``brief`` gives a one-line form for CLI output instead of the agent-facing text.
     """
-    try:
-        reviews = read_config().get("reviews", {})
-        repos = {key.lower(): value for key, value in reviews.get("repos", {}).items()}
-        limit = int(
-            repos.get(scope.lower(), reviews.get("max_in_flight", DEFAULT_LIMIT))
-        )
-    except (AttributeError, TypeError, ValueError, OSError):
-        limit = DEFAULT_LIMIT
+    limit = review_limit(scope)
     if count < limit:
         return None
     state = f"{count} of your reviews in {scope} are open, at the limit of {limit}"
@@ -79,7 +125,8 @@ def limit_block(scope: str, count: int, brief: bool = False) -> str | None:
         return f"{state} (`max_in_flight` under `[reviews]`)"
     return (
         f"{state}."
-        " MUST NOT open a new review until some merge or close. Updating an open review is allowed."
+        " The count covers reviews open outside the merge queue."
+        " MUST NOT open a new review until some merge, close or enter the merge queue. Updating an open review is allowed."
         " Only the user raises the limit, with `max_in_flight` under"
         f' `[reviews]`, or `"{scope}"` under `[reviews.repos]`, in llm-prompts\' config.toml.'
         " The limit is best effort, so parallel creates can go over it by a few."
@@ -117,7 +164,11 @@ class ReviewLimitGuard(HooksPlugin):
         ] + [
             word.removeprefix("--repo=") for word in words if word.startswith("--repo=")
         ]
-        repo = named[0] if named else _gh(cwd, "repos/{owner}/{repo}", ".full_name")
+        repo = (
+            named[0]
+            if named
+            else _gh(cwd, ["-X", "GET", "repos/{owner}/{repo}", "--jq", ".full_name"])
+        )
         count = open_pr_count(cwd, repo) if repo else None
         return (repo, count) if repo and count is not None else None
 

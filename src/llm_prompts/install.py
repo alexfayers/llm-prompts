@@ -978,7 +978,7 @@ class _ClaudeAgent(_CodexAgent):
         ):
             raise RuntimeError(
                 f"{bundle} exists and was not installed by llm-prompts. "
-                "Move or delete it, then install again."
+                "Move or delete it, then run the command again."
             )
         args = (shared_src, overlay_srcs, overlay_agent_srcs, skip_set)
         bundled = super().install_rules(*args, previous_manifest)

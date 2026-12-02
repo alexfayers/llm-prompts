@@ -2007,6 +2007,7 @@ class _RepoSync:
         ]
 
     def observe(self) -> None:
+        self.find_ended_prs()
         self.observe_prs()
         pushed = [
             e
@@ -2028,12 +2029,38 @@ class _RepoSync:
                 ]
                 _git_network("fetch", "--quiet", remote, *specs, repo=self.repo)
 
+    def find_ended_prs(self) -> None:
+        """Record on each entry with no PR the newest merged or closed PR of its branch that its tip holds."""
+        if not any(e.pr is None for e in filter(self.chosen, self.entries)):
+            return
+        items = _pr_list(self.repo, "all", "number,headRefName,headRefOid,state")
+        live = {i["headRefName"] for i in items if i["state"] == "OPEN"}
+        ended = {
+            i["headRefName"]: i for i in reversed(items) if i["headRefName"] not in live
+        }
+        for entry in list(filter(self.chosen, self.entries)):
+            found = ended.get(self.remote_name(entry)) or ended.get(entry.branch)
+            if entry.pr is None and found and self.holds(entry, found["headRefOid"]):
+                self.update(entry, pr=found["number"])
+
+    def holds(self, entry: WorktreeEntry, sha: str) -> bool:
+        """Return whether ``entry``'s tip is ``sha`` or has it in its history."""
+        try:
+            return _contains(self.repo, sha, self.tip(entry))
+        except subprocess.CalledProcessError:
+            return False
+
     def observe_prs(self) -> None:
         numbers = [e.pr for e in self.entries if e.pr is not None]
         if numbers:
             self.prs = pr_states(self.repo, numbers)
             for entry in list(self.entries):
-                if self.chosen(entry) and (pr := self.prs.get(entry.pr or 0)):
+                if not self.chosen(entry) or not (pr := self.prs.get(entry.pr or 0)):
+                    continue
+                if pr.state == "CLOSED":
+                    self.say(entry, f"PR #{entry.pr} is closed; forgotten")
+                    self.entries.remove(entry)
+                else:
                     self.update(entry, pr_state=pr.state)
 
     def relation(self, entry: WorktreeEntry) -> str:

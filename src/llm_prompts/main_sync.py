@@ -133,6 +133,16 @@ def _failed(repo: Path, detail: str) -> SyncResult:
     return SyncResult("failed", detail=detail + _recovery(repo))
 
 
+def latest_release_tag(repo: Path) -> str | None:
+    """Return the newest stable ``vX.Y.Z`` tag of ``repo``, or ``None`` without one."""
+    releases = {
+        version: tag
+        for tag in run_git(repo, "tag", "--list", "v*").stdout.split()
+        if (version := release_version(tag))
+    }
+    return releases[max(releases)] if releases else None
+
+
 def point_upstream(repo: Path, ref: str = "") -> bool:
     """Point ``UPSTREAM`` at what local main follows: ``ref`` on the remote, else the latest release tag, else the upstream branch.
 
@@ -142,12 +152,8 @@ def point_upstream(repo: Path, ref: str = "") -> bool:
     if ref:
         remote = run_git(repo, "rev-parse", "--abbrev-ref", "@{u}").stdout
         target = f"refs/remotes/{remote.strip().partition('/')[0]}/{ref}"
-    elif releases := {
-        version: tag
-        for tag in run_git(repo, "tag", "--list", "v*").stdout.split()
-        if (version := release_version(tag))
-    }:
-        target = f"refs/tags/{releases[max(releases)]}"
+    elif tag := latest_release_tag(repo):
+        target = f"refs/tags/{tag}"
     else:
         target = run_git(
             repo, "rev-parse", "--symbolic-full-name", "@{u}"
@@ -196,7 +202,14 @@ def sync_diverged(repo: Path, upstream: str = "@{u}") -> SyncResult:
         if reset.returncode != 0:
             return _failed(repo, reset.stderr.strip())
         return SyncResult("reset")
-    rebase = run_git(repo, "rebase", "--quiet", upstream)
+    status = run_git(repo, "status", "--porcelain", "--untracked-files=no")
+    if status.returncode != 0:
+        return _failed(repo, status.stderr.strip())
+    if status.stdout.strip():
+        return SyncResult(
+            "failed", detail="local edits; commit or stash them, then rerun"
+        )
+    rebase = run_git(repo, "rebase", "--quiet", "--no-autostash", upstream)
     if rebase.returncode == 0:
         return SyncResult("rebased")
     abort = run_git(repo, "rebase", "--abort")

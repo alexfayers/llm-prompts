@@ -14,6 +14,10 @@ describe("decide", () => {
 		assert.match(decide(ROLES.reader, "fork", {})?.reason ?? "", /may not use fork/);
 	});
 
+	test("readers and writers may compact and consult", () => {
+		for (const role of [ROLES.reader, ROLES.writer]) for (const tool of ["compact_now", "consult"]) assert.equal(decide(role, tool, {}, "/wt"), undefined);
+	});
+
 	test("only a team may fork, and its fork tools are the only ones a role adds to a writer", () => {
 		for (const tool of ["fork", "fork_resume", "fork_cancel", "fork_steer"]) {
 			assert.equal(decide(ROLES.team, tool, {}, "/wt", "/repo"), undefined);
@@ -56,6 +60,24 @@ describe("decide", () => {
 			{ name: "mcp__mail__modify_read" },
 			{ name: "mcp__mail__submit_read" },
 			{ name: "mcp__reviews__ReviewReadActions" },
+			{ name: "mcp__builder__GetPipelineHealth" },
+			{ name: "mcp__builder__GetPipelineDetails" },
+			{ name: "mcp__builder__SearchSoftwareRecommendations" },
+			{ name: "mcp__builder__CodeReviewReadActions" },
+			{ name: "mcp__builder__TicketingReadActions" },
+			{ name: "mcp__builder__SimSearchIssues" },
+			{ name: "mcp__builder__GetAndDeleteThing" },
+			{ name: "mcp__builder__StartSearch" },
+			{ name: "mcp__builder__RunListJob" },
+			{ name: "mcp__builder__ApproveAndList" },
+			{ name: "mcp__builder__GetOrStartBuild" },
+			{ name: "mcp__builder__get_or_create" },
+			{ name: "mcp__builder__ReadRemoteTestRun" },
+			{ name: "mcp__builder__ReadInternalWebsites" },
+			{ name: "mcp__aws__email_search" },
+			{ name: "mcp__starforge__starforge_list_tools" },
+			{ name: "mcp__slack__get_messages" },
+			{ name: "mcp__builder__CodeReviewWriteActions" },
 			{ name: "mcp__caps__READ_logs" },
 			{ name: "mcp__caps__v2Read" },
 			{ name: "mcp__caps__XMLRead" },
@@ -65,7 +87,7 @@ describe("decide", () => {
 			{ name: "mcp__docs__write_page", annotations: { readOnlyHint: true } },
 			{ name: "mcp__docs__read_page", annotations: { readOnlyHint: false } },
 		];
-		assert.deepEqual(readOnlyMcp(ROLES.reader, tools), ["mcp__reviews__ReviewReadActions", "mcp__caps__READ_logs", "mcp__caps__v2Read", "mcp__caps__XMLRead", "mcp__caps__read-file"].map((tool) => ({ tool })));
+		assert.deepEqual(readOnlyMcp(ROLES.reader, tools), ["mcp__reviews__ReviewReadActions", "mcp__builder__GetPipelineHealth", "mcp__builder__GetPipelineDetails", "mcp__builder__SearchSoftwareRecommendations", "mcp__builder__CodeReviewReadActions", "mcp__builder__TicketingReadActions", "mcp__builder__SimSearchIssues", "mcp__builder__ReadRemoteTestRun", "mcp__builder__ReadInternalWebsites", "mcp__aws__email_search", "mcp__starforge__starforge_list_tools", "mcp__slack__get_messages", "mcp__caps__READ_logs", "mcp__caps__v2Read", "mcp__caps__XMLRead", "mcp__caps__read-file"].map((tool) => ({ tool })));
 		const reader = withReadMcp(ROLES.reader, [{ tool: "mcp__docs__write_page" }]);
 		assert.equal(decide(reader, "mcp__docs__write_page", {}), undefined);
 	});

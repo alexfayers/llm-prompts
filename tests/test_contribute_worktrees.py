@@ -13,6 +13,7 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
+from conftest import run_capturing_exit
 
 from llm_prompts import (
     cli,
@@ -29,7 +30,7 @@ from llm_prompts.contribute import (
     empty_sections_message,
     pr_title,
 )
-from llm_prompts.exit_reason import ExitReason
+from llm_prompts.exit_reason import Reason
 from llm_prompts.worktrees import Link, WorktreeEntry, load_entries
 
 pytestmark = pytest.mark.real_io
@@ -311,7 +312,7 @@ def test_a_local_only_worktree_is_copied_into_main_and_never_sent_to_github(
 
     assert project.main_subjects() == ["feat: a"]
     assert project.remote_branches() == []
-    assert project.gh_calls() == []
+    assert project.gh_calls("pr", "create") == []
 
 
 def copy_recorded(project: Project) -> int:
@@ -362,6 +363,47 @@ def test_copying_stops_on_a_recorded_branch_that_is_gone(
     assert [e.branch for e in project.entries()] == ["feat/a", "feat/b"]
 
 
+def test_sync_skips_recorded_branches_whose_pr_merged_or_closed(
+    project: Project,
+) -> None:
+    path = project.worktree("feat/a", "feat: a")
+    project.worktree("feat/b", "feat: b")
+    project.run(branch="feat/a")
+    project.run(branch="feat/b")
+    project.add_pr(
+        7, "feat/a", state="MERGED", headRefOid=git(path, "rev-parse", "HEAD")
+    )
+    project.add_pr(8, "feat/b", state="CLOSED")
+    worktrees.save_entries(
+        project.record,
+        [
+            e._replace(pr=8, pr_state="OPEN") if e.branch == "feat/b" else e
+            for e in project.entries()
+        ],
+    )
+
+    assert project.run(apply=True) == 0
+
+    assert project.main_subjects() == []
+    assert project.entries() == []
+
+
+def test_sync_copies_a_branch_that_reuses_the_name_of_an_ended_pr(
+    project: Project,
+) -> None:
+    old = project.worktree("old", "feat: old")
+    project.add_pr(
+        7, "feat/a", state="CLOSED", headRefOid=git(old, "rev-parse", "HEAD")
+    )
+    project.worktree("feat/a", "feat: a")
+    project.run(branch="feat/a")
+
+    assert project.run(apply=True) == 0
+
+    assert project.main_subjects() == ["feat: a"]
+    assert [(e.branch, e.pr) for e in project.entries()] == [("feat/a", None)]
+
+
 def configure_sources(project: Project, test: str = "", ref: str = "") -> None:
     """Point the config at every cloned tool of ``project``, each with the test command ``test`` and the ref ``ref``."""
     test_line = f"test = {json.dumps(test)}\n" if test else ""
@@ -388,8 +430,13 @@ def recording_test_command(project: Project, returncode: int) -> tuple[str, Path
     return f"{sys.executable} {script}", log
 
 
-def run_update(project: Project) -> Any:
-    """Run ``llm-prompts update`` with only the copying of recorded worktrees real, and return the install mock."""
+def run_update(project: Project, exit_code: int | None = None) -> Any:
+    """Run ``llm-prompts update`` with only the copying of recorded worktrees real, and return the install mock.
+
+    Args:
+        project: The project whose sources the update pulls.
+        exit_code: The exit status the update must end with.
+    """
     with (
         patch("sys.argv", ["llm-prompts", "update"]),
         patch(
@@ -398,9 +445,9 @@ def run_update(project: Project) -> Any:
         patch("llm_prompts.setup.detect_stale_local_tools", return_value=set()),
         patch("llm_prompts.setup.run_setup", return_value=False),
         patch("llm_prompts.install.main", return_value=frozenset()) as install,
-        patch("llm_prompts.plugins.pull_plugin_sources"),
+        patch("llm_prompts.plugins.pull_plugin_sources", return_value={}),
     ):
-        cli.main()
+        assert run_capturing_exit(cli.main) == exit_code
     return install
 
 
@@ -459,17 +506,18 @@ def test_list_stops_on_a_held_lock(
     assert "another contribute run is in progress" in capsys.readouterr().out
 
 
-def test_update_stops_on_a_held_lock_without_touching_any_source(
+def test_update_holds_every_source_on_a_held_lock_without_touching_any(
     project: Project, capsys: pytest.CaptureFixture[str]
 ) -> None:
     configure_sources(project)
     project.worktree("feat/a", "feat: a")
     project.run(branch="feat/a")
+    failed: dict[str, Reason] = {}
 
-    with worktrees.locked(project.record), pytest.raises(ExitReason) as stopped:
-        cli._pull_local_sources()
+    with worktrees.locked(project.record):
+        assert cli._pull_local_sources(failed) == set()
 
-    assert stopped.value.reason == "record_locked"
+    assert failed == {"tool": "record_locked"}
     assert "another contribute run is in progress" in capsys.readouterr().out
     assert project.main_subjects() == []
 
@@ -507,7 +555,7 @@ def test_update_still_reinstalls_when_a_copy_conflicts_and_names_the_worktree(
     assert git(work, "diff", "--name-only", "--diff-filter=U") == "base.txt"
 
 
-def test_update_stops_when_a_copy_fails_with_its_own_reason(
+def test_update_holds_a_source_whose_copy_fails_and_still_reinstalls(
     project: Project, capsys: pytest.CaptureFixture[str]
 ) -> None:
     configure_sources(project)
@@ -519,12 +567,11 @@ def test_update_stops_when_a_copy_fails_with_its_own_reason(
             "llm_prompts.contribute.copy_recorded",
             side_effect=subprocess.CalledProcessError(1, "git", stderr="boom"),
         ),
-        pytest.raises(ExitReason) as stopped,
     ):
-        run_update(project)
+        install = run_update(project, cli.PARTIAL_UPDATE_EXIT)
 
-    assert stopped.value.reason == "copy_failed"
-    assert "Update stopped: tool" in capsys.readouterr().out
+    install.assert_called_once()
+    assert "Updated except: tool (a worktree copy failed)" in capsys.readouterr().out
 
 
 def test_update_warns_about_a_failing_test_after_a_copy_and_still_reinstalls(
@@ -548,18 +595,18 @@ def test_update_warns_about_a_failing_test_after_a_copy_and_still_reinstalls(
     ]
 
 
-def test_update_stops_before_pulling_when_a_source_is_not_on_main(
+def test_update_holds_a_source_that_is_not_on_main_without_pulling_it(
     project: Project, capsys: pytest.CaptureFixture[str]
 ) -> None:
     configure_sources(project)
     project.worktree("feat/a", "feat: a")
     project.run(branch="feat/a")
     git(project.repo, "switch", "-q", "-c", "elsewhere")
+    failed: dict[str, Reason] = {}
 
-    with pytest.raises(ExitReason) as stopped:
-        cli._pull_local_sources()
+    assert cli._pull_local_sources(failed) == set()
 
-    assert stopped.value.reason == "copy_blocked"
+    assert failed == {"tool": "copy_blocked"}
     assert "[tool] elsewhere is checked out, not main" in capsys.readouterr().out
     assert project.main_subjects() == []
 
