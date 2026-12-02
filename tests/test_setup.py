@@ -1199,6 +1199,7 @@ class TestRunSetup:
         assert held == {"core": "tool_install_failed"}
         assert not (tools_dir.parent / "pyproject-stamp").exists()
 
+    @pytest.mark.parametrize("env_has_script", [True, False])
     def test_an_update_stops_and_restores_the_script_a_failed_install_removed(
         self,
         tmp_path: Path,
@@ -1206,14 +1207,17 @@ class TestRunSetup:
         fake_subprocess: FakeSubprocess,
         monkeypatch: pytest.MonkeyPatch,
         capsys: pytest.CaptureFixture[str],
+        env_has_script: bool,
     ) -> None:
         self.fail_install(tools_dir, fake_subprocess, monkeypatch, None)
         script = tools_dir / "core" / "bin" / "core"
-        script.write_text("")
-        script.chmod(0o755)
+        if env_has_script:
+            script.write_text("")
+            script.chmod(0o755)
         entrypoint = tmp_path / "bin" / "core"
         entrypoint.parent.mkdir()
-        entrypoint.symlink_to(script)
+        entrypoint.write_text("")
+        entrypoint.chmod(0o755)
         (tools_dir / "core" / "uv-receipt.toml").write_text(
             f'[tool]\nentrypoints = [{{ name = "core", install-path = "{entrypoint}" }}]\n'
         )
@@ -1235,8 +1239,12 @@ class TestRunSetup:
         assert getattr(raised.value, "reason", None) == "tool_install_failed"
         assert marker.read_text() == "old"
         assert not (tmp_path / "pyproject-stamp").exists()
-        assert entrypoint.readlink() == script
-        assert "Update failed, restored the previous env." in capsys.readouterr().err
+        err = capsys.readouterr().err
+        if env_has_script:
+            assert entrypoint.readlink() == script
+            assert "Update failed, restored the previous env." in err
+        else:
+            assert f"The restored env is broken ({entrypoint} is missing)" in err
 
     def test_an_update_stops_when_a_failed_install_leaves_an_unstartable_env(
         self,
