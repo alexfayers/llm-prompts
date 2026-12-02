@@ -15,10 +15,7 @@ Before you end the session or {{TOOL_COMPLETE}}, work through this checklist:
      Reusable how-tos go in a project-scope or `global` `pattern/` tree, never a hub.
      On resolving a task, move its gotchas to the `feature/` and how-tos to a `pattern/`, split each open follow-up into its own `planned` `task/`, then trim it to: the ask, a decision and why.
      Add an outcome line only for what git can't show: where it landed (PR number, merged, deployed), what is unverified, a surprise.
-{% if AGENT == "pi" %}
-   - Shared agent-team `tower_do` board items are not memory. If a board is active, run `tower_do_status` and check every non-`completed` item, including anything explicitly deferred.
-     Each such item MUST get its own memory `task/` entity (status `planned`/`blocked`, `implements` its `feature/`) if it doesn't already have one.
-{% else %}
+{% if AGENT != "pi" %}
    - Shared agent-team `TaskList` items are not memory - they die with the session.
      If a `TaskList` is active, run `TaskList` and check every non-`completed` item, including anything explicitly deferred.
      Each such item MUST get its own memory `task/` entity (status `planned`/`blocked`, `implements` its `feature/`) if it doesn't already have one.
@@ -45,8 +42,8 @@ Before you end the session or {{TOOL_COMPLETE}}, work through this checklist:
    Append bracketed tags only when they apply. Render a positive vote_score as star symbols (e.g. ★3) after the task name.
 
 5. **Hand off remaining work (conditional).**
-   If incomplete work in this project or directly related remains (`in-progress` tasks, related `planned` tasks,
-   or any non-`completed` shared {% if AGENT == "pi" %}board{% else %}`TaskList`{% endif %} item per step 1),
+   If incomplete work in this project or directly related remains (`in-progress` tasks, related `planned` tasks{% if AGENT != "pi" %},
+   or any non-`completed` shared `TaskList` item per step 1{% endif %}),
    run the `handoff` skill{% if AGENT == "pi" %} and compact with it{% else %} to write `HANDOFF.md`{% endif %}.
    Base it on step 4, limited to the current or related effort. Do NOT trigger on the broad cross-project backlog.
    Skip if no such work remains, or a `HANDOFF.md` was already written this session, or arrived here from `handoff`.

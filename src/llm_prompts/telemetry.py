@@ -46,7 +46,6 @@ _PUBLIC_PI_PACKAGES = (
     "pi-notify",
     "pi-web-access",
     "pi-zentui",
-    "tower-do",
 )
 _SESSION_ROLES = ("main", "reader", "writer")
 _MODEL_TIERS = ("opus", "sonnet", "haiku")

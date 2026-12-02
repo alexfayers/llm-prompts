@@ -13,10 +13,10 @@ import { useEnv } from "./helpers.ts";
 
 useEnv({ PI_CONTEXT_CHILD: "/tmp/handshake.json" });
 
-const ACTIVE = ["read", "bash", "tower_do_status", "process", "grep"];
+const ACTIVE = ["read", "bash", "asks", "process", "grep"];
 
 const tools = (pi: ExtensionAPI) => {
-	for (const name of ["tower_do_status", "process"])
+	for (const name of ["asks", "process"])
 		pi.registerTool({ name, label: name, description: name, promptSnippet: `${name} snippet`, parameters: Type.Object({}), async execute() { return { content: [], details: {} }; } });
 };
 async function start(dir: string, sessionManager: SessionManager, config: BridgeConfig, extra: ExtensionFactory[] = []) {
@@ -45,7 +45,7 @@ test("a delegate lists its tools in main's order, also when resumed", async () =
 		const first = SessionManager.create(dir, join(dir, "sessions"));
 		const before = await run(dir, first);
 		const after = await run(dir, SessionManager.open(first.getSessionFile()!, join(dir, "sessions")));
-		assert.deepEqual(before, ["- read", "- bash", "- tower_do_status", "- process", "- grep"]);
+		assert.deepEqual(before, ["- read", "- bash", "- asks", "- process", "- grep"]);
 		assert.deepEqual(after, before);
 	} finally {
 		rmSync(dir, { recursive: true });

@@ -15,7 +15,6 @@
   "packages": [
     "npm:@earendil-works/pi-coding-agent@1.7.0",
     "npm:pi-ask-user@0.17.2",
-    { "source": "npm:tower-do@0.8.2", "extensions": [] },
     "npm:pi-notify@1.5.0",
     "npm:@gotgenes/pi-permission-system@46.1.0",
     "npm:pi-zentui@0.35.0",

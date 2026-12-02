@@ -28,14 +28,14 @@ describe("decide", () => {
 	});
 
 	test("a writer may use every tool main has but fork, asks and ask_user", () => {
-		for (const tool of ["sleep", "tower_do_patch", "reload_now", "some_extension_tool"]) assert.equal(decide(ROLES.writer, tool, {}, "/wt"), undefined);
+		for (const tool of ["sleep", "reload_now", "some_extension_tool"]) assert.equal(decide(ROLES.writer, tool, {}, "/wt"), undefined);
 		for (const tool of ["asks", "ask_user", "fork"]) assert.equal(decide(ROLES.writer, tool, {}, "/wt")?.block, true);
 	});
 
 	test("MCP tools follow the role's allowlist, including nested calls", () => {
 		assert.equal(decide(ROLES.reader, "mcp__memory__search_nodes", {}), undefined);
 		assert.match(decide(ROLES.reader, "mcp__memory__create_entities", {})?.reason ?? "", /may not use mcp__memory__create_entities/);
-		assert.match(decide(ROLES.reader, "tower_do", {})?.reason ?? "", /may not use tower_do/);
+		assert.match(decide(ROLES.reader, "write", {})?.reason ?? "", /may not use write/);
 	});
 
 	test("a writer or team may call every MCP tool main can, with any arguments", () => {
@@ -346,7 +346,7 @@ describe("orchestrate mode", () => {
 
 	test("with --orchestrate the top-level session may coordinate and call memory and the MCP tools llmPrompts.orchestrate.mcp names", async () => {
 		const ext = await main({ orchestrate: true }, { llmPrompts: { orchestrate: { mcp: ["mcp__tracker__get_*"] } } });
-		for (const toolName of ["fork", "fork_resume", "codemode", "sleep", "tower_do_status", "mcp__memory__create_entities", "mcp__tracker__get_task"]) assert.equal(await reason(ext, toolName), undefined);
+		for (const toolName of ["fork", "fork_resume", "codemode", "sleep", "asks", "mcp__memory__create_entities", "mcp__tracker__get_task"]) assert.equal(await reason(ext, toolName), undefined);
 		for (const toolName of ["mcp__semble__search", "mcp__tracker__update_task"]) assert.equal(await reason(ext, toolName), `role orchestrator may not use ${toolName}`);
 		assert.equal(await reason(await main(), "mcp__tracker__get_task"), "role orchestrator may not use mcp__tracker__get_task");
 	});

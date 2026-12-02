@@ -603,7 +603,11 @@ class TestPiPackages:
             manifest.write_text(json.dumps({"pi": {"packages": recorded}}))
         settings_path = home / ".pi" / "agent" / "settings.json"
         settings_path.parent.mkdir(parents=True)
-        packages = ["npm:pi-herdsman@0.47.1", "npm:pi-lsp-extension@1.3.0"]
+        packages = [
+            "npm:pi-herdsman@0.47.1",
+            "npm:pi-lsp-extension@1.3.0",
+            {"source": "npm:tower-do@0.8.2", "extensions": []},
+        ]
         settings_path.write_text(json.dumps({"packages": packages}), encoding="utf-8")
 
         _install(home, manifest)
@@ -2057,10 +2061,6 @@ class TestHerdsmanAgents:
         coordinator = _frontmatter(agents / "coordinator-sonnet-low.md")
         assert coordinator["tools"] == [
             "agent",
-            "tower_do",
-            "tower_do_patch",
-            "tower_do_status",
-            "tower_do_talk",
             "mcp__memory__*",
             "codemode",
         ]
