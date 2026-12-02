@@ -1,7 +1,8 @@
-// Folds old tool results and aborted turns into short stubs at the end of a run, keeping their full text fetchable with result_fetch.
-// Env: CONTEXT_FOLD (on to fold only after the prompt cache expired, run-end to also fold when a run ends, dry to only record what a run-end fold would fold, or off; default on), CONTEXT_FOLD_PENDING_TOKENS (tokens a fold must save, default 30000), CONTEXT_FOLD_KEEP_TOKENS (newest tokens never folded, default 40000), CONTEXT_FOLD_IDLE (on or off; default on), CONTEXT_FOLD_IDLE_MIN_TOKENS (tokens an idle fold must save, default 5000), PI_CACHE_RETENTION (long means a one hour cache, otherwise five minutes)
+// Folds old tool results and aborted turns into short stubs at the end of a run, and a fork report read with result_fetch to its OUTCOME line once a later user message follows it or the run ends, keeping their full text fetchable with result_fetch.
+// Env: CONTEXT_FOLD (on to fold old results only after the prompt cache expired, run-end to also fold them when a run ends, dry to only record what a run-end or report fold would fold, or off to fold nothing; on and run-end fold reports; default on), CONTEXT_FOLD_PENDING_TOKENS (tokens a fold must save, default 30000), CONTEXT_FOLD_KEEP_TOKENS (newest tokens never folded, default 40000), CONTEXT_FOLD_IDLE (on or off; default on), CONTEXT_FOLD_IDLE_MIN_TOKENS (tokens an idle fold must save, default 5000), PI_CACHE_RETENTION (long means a one hour cache, otherwise five minutes)
 import type { ContextEditableContent, ExtensionAPI, SessionBoundaryDraft } from "@earendil-works/pi-coding-agent";
 import { receiptEntryId } from "./already-seen.ts";
+import { parseOutcome } from "./pi-context/outcome.ts";
 import { HANDOFF_LINE } from "./result-cap.ts";
 
 type Block = { type: string; id?: string; name?: string; text?: string; thinking?: string; arguments?: unknown };
@@ -30,6 +31,7 @@ const ABORTED_ARGS_CHARS = 60;
 const ABORTED_TEXT_CHARS = 120;
 const ERROR_CHARS = 200;
 const NO_TEXT = "(reasoning omitted)";
+const FORK_REF = /^rc-fork-/;
 
 const edit = (targetId: string, text: string): SessionBoundaryDraft => ({ type: "context_edit", targetId, replacement: { content: [{ type: "text", text }] } });
 const tokens = (chars: number): number => Math.ceil(chars / CHARS_PER_TOKEN);
@@ -131,6 +133,23 @@ function applyPlan(messages: Message[], entries: Projected[], plan: FoldPlan): M
 	});
 }
 
+/** Folds each unedited result_fetch result of a fork report that a later user message follows, or every one at run end, down to the report's OUTCOME line and its ASK and DENIED lines. */
+function foldReports(entries: Projected[], branch: Entry[], runEnd: boolean): SessionBoundaryDraft[] {
+	const refs = new Map<string, unknown>();
+	for (const { messages } of entries) for (const message of messages) for (const block of message.role === "assistant" ? blocks(message) : []) if (block.name === "result_fetch" && block.id) refs.set(block.id, (block.arguments as { ref?: unknown })?.ref);
+	return entries.flatMap((entry, index) => {
+		const message = unedited(entry);
+		const ref = refs.get(message?.toolCallId ?? "");
+		if (message?.role !== "toolResult" || message.isError || textOf(message).length < MIN_RESULT_CHARS || typeof ref !== "string" || !FORK_REF.test(ref) || (!runEnd && !entries.slice(index + 1).some(({ messages }) => messages[0]?.role === "user"))) return [];
+		const report = branch.filter((candidate) => candidate.customType === "result-cap" && candidate.data?.ref === ref).at(-1)?.data?.text ?? "";
+		const outcome = parseOutcome(report);
+		if (!outcome) return [];
+		const handoff = report.split("\n").filter((line) => HANDOFF_LINE.test(line));
+		const line = `OUTCOME ${outcome.code}${outcome.notify ? " notify" : ""} ref:${outcome.ref}`;
+		return [edit(entry.sourceEntry.id, [`[fork report: ${line}; result_fetch({ref:"${ref}"}) resends it]`, ...handoff].join("\n"))];
+	});
+}
+
 function restoreDrafts(entries: Projected[], ids: string[]): SessionBoundaryDraft[] {
 	return entries.flatMap(({ sourceEntry }) =>
 		ids.includes(sourceEntry.id) && sourceEntry.message?.content ? [{ type: "context_edit" as const, targetId: sourceEntry.id, replacement: { content: sourceEntry.message.content as ContextEditableContent } }] : [],
@@ -144,6 +163,15 @@ export default function (pi: ExtensionAPI) {
 	let armed = false;
 	let lastRequestAt: number | undefined;
 	let idle: FoldPlan | undefined;
+	const recorded = new Set<string>();
+	const reportDrafts = (entries: Projected[], ctx: { sessionManager: { getBranch(): unknown } }, runEnd: boolean): SessionBoundaryDraft[] => {
+		const mode = process.env.CONTEXT_FOLD ?? DEFAULT_MODE;
+		if (mode === "off") return [];
+		const drafts = foldReports(entries, ctx.sessionManager.getBranch() as Entry[], runEnd).filter((draft) => draft.type !== "context_edit" || !recorded.has(draft.targetId));
+		const targets = drafts.flatMap((draft) => (draft.type === "context_edit" ? [draft.targetId] : []));
+		for (const id of targets) recorded.add(id);
+		return targets.length ? [...(mode === "dry" ? [] : drafts), { type: "custom", customType: "context-fold", data: { trigger: "report", mode, targets } }] : [];
+	};
 	const keepTokens = (): number => envNumber("CONTEXT_FOLD_KEEP_TOKENS", DEFAULT_KEEP_TOKENS);
 	pi.on("agent_start", () => {
 		armed = true;
@@ -168,6 +196,11 @@ export default function (pi: ExtensionAPI) {
 		return { messages };
 	});
 	pi.on("turn_end", (event, ctx) => {
+		if (event.outcome !== "completed") return;
+		const drafts = reportDrafts(event.context.contextEntries as unknown as Projected[], ctx, false);
+		return drafts.length ? { entries: [...event.entries, ...drafts] } : undefined;
+	});
+	pi.on("turn_end", (event, ctx) => {
 		const applied = idle;
 		idle = undefined;
 		if (event.outcome === "completed") unconfirmed = [];
@@ -185,7 +218,6 @@ export default function (pi: ExtensionAPI) {
 	pi.on("agent_before_settle", (event, ctx) => {
 		const mode = process.env.CONTEXT_FOLD ?? DEFAULT_MODE;
 		const entries = event.context.contextEntries as unknown as Projected[];
-		if (mode !== "run-end" && mode !== "dry") return;
 		if (event.outcome === "error" && unconfirmed.length) {
 			const reason = ([...event.context.contextMessages] as { errorMessage?: string }[]).reverse().find((message) => message.errorMessage)?.errorMessage ?? "";
 			const record = { type: "custom" as const, customType: "context-fold", data: { trigger: "revert", targets: unconfirmed } };
@@ -195,12 +227,16 @@ export default function (pi: ExtensionAPI) {
 			if (ctx.hasUI) ctx.ui.notify(`context-fold: reverted ${drafts.length} folded entries and stopped folding after a rejected request: ${reason.slice(0, ERROR_CHARS)}`, "warning");
 			return { entries: [...event.entries, ...drafts, record] };
 		}
-		if (stopped || event.outcome !== "completed") return;
-		const plan = planFold(entries, ctx.sessionManager.getBranch() as unknown as Entry[], { keepTokens: keepTokens(), skip: new Set(event.entries.flatMap((draft) => (draft.type === "context_edit" ? [draft.targetId] : []))) });
-		if (plan.savedTokens < envNumber("CONTEXT_FOLD_PENDING_TOKENS", DEFAULT_PENDING_TOKENS)) return;
+		if (event.outcome !== "completed") return;
+		const reports = reportDrafts(entries, ctx, true);
+		const withReports = reports.length ? { entries: [...event.entries, ...reports] } : undefined;
+		if (stopped || (mode !== "run-end" && mode !== "dry")) return withReports;
+		const proposed = [...event.entries, ...reports].flatMap((draft) => (draft.type === "context_edit" ? [draft.targetId] : []));
+		const plan = planFold(entries, ctx.sessionManager.getBranch() as unknown as Entry[], { keepTokens: keepTokens(), skip: new Set(proposed) });
+		if (plan.savedTokens < envNumber("CONTEXT_FOLD_PENDING_TOKENS", DEFAULT_PENDING_TOKENS)) return withReports;
 		const record = { type: "custom" as const, customType: "context-fold", data: { trigger: "run-end", mode, targets: plan.targets, savedTokens: plan.savedTokens, argChars: plan.argChars } };
 		if (mode === "run-end") unconfirmed = plan.drafts.flatMap((draft) => (draft.type === "context_edit" ? [draft.targetId] : []));
 		if (ctx.hasUI) ctx.ui.notify(`context-fold: ${mode === "run-end" ? "folded" : "would fold"} ${plan.targets.length} old tool results, saves ~${plan.savedTokens} tokens`, "info");
-		return { entries: [...event.entries, ...(mode === "run-end" ? plan.drafts : []), record] };
+		return { entries: [...event.entries, ...reports, ...(mode === "run-end" ? plan.drafts : []), record] };
 	});
 }
