@@ -28,6 +28,8 @@ from .network import run_with_retries, stderr_text
 from .setup import (
     _RELEASE_TAG,
     _UPDATE_INSTRUCTION,
+    CHECK_ATTEMPTS,
+    CHECK_TIMEOUT,
     GIT_TIMEOUT,
     SHIPPED_PATHS,
     TEST_TIMEOUT,
@@ -483,9 +485,10 @@ def _local_source_messages(
         run_with_retries(
             ["git", "-C", str(repo), "fetch", "--quiet", "--tags", "--force"],
             check=True,
+            attempts=CHECK_ATTEMPTS,
             capture_output=True,
             text=True,
-            timeout=GIT_TIMEOUT,
+            timeout=CHECK_TIMEOUT,
         )
         _FETCHED_REPOS.add(repo)
     if not point_upstream(repo, ref):

@@ -40,7 +40,7 @@ from llm_prompts.hooks import (
     _ReinstallDebouncer,
     refresh_update_check,
 )
-from llm_prompts.setup import _UPDATE_INSTRUCTION, GIT_TIMEOUT
+from llm_prompts.setup import _UPDATE_INSTRUCTION, CHECK_ATTEMPTS, CHECK_TIMEOUT
 from llm_prompts.size_guard import CHECKED_TARGETS, CheckResult, Violation
 from llm_prompts.size_limits import FINALS, NO_LAZY_CONTINUATIONS, RULE_BYTES
 
@@ -1595,11 +1595,10 @@ class TestUpdateCheckOnTaskStart:
         assert len(background) == 1
         assert failed is not None
         assert "[pkg] update check failed" in failed.notes[0]
-        assert {
-            kwargs["timeout"]
-            for argv, kwargs in fake_subprocess.calls
-            if "fetch" in argv
-        } == {GIT_TIMEOUT}
+        fetches = [kwargs for argv, kwargs in fake_subprocess.calls if "fetch" in argv]
+        assert [kwargs["timeout"] for kwargs in fetches] == [
+            CHECK_TIMEOUT
+        ] * CHECK_ATTEMPTS
 
     def test_source_credentials_reach_neither_the_cache_nor_the_automatic_update(
         self, tmp_path: Path, background: list[list[str]]
