@@ -40,14 +40,24 @@ describe("Registry", () => {
 		assert.equal(registryOf(), registryOf());
 	});
 
-	test("registryOf replaces a registry that an older version of the code left behind", () => {
+	test("registryOf keeps the runs of a registry an older class left behind and gives it the current methods", () => {
 		const holder = globalThis as { [key: symbol]: unknown };
 		const key = Symbol.for("pi-context.registry");
 		const current = holder[key];
-		holder[key] = { version: 0 };
+		class OldRegistry {
+			readonly version = 1;
+			private runs = new Map([["a", run("a")]]);
+			private listeners = new Set();
+		}
+		const old = new OldRegistry();
+		holder[key] = old;
 		try {
-			assert.ok(registryOf() instanceof Registry);
-			assert.equal(registryOf(), registryOf());
+			const registry = registryOf();
+			assert.equal<object>(registry, old);
+			assert.ok(registry instanceof Registry);
+			assert.equal(registryOf(), registry);
+			assert.deepEqual(registry.all().map((r) => r.id), ["a"]);
+			registry.unarchive("b");
 		} finally {
 			holder[key] = current;
 		}

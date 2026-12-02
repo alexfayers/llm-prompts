@@ -115,13 +115,10 @@ export function mainToolsContext(): Promise<MainTools | undefined> {
 	});
 }
 
-const REGISTRY_VERSION = 1;
-
 /** The file in a team's run dir where the team writes its members' state, for its lead's widget. */
 export const MEMBERS_FILE = "members.json";
 
 export class Registry {
-	readonly version = REGISTRY_VERSION;
 	private runs = new Map<string, Run>();
 	/** The restored runs `restore` did not keep, which `unarchive` brings back. */
 	private archived = new Map<string, Run>();
@@ -208,9 +205,11 @@ export class Registry {
 const KEY = Symbol.for("pi-context.registry");
 
 export function registryOf(): Registry {
-	const holder = globalThis as { [KEY]?: Registry };
+	const holder = globalThis as { [KEY]?: object };
 	const existing = holder[KEY];
-	return existing?.version === REGISTRY_VERSION ? existing : (holder[KEY] = new Registry());
+	if (!existing) return (holder[KEY] = new Registry());
+	if (!(existing instanceof Registry)) Object.setPrototypeOf(Object.assign(existing, { ...new Registry(), ...existing }), Registry.prototype);
+	return existing as Registry;
 }
 
 /** The registry when pi-context is loaded, without creating one. */
