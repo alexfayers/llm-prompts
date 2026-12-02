@@ -46,7 +46,7 @@
 | src/llm\_prompts/benchmark/transient.py                                  |       41 |        0 |    100% |           |
 | src/llm\_prompts/benchmark/types.py                                      |      234 |        0 |    100% |           |
 | src/llm\_prompts/claude\_models.py                                       |       23 |        0 |    100% |           |
-| src/llm\_prompts/cli.py                                                  |     1011 |       64 |     94% |126-127, 153-154, 161-174, 282-283, 303-308, 760, 763, 788, 815, 852, 860, 899, 1051, 1263-1265, 1278-1281, 1353-1362, 2002-2004, 2007-2013, 2025-2027, 2038-2044, 2054, 2059, 2071, 2305-2306, 2311 |
+| src/llm\_prompts/cli.py                                                  |     1011 |       64 |     94% |128-129, 155-156, 163-176, 284-285, 305-310, 763, 766, 791, 818, 855, 863, 902, 1054, 1266-1268, 1281-1284, 1356-1365, 2005-2007, 2010-2016, 2028-2030, 2041-2047, 2057, 2062, 2074, 2308-2309, 2314 |
 | src/llm\_prompts/clones.py                                               |      145 |       12 |     92% |75, 93-94, 127-129, 182-184, 248, 266-267 |
 | src/llm\_prompts/collection\_size.py                                     |      133 |        3 |     98% |295-296, 500 |
 | src/llm\_prompts/colors.py                                               |        6 |        0 |    100% |           |
@@ -93,7 +93,7 @@
 | src/llm\_prompts/services.py                                             |       13 |        0 |    100% |           |
 | src/llm\_prompts/settings.py                                             |       76 |        1 |     99% |       105 |
 | src/llm\_prompts/settings\_app.py                                        |      327 |       16 |     95% |71, 83, 107, 125, 184-185, 215, 243, 274, 300, 305-306, 336, 340, 379, 534 |
-| src/llm\_prompts/setup.py                                                |      556 |       29 |     95% |222, 320-324, 335-339, 355-362, 407, 456, 477-478, 524-525, 837-838, 984-985, 1123-1126, 1170-1171, 1174, 1257-1258 |
+| src/llm\_prompts/setup.py                                                |      558 |       29 |     95% |226, 324-328, 339-343, 359-366, 411, 460, 481-482, 528-529, 841-842, 988-989, 1127-1130, 1174-1175, 1178, 1261-1262 |
 | src/llm\_prompts/size\_guard.py                                          |      451 |       10 |     98% |363-364, 599-601, 636, 658, 662-664 |
 | src/llm\_prompts/size\_limits.py                                         |       67 |        1 |     99% |       155 |
 | src/llm\_prompts/size\_report.py                                         |      207 |        2 |     99% |  207, 209 |
@@ -169,7 +169,7 @@
 | tests/test\_github\_api.py                                               |      165 |        0 |    100% |           |
 | tests/test\_handoff\_block.py                                            |       14 |        0 |    100% |           |
 | tests/test\_home.py                                                      |      204 |        0 |    100% |           |
-| tests/test\_hooks.py                                                     |      885 |        0 |    100% |           |
+| tests/test\_hooks.py                                                     |      886 |        0 |    100% |           |
 | tests/test\_inspect\_range\_script.py                                    |       89 |        0 |    100% |           |
 | tests/test\_install.py                                                   |     1809 |        0 |    100% |           |
 | tests/test\_install\_agents.py                                           |      668 |        0 |    100% |           |
@@ -220,7 +220,7 @@
 | tests/watch/test\_runner.py                                              |      120 |        0 |    100% |           |
 | tests/watch/test\_watch\_cli.py                                          |       54 |        0 |    100% |           |
 | tests/worker\_share.py                                                   |       54 |        1 |     98% |        21 |
-| **TOTAL**                                                                | **42153** |  **800** | **98%** |           |
+| **TOTAL**                                                                | **42156** |  **800** | **98%** |           |
 
 
 ## Setup coverage badge
