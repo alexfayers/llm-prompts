@@ -329,7 +329,7 @@ export type DelegateOptions = {
 };
 
 /** Runs the role's session on a copy of the given entries with main's model, thinking level and directory, or as a cold worker with `model`, and returns its first turn. */
-export async function runDelegate(pi: ExtensionAPI, ctx: ExtensionContext, { role, mode, name, entries = [], message, signal, command, runId = newRunId(), model, mcp, forward, worktree, repo, cwd, files = path.join(getAgentDir(), "pi-context", randomUUID()), resume, stub, keep, continuable, onChild, onWarmup, onTurn }: DelegateOptions): Promise<Turn & Pick<Run, "lastRequestAt" | "context">> {
+export async function runDelegate(pi: ExtensionAPI, ctx: ExtensionToolContext, { role, mode, name, entries = [], message, signal, command, runId = newRunId(), model, mcp, forward, worktree, repo, cwd, files = path.join(getAgentDir(), "pi-context", randomUUID()), resume, stub, keep, continuable, onChild, onWarmup, onTurn }: DelegateOptions): Promise<Turn & Pick<Run, "lastRequestAt" | "context">> {
 	if (!ctx.model) throw new Error("Cannot start a delegate without a model.");
 	const session = resume && model ? sessionFileOf(files, true) : undefined;
 	if (resume && model && !session) throw new Error("The cold worker's session is gone.");
@@ -354,7 +354,7 @@ export async function runDelegate(pi: ExtensionAPI, ctx: ExtensionContext, { rol
 		const readMcp = [...settings.readMcp, ...readOnlyMcp(withReadMcp(role, settings.readMcp), pi.getAllTools())];
 		const allowed = withReadMcp(role, readMcp);
 		bridge = mcp && (await serveBridge({ role: allowed, execute: mcp }));
-		const main = bridge && describeMain(pi, ctx, model ? (role.name === "team" ? allowed : declaredRole(role)) : undefined);
+		const main = bridge && describeMain(pi, ctx, model ? (role.name === "team" ? allowed : declaredRole(role)) : undefined, readBridgeConfig(handshake)?.tools);
 		const route = main && bridge ? { ...main, socket: bridge.socket } : forward && narrowBridge(forward, allowed);
 		fs.writeFileSync(handshake, JSON.stringify({ role: role.name, ...(stub && { stub }), worktree, repo, inherited, ...(!model && warm), ...(model && started && { billedFrom: started.billedFrom, cacheKey: started.cacheKey }), readMcp, bridge: route, section: started ? started.section : (main || describeMain(pi, ctx)).section }), { mode: 0o600 });
 		if (model) fs.writeFileSync(cardFile, COLD_CARD, { mode: 0o600 });
