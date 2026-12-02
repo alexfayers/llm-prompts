@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import sys
 import tomllib
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -17,6 +19,11 @@ from llm_prompts import cli, network, repos, setup
 from llm_prompts.exit_reason import Reason
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
+_REAL_RUN = subprocess.run
+
+
+def _last_good(tools_dir: Path) -> Path:
+    return tools_dir.with_name(f".{tools_dir.name}-last-good") / "core"
 
 
 @pytest.fixture(autouse=True)
@@ -726,6 +733,258 @@ class TestRunSetup:
 
         assert fake_subprocess.matching("uv", "tool", "install")
 
+    @pytest.mark.usefixtures("own_package")
+    @pytest.mark.parametrize(
+        ("tool_filter", "upgrade_code", "install_code", "startup_code", "reason"),
+        [
+            ("cli", 0, 1, 0, "tool_install_failed"),
+            (None, 1, 1, 0, "tool_install_failed"),
+            (None, 0, 0, 1, "tool_unstartable"),
+        ],
+        ids=["install", "upgrade", "self-test"],
+    )
+    def test_failed_update_restores_the_env_it_replaced(
+        self,
+        tools_dir: Path,
+        fake_subprocess: FakeSubprocess,
+        tool_filter: str | None,
+        upgrade_code: int,
+        install_code: int,
+        startup_code: int,
+        reason: str,
+    ) -> None:
+        marker = tools_dir / "core" / "version"
+        marker.write_text("old")
+        _last_good(tools_dir).mkdir(parents=True)
+        (_last_good(tools_dir) / "version").write_text("stale")
+
+        def replace_env(code: int) -> Callable[..., subprocess.CompletedProcess[str]]:
+            def run(argv: list[str], kwargs: Any) -> subprocess.CompletedProcess[str]:
+                marker.write_text("new")
+                return subprocess.CompletedProcess(argv, code, "", "")
+
+            return run
+
+        fake_subprocess.on(
+            "uv", "tool", "upgrade", side_effect=replace_env(upgrade_code)
+        )
+        fake_subprocess.on(
+            "uv", "tool", "install", side_effect=replace_env(install_code)
+        )
+        fake_subprocess.on_match(
+            lambda argv: argv[0] == str(tools_dir / "core" / "bin" / "python"),
+            returncode=[0, startup_code, startup_code, 0],
+        )
+
+        with pytest.raises(SystemExit) as raised:
+            setup.run_setup(tool_filter)
+
+        assert getattr(raised.value, "reason", None) == reason
+        assert marker.read_text() == "old"
+        assert not _last_good(tools_dir).exists()
+
+    @pytest.mark.usefixtures("own_package")
+    def test_failed_update_after_a_cut_short_one_restores_the_copy_saved_before_it(
+        self, tools_dir: Path, fake_subprocess: FakeSubprocess
+    ) -> None:
+        marker = tools_dir / "core" / "version"
+        marker.write_text("broken")
+        _last_good(tools_dir).mkdir(parents=True)
+        (_last_good(tools_dir) / "version").write_text("good")
+        fake_subprocess.on("uv", "tool", "install", returncode=1)
+        fake_subprocess.on_match(
+            lambda argv: argv[0] == str(tools_dir / "core" / "bin" / "python"),
+            returncode=[1, 0],
+        )
+
+        with pytest.raises(SystemExit):
+            setup.run_setup("cli")
+
+        assert marker.read_text() == "good"
+
+    @pytest.mark.usefixtures("own_package")
+    @pytest.mark.parametrize(
+        ("break_restore", "fix"),
+        [
+            ("copy-gone", "Please reinstall it with: uv tool install"),
+            ("entrypoint-gone", "Please reinstall it with: uv tool install"),
+            ("rename-fails", "Run `llm-prompts-recover`, or reinstall it with"),
+        ],
+    )
+    def test_failed_restore_keeps_the_update_error_and_names_the_fix(
+        self,
+        tmp_path: Path,
+        tools_dir: Path,
+        fake_subprocess: FakeSubprocess,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        break_restore: str,
+        fix: str,
+    ) -> None:
+        entrypoint = tmp_path / "bin" / "core"
+        entrypoint.parent.mkdir()
+        entrypoint.write_text("")
+        entrypoint.chmod(0o755)
+        (tools_dir / "core" / "uv-receipt.toml").write_text(
+            f'[tool]\nentrypoints = [{{ name = "core", install-path = "{entrypoint}" }}]\n'
+        )
+
+        def break_it(argv: list[str], kwargs: Any) -> subprocess.CompletedProcess[str]:
+            if break_restore == "copy-gone":
+                shutil.rmtree(_last_good(tools_dir))
+            elif break_restore == "entrypoint-gone":
+                entrypoint.unlink()
+            return subprocess.CompletedProcess(argv, 1, "", "")
+
+        rename = Path.rename
+
+        def cross_device(self: Path, target: Path) -> Path:
+            if self == _last_good(tools_dir):
+                raise OSError(18, "Invalid cross-device link")
+            return rename(self, target)
+
+        if break_restore == "rename-fails":
+            monkeypatch.setattr(Path, "rename", cross_device)
+        fake_subprocess.on("uv", "tool", "install", side_effect=break_it)
+
+        with pytest.raises(SystemExit) as raised:
+            setup.run_setup("cli")
+
+        assert getattr(raised.value, "reason", None) == "tool_install_failed"
+        assert fix in capsys.readouterr().err
+        assert (tools_dir / "core" / "uv-receipt.toml").exists()
+
+    @pytest.mark.usefixtures("own_package")
+    def test_copy_sits_next_to_the_real_tools_dir_when_it_is_a_symlink(
+        self,
+        tmp_path: Path,
+        tools_dir: Path,
+        fake_subprocess: FakeSubprocess,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        real = tmp_path / "real" / "uv-tools"
+        real.parent.mkdir()
+        tools_dir.rename(real)
+        link = tmp_path / "link"
+        link.symlink_to(real)
+        monkeypatch.setattr(setup, "_uv_tools_dir", lambda: link)
+        copies: list[bool] = []
+
+        def install(argv: list[str], kwargs: Any) -> subprocess.CompletedProcess[str]:
+            copies.append(_last_good(real).is_dir())
+            return subprocess.CompletedProcess(argv, 1, "", "")
+
+        fake_subprocess.on("uv", "tool", "install", side_effect=install)
+
+        with pytest.raises(SystemExit):
+            setup.run_setup("cli")
+
+        assert copies == [True]
+        assert not _last_good(link).parent.exists()
+
+    def test_an_error_after_the_install_keeps_the_new_env(
+        self,
+        tools_dir: Path,
+        fake_subprocess: FakeSubprocess,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        marker = tools_dir / "core" / "version"
+        marker.write_text("old")
+
+        def upgrade(argv: list[str], kwargs: Any) -> subprocess.CompletedProcess[str]:
+            marker.write_text("new")
+            return subprocess.CompletedProcess(argv, 0, "", "")
+
+        fake_subprocess.on("uv", "tool", "upgrade", side_effect=upgrade)
+        monkeypatch.setattr(
+            "llm_prompts.telemetry_core.record_public_sources",
+            MagicMock(side_effect=OSError("boom")),
+        )
+
+        with pytest.raises(OSError, match="boom"):
+            setup.run_setup()
+
+        assert marker.read_text() == "new"
+
+    def test_a_good_update_removes_the_recover_script(
+        self, tmp_path: Path, tools_dir: Path
+    ) -> None:
+        entrypoint = tmp_path / "bin" / "core"
+        entrypoint.parent.mkdir()
+        entrypoint.write_text("")
+        entrypoint.chmod(0o755)
+        (tools_dir / "core" / "uv-receipt.toml").write_text(
+            f'[tool]\nentrypoints = [{{ name = "core", install-path = "{entrypoint}" }}]\n'
+        )
+
+        setup.run_setup()
+
+        assert not (tmp_path / "bin" / "llm-prompts-recover").exists()
+
+    def test_update_runs_without_a_copy_when_the_env_cannot_be_copied(
+        self,
+        tools_dir: Path,
+        fake_subprocess: FakeSubprocess,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        def full_disk(source: Path, destination: Path, **kwargs: Any) -> None:
+            destination.mkdir()
+            raise OSError(28, "No space left on device")
+
+        monkeypatch.setattr(shutil, "copytree", full_disk)
+
+        setup.run_setup()
+
+        assert fake_subprocess.matching("uv", "tool", "upgrade")
+        assert "No space left on device" in capsys.readouterr().err
+        assert sorted(p.name for p in tools_dir.iterdir()) == ["core"]
+        assert not list(_last_good(tools_dir).parent.glob("*"))
+
+    @staticmethod
+    def prepare_recover(tmp_path: Path, tools_dir: Path) -> Path:
+        env_dir = tools_dir / "core"
+        bin_dir = tmp_path / "bin"
+        (env_dir / "uv-receipt.toml").write_text(
+            '[tool]\nrequirements = [{ name = "core" }, { name = "cli" }]\n'
+            f'entrypoints = [{{ name = "core", install-path = "{bin_dir / "core"}" }},'
+            ' { name = "cli" }]\n'
+        )
+        bin_dir.mkdir()
+        (env_dir / "bin").mkdir()
+        (env_dir / "bin" / "python").write_text("#!/bin/sh\n")
+        (env_dir / "bin" / "python").chmod(0o755)
+        (env_dir / "version").write_text("old")
+        setup._snapshot(env_dir, _last_good(tools_dir))
+        (env_dir / "version").write_text("new")
+        return bin_dir / "llm-prompts-recover"
+
+    @pytest.mark.real_io
+    def test_recover_script_restores_the_env_an_interrupted_update_replaced(
+        self, tmp_path: Path, tools_dir: Path, fake_subprocess: FakeSubprocess
+    ) -> None:
+        _REAL_RUN([self.prepare_recover(tmp_path, tools_dir)], check=True)
+
+        assert (tools_dir / "core" / "version").read_text() == "old"
+        assert not _last_good(tools_dir).exists()
+
+    @pytest.mark.real_io
+    def test_recover_script_fails_and_keeps_the_copy_when_the_env_cannot_be_removed(
+        self, tmp_path: Path, tools_dir: Path, fake_subprocess: FakeSubprocess
+    ) -> None:
+        script = self.prepare_recover(tmp_path, tools_dir)
+        locked = tools_dir / "core" / "locked"
+        locked.mkdir()
+        (locked / "file").write_text("")
+        locked.chmod(0o500)
+        try:
+            result = _REAL_RUN([script], capture_output=True, text=True)
+        finally:
+            locked.chmod(0o700)
+
+        assert result.returncode != 0
+        assert (_last_good(tools_dir) / "version").read_text() == "old"
+
     @pytest.mark.parametrize(("installed", "installs"), [("v1", 1), ("v2", 0)])
     def test_installed_release_differing_from_the_pin_forces_an_install(
         self,
@@ -868,6 +1127,37 @@ class TestRunSetup:
 
         assert getattr(raised.value, "reason", None) == "held_source_needs_install"
         assert not fake_subprocess.matching("uv", "tool", "install")
+        assert not _last_good(tools_dir).exists()
+
+    @pytest.mark.parametrize("held", [None, {}], ids=["raise", "record"])
+    def test_a_failed_upgrade_that_stops_on_a_held_source_restores_the_env_it_broke(
+        self,
+        tools_dir: Path,
+        fake_subprocess: FakeSubprocess,
+        monkeypatch: pytest.MonkeyPatch,
+        held: dict[str, Reason] | None,
+    ) -> None:
+        monkeypatch.setattr(setup, "_git_dependencies", lambda tools: ["dep"])
+        marker = tools_dir / "core" / "version"
+        marker.write_text("old")
+        problem: list[str] = []
+        monkeypatch.setattr(
+            setup, "_startup_problem", lambda env: problem[0] if problem else None
+        )
+
+        def break_env(argv: list[str], kwargs: Any) -> subprocess.CompletedProcess[str]:
+            marker.write_text("new")
+            problem.append("broken")
+            return subprocess.CompletedProcess(argv, 1, "", "")
+
+        fake_subprocess.on("uv", "tool", "upgrade", side_effect=break_env)
+
+        with pytest.raises(SystemExit) as raised:
+            setup.run_setup(hold={"dep"}, held=held)
+
+        assert getattr(raised.value, "reason", None) == "held_source_needs_install"
+        assert marker.read_text() == "old"
+        assert not _last_good(tools_dir).exists()
 
     def test_an_update_keeps_the_env_when_a_full_install_would_fetch_a_held_source(
         self,
@@ -909,6 +1199,44 @@ class TestRunSetup:
         assert held == {"core": "tool_install_failed"}
         assert not (tools_dir.parent / "pyproject-stamp").exists()
 
+    def test_an_update_stops_and_restores_when_a_failed_install_removed_a_script(
+        self,
+        tmp_path: Path,
+        tools_dir: Path,
+        fake_subprocess: FakeSubprocess,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        self.fail_install(tools_dir, fake_subprocess, monkeypatch, None)
+        entrypoint = tmp_path / "bin" / "core"
+        entrypoint.parent.mkdir()
+        entrypoint.write_text("")
+        entrypoint.chmod(0o755)
+        (tools_dir / "core" / "uv-receipt.toml").write_text(
+            f'[tool]\nentrypoints = [{{ name = "core", install-path = "{entrypoint}" }}]\n'
+        )
+        marker = tools_dir / "core" / "version"
+        marker.write_text("old")
+
+        def half_install(
+            argv: list[str], kwargs: Any
+        ) -> subprocess.CompletedProcess[str]:
+            marker.write_text("new")
+            entrypoint.unlink()
+            return subprocess.CompletedProcess(argv, 1, "", "")
+
+        fake_subprocess.on("uv", "tool", "install", side_effect=half_install)
+
+        with pytest.raises(SystemExit) as raised:
+            setup.run_setup("cli", held={})
+
+        assert getattr(raised.value, "reason", None) == "tool_install_failed"
+        assert marker.read_text() == "old"
+        assert not (tmp_path / "pyproject-stamp").exists()
+        assert f"The restored env is broken ({entrypoint} is missing)" in (
+            capsys.readouterr().err
+        )
+
     def test_an_update_stops_when_a_failed_install_leaves_an_unstartable_env(
         self,
         tools_dir: Path,
@@ -948,6 +1276,26 @@ class TestRunSetup:
         assert uninstall == ["uv", "tool", "uninstall", "cli"]
         assert reinstall == install
         assert "[cli] removed old tool env" in capsys.readouterr().out
+
+    def test_failed_reinstall_after_removing_member_envs_keeps_the_new_env(
+        self, tools_dir: Path, fake_subprocess: FakeSubprocess
+    ) -> None:
+        (tools_dir / "cli").mkdir()
+        marker = tools_dir / "core" / "version"
+        marker.write_text("old")
+
+        def install(argv: list[str], kwargs: Any) -> subprocess.CompletedProcess[str]:
+            code = 1 if marker.read_text() == "new" else 0
+            marker.write_text("new")
+            return subprocess.CompletedProcess(argv, code, "", "")
+
+        fake_subprocess.on("uv", "tool", "install", side_effect=install)
+
+        with pytest.raises(SystemExit):
+            setup.run_setup("core")
+
+        assert marker.read_text() == "new"
+        assert not _last_good(tools_dir).exists()
 
     def test_upgrade_run_retries_removing_a_leftover_member_env(
         self, tools_dir: Path, fake_subprocess: FakeSubprocess

@@ -53,6 +53,7 @@ test = "just test"  # optional, local checkouts: run after update rebases local 
   `update` stashes uncommitted edits and untracked files while it syncs and restores them after. Edits that conflict stay in the stash, and `update` prints how to reapply them.
 - `setup` and `update` stop while an installed copy has edits a reinstall would lose.
 - When a source, a plugin or the tool env cannot update, `update` keeps it at its installed version and updates the rest. It then prints `Updated except:` with each cause and exits 3.
+- When a reinstall leaves the tools unable to start or missing a script, `setup` and `update` put back the previous install. If an update is killed before it ends, run `llm-prompts-recover` to put it back.
 - `test` runs after `update` changes a local main. A failure or a timeout only prints a warning with how to undo it.
 - `llm-prompts settings --check` prints every key with its default and the telemetry install id.
 
