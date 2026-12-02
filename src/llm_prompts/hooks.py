@@ -88,9 +88,7 @@ def _predicted_content(
         The predicted post-edit content, or None when the call cannot be
         reconstructed faithfully: a write whose diff is not one
         `diff_envelope` block, or an edit with no blocks or a block whose
-        SEARCH text is empty, absent or repeated. shortcut: Claude Code, Kiro
-        and Antigravity edits arrive with an empty SEARCH, so they return
-        None until cline-hooks puts the old text into SEARCH.
+        SEARCH text is empty, absent or repeated.
     """
     diff = parameters.get("diff")
     if not isinstance(diff, str):

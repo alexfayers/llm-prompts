@@ -8,7 +8,7 @@ import os
 import subprocess
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import ExitStack, nullcontext
 from functools import partial
 from pathlib import Path
@@ -19,6 +19,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 from cline_hooks.core.payload import diff_envelope
 from cline_hooks.core.plugin import HookResult
+from cline_hooks.settings import load_settings
+from cline_hooks.state.paths import get_data_dir
 from conftest import VERSION_KEYS, FakeSubprocess, spooled_events
 
 from llm_prompts import auto_update
@@ -751,6 +753,75 @@ class TestPromptSizeGate:
         assert not _looks_like_prompt_source(path)
 
 
+_GATED_RULE = Path(__file__).parents[1] / (
+    "src/llm_prompts/prompts/shared/rules/000-rule-precedence.md"
+)
+
+
+@pytest.mark.real_io
+@pytest.mark.parametrize(
+    ("frontend", "payload"),
+    [
+        (
+            "pi",
+            lambda old, new: {
+                "hook_event_name": "tool_call",
+                "tool_name": "edit",
+                "tool_input": {
+                    "path": str(_GATED_RULE),
+                    "edits": [{"oldText": old, "newText": new}],
+                },
+            },
+        ),
+        (
+            "claude-code",
+            lambda old, new: {
+                "hook_event_name": "PreToolUse",
+                "tool_name": "Edit",
+                "tool_input": {
+                    "file_path": str(_GATED_RULE),
+                    "old_string": old,
+                    "new_string": new,
+                },
+            },
+        ),
+        (
+            "opencode",
+            lambda old, new: {
+                "hook_event_name": "tool.execute.before",
+                "tool_name": "edit",
+                "tool_input": {
+                    "path": str(_GATED_RULE),
+                    "oldString": old,
+                    "newString": new,
+                },
+            },
+        ),
+    ],
+)
+def test_agent_edit_breaching_a_prompt_size_limit_is_blocked(
+    frontend: str, payload: Callable[[str, str], dict[str, Any]], tmp_path: Path
+) -> None:
+    current = _GATED_RULE.read_text(encoding="utf-8")
+    call = payload(current, current + "x" * FINALS[RULE_BYTES] + "\n")
+    completed = subprocess.run(
+        [sys.executable, "-m", "cline_hooks"],
+        input=json.dumps({**call, "cwd": str(tmp_path), "session_id": "s"}) + "\n",
+        env={
+            **os.environ,
+            "HOME": str(tmp_path),
+            "XDG_STATE_HOME": str(tmp_path / "state"),
+            "CLINE_HOOKS_FRONTEND": frontend,
+        },
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert completed.returncode == 2
+    assert RULE_BYTES in completed.stdout + completed.stderr
+
+
 _PI_SPEC = SimpleNamespace(name="pi")
 
 
@@ -824,11 +895,15 @@ class TestUpdateCheckOnTaskStart:
     @pytest.fixture
     def data_dirs(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> tuple[Path, Path]:
+    ) -> Iterator[tuple[Path, Path]]:
         old, new = tmp_path / "old", tmp_path / "new"
         monkeypatch.setenv("XDG_DATA_HOME", str(old))
         monkeypatch.setenv("CLINE_HOOKS_DATA_DIR", str(new))
-        return old / "cline-hooks", new
+        load_settings.cache_clear()
+        get_data_dir.cache_clear()
+        yield old / "cline-hooks", new
+        load_settings.cache_clear()
+        get_data_dir.cache_clear()
 
     def test_task_start_writes_its_stamp_to_the_cline_hooks_data_dir(
         self, data_dirs: tuple[Path, Path], background: list[list[str]]

@@ -52,7 +52,7 @@ description: Coding guidelines to follow when generating, reviewing, or modifyin
   If you cannot reproduce it, MUST say so and keep investigating. MUST NOT ship a speculative fix and claim it resolved.
 - MUST verify an integration feature against the real target, not just a stub. MUST probe read-only first (--dry-run, stat before/after), run the real path, and name the stub-tested parts.
 - For a change that adds or moves UI, MUST render and view the page before claiming done. MUST resolve a plan-flagged layout risk in the design, not defer it.
-- MUST add tests only for new behaviour or a reported bug. A refactor MUST rely on existing tests. If none covers it, MUST add one test through its public entry point.
+- MUST add tests only for a new goal or a reported bug, per the testing rules. A refactor MUST rely on existing tests, or add one if none covers it.
   MUST decline a reviewer's test request that conflicts with these rules and say why.
 - When delegating test-writing, MUST say the motivating real-world case stays out of the suite.
 - MUST NOT predict a runnable tool's output (linter, type checker, tests, --help) - run it and read it.
