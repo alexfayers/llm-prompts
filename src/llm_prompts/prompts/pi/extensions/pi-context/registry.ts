@@ -123,6 +123,8 @@ export const MEMBERS_FILE = "members.json";
 export class Registry {
 	readonly version = REGISTRY_VERSION;
 	private runs = new Map<string, Run>();
+	/** The restored runs `restore` did not keep, which `unarchive` brings back. */
+	private archived = new Map<string, Run>();
 	private listeners = new Set<(run: Run) => void>();
 
 	/** `membersFile` is where every change writes the runs, for the process that started this one. */
@@ -164,14 +166,28 @@ export class Registry {
 		return () => void this.listeners.delete(listener);
 	}
 
-	/** Replaces the runs with the saved records that `keep` accepts once the live ones are lost, where the last record of a run wins. Returns the runs that were still live in them, now lost. */
+	/** Replaces the runs with the saved records that `keep` accepts once the live ones are lost, where the last record of a run wins, and archives the rest. Returns the runs that were still live in them, now lost. */
 	restore(records: Run[], keep: (run: Run) => boolean = () => true): Run[] {
 		this.runs.clear();
+		this.archived.clear();
 		for (const record of records) this.runs.set(record.id, { ...record });
 		const lost = this.live();
 		for (const run of lost) run.state = "lost";
-		for (const run of this.all()) if (!keep(run)) this.runs.delete(run.id);
+		for (const run of this.all()) if (!keep(run)) {
+			this.archived.set(run.id, run);
+			this.runs.delete(run.id);
+		}
 		return lost;
+	}
+
+	/** Moves the archived runs named `name` back into the runs, so a finished one can continue, unless a kept run has that name. */
+	unarchive(name: string): void {
+		if (this.all().some((run) => run.name === name)) return;
+		for (const run of this.archived.values()) {
+			if (run.name !== name) continue;
+			this.archived.delete(run.id);
+			this.runs.set(run.id, run);
+		}
 	}
 
 	private notify(run: Run) {

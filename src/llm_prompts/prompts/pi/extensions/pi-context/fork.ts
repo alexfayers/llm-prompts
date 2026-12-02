@@ -710,6 +710,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 			sweepFinished();
 			if (params.mode !== undefined && (params.model !== undefined || params.from !== undefined)) throw new Error(`mode cold starts on your model: drop ${params.model !== undefined ? "model" : "from"}`);
 			if (params.from !== undefined && params.model !== undefined) throw new Error("from runs at the source's model and effort: drop model");
+			if (params.from !== undefined) registry.unarchive(params.from);
 			const source = (params as { [STUB_SOURCE]?: Run & { files: string } })[STUB_SOURCE] ?? (params.from === undefined ? undefined : finishedRun(registry.all(), params.from));
 			if (source) await background.ended(source.id);
 			const role: Role = ROLES[params.role ?? (source?.role as keyof typeof ROLES | undefined) ?? "reader"];
@@ -835,6 +836,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 	/** Gives a finished run a new task on its own session, model and role, in the background. */
 	async function continueRun(ctx: ExtensionToolContext, name: string, task: string, toolCallId: string) {
 		sweepFinished();
+		registry.unarchive(name);
 		const run = finishedRun(registry.all(), name);
 		const context = run.context ?? 0;
 		if (context > WARM_FORK_MAX_TOKENS) throw new Error(`fork ${run.name} holds ~${thousands(context)} tokens, over ${thousands(WARM_FORK_MAX_TOKENS)}: start a fresh fork instead`);
@@ -914,6 +916,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 			recordMainTools(ctx, toolCallId);
 			assertMayFork();
 			const isLiveFork = registry.live().some((run) => !run.stub && run.name === params.name);
+			registry.unarchive(params.name);
 			if (!isLiveFork && registry.all().some((run) => run.name === params.name && canContinue(run))) return continueRun(ctx, params.name, params.message, toolCallId);
 			const held = await background.steer(params.name, isLiveFork ? withNamedRefs(ctx.sessionManager.getBranch(), params.message) : params.message);
 			return { content: [{ type: "text", text: held ?? `steered fork ${params.name}` }], details: { name: params.name } };

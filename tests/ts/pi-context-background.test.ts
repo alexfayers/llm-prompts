@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, mock, test } from "node:test";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { useEnv } from "./helpers.ts";
 import { openAsks } from "../../src/llm_prompts/prompts/pi/extensions/pending-asks.ts";
-import { Background, registerBackgroundHooks, renderResults, useBoardCapacity } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/background.ts";
+import { Background, RECENT_RUNS_KEPT, registerBackgroundHooks, renderResults, useBoardCapacity } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/background.ts";
 import { LiveView } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/live-view.ts";
 import { Registry, type Run } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/registry.ts";
 
@@ -347,6 +347,18 @@ describe("hooks", () => {
 		));
 		fs.rmSync(files, { recursive: true });
 		assert.deepEqual(registry.all().map((r) => r.id), ["unread", "warm"]);
+	});
+
+	test("a new session keeps only the newest finished runs, and archives older ones to continue", () => {
+		const files = fs.mkdtempSync(path.join(os.tmpdir(), "bound-"));
+		fs.writeFileSync(path.join(files, "seed.jsonl"), "");
+		const newer = Array.from({ length: RECENT_RUNS_KEPT }, (_, index) => run(`n${index}`, { state: "done", files }));
+		handlers.session_start({ reason: "startup" }, session(run("old", { state: "done", files }), ...newer));
+		fs.rmSync(files, { recursive: true });
+		assert.equal(registry.get("old"), undefined);
+		assert.equal(registry.all().length, RECENT_RUNS_KEPT);
+		registry.unarchive("old");
+		assert.equal(registry.get("old")?.state, "done");
 	});
 
 	test("a session whose pi is stale stops saving and does not break the registry", () => {

@@ -21,6 +21,13 @@ describe("Registry", () => {
 		assert.equal(registry.update("nope", { state: "done" }), undefined);
 	});
 
+	test("unarchive leaves an archived run behind a kept run of the same name", () => {
+		const registry = new Registry();
+		registry.restore([run("old", { name: "w", state: "done" }), run("new", { name: "w", state: "done" })], (r) => r.id === "new");
+		registry.unarchive("w");
+		assert.deepEqual(registry.all().map((r) => r.id), ["new"]);
+	});
+
 	test("restores saved records: the last record per run wins and a run that was running or landing is lost", () => {
 		const restored = new Registry();
 		const lost = restored.restore([run("a"), run("b"), run("a", { state: "done" }), run("c", { state: "landing" }), run("d", { state: "blocked" })]);

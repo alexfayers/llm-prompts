@@ -330,9 +330,12 @@ const RUN_TYPE = "pi-context-run";
 const lostNote = ({ endedBy, worktree, task, files, name }: Run) =>
 	`${endedBy === "reload" ? "a /reload ended it" : "its session ended"} before it finished.${worktree ? ` Its worktree ${worktree} is kept.` : ""}${files ? ` fork_resume ${name} continues it.` : ""} Task: ${task}`;
 
-/** Whether a restored run is still needed: unread, or with files a `fork_resume` continues from. */
-const isRetained = (run: Run): boolean =>
-	isLive(run) || Boolean(run.unread || run.queued) || Boolean(run.files && sessionFileOf(run.files, Boolean(run.model)));
+/** How many of the newest restored runs stay in the registry to continue; `Registry.unarchive` brings back an older one. */
+export const RECENT_RUNS_KEPT = 50;
+
+/** Whether a restored run stays in the registry: live, unread, queued, or lost or among `recent` with files a `fork_resume` continues from. */
+const isRetained = (run: Run, recent: Set<string>): boolean =>
+	isLive(run) || Boolean(run.unread || run.queued) || ((run.state === "lost" || recent.has(run.id)) && Boolean(run.files && sessionFileOf(run.files, Boolean(run.model))));
 
 /** Hooks that deliver the digest, hold a session without a UI, and save and restore the runs across sessions. */
 export function registerBackgroundHooks(pi: ExtensionAPI, background: Background, registry: Registry = registryOf()) {
@@ -351,7 +354,9 @@ export function registerBackgroundHooks(pi: ExtensionAPI, background: Background
 		const entries = ctx.sessionManager.getEntries();
 		const latest = new Map<string, Run>();
 		for (const entry of entries) if (entry.type === "custom" && entry.customType === RUN_TYPE && isOwnRun(entry.data as Run)) latest.set((entry.data as Run).id, entry.data as Run);
-		const lost = registry.restore([...latest.values()], isRetained);
+		const runs = [...latest.values()];
+		const recent = new Set(runs.slice(-RECENT_RUNS_KEPT).map((run) => run.id));
+		const lost = registry.restore(runs, (run) => isRetained(run, recent));
 		for (const run of lost) {
 			save(run);
 			if (event.reason === "reload" && reloadRequested() && run.endedBy === "reload" && canResume(run)) continue;
