@@ -41,13 +41,12 @@ then {% if AGENT == "pi" %}present the plan{% else %}`EnterPlanMode`{% endif %}.
 - SHOULD run review agents alongside implementation, push bulk read-only work (audits, memory review, summaries) to subagents, and make about one {{TOOL_AGENT}} call per 50 turns.
 {% endif %}
 
+{% if AGENT == "claude-code" %}
 ## Scope discipline during execution
 
-{% if AGENT == "claude-code" %}
 - MUST NOT assume a broad mandate from a narrow request.
-{% endif %}
-- 2+ asks: MUST {% if AGENT == "pi" %}create one memory `task/` entity each{% else %}`TaskCreate` one entry each{% endif %} before starting.
 
+{% endif %}
 ## Session scope discipline
 
 - Keep a session to one coherent change.
