@@ -10,7 +10,7 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
-from . import size_guard, telemetry
+from . import github_api, size_guard, telemetry
 from .benchmark.agents import AGENTS
 from .benchmark.agents.adapter import ModelNotSet
 from .benchmark.scenarios.checks.judge import JudgeMissing, judge_harness, require_judge
@@ -20,6 +20,8 @@ from .guards.receipts import add_review, review_key
 from .install import prompts_dir
 from .network import run_with_retries
 from .render_template import render_template
+from .watch.core.runner import EXIT_TIMEOUT, watch
+from .watch.sources.github_pr import GithubPrSource
 
 
 def _gh(repo: Path, *args: str) -> str:
@@ -31,6 +33,8 @@ def _gh(repo: Path, *args: str) -> str:
 
 MAX_FIX_ROUNDS = 5
 AGENT_TIMEOUT_S = 1800
+CI_TIMEOUT_S = 1800
+CI_UNTILS = ["ci", "blocked"]
 CLEAN_VERDICT = re.compile(
     r"\A\s*OUTCOME[^\n]*\nCLEAN[ \t\r]*(?:\n[ \t]*DEFERRED:[^\n]*)*\s*\Z"
 )
@@ -246,7 +250,7 @@ def _size_passes(prompts: Path) -> bool:
 
 
 def run_pr(repo: Path, prefix: str, number: int, tier: str) -> int:
-    """Check the size of PR ``number``'s prompts, review and fix it, rebase it onto main and mark it ready with its review tier, stopping at the first failing step."""
+    """Check the size of PR ``number``'s prompts, review and fix it, rebase it onto main, wait for its CI and mark it ready with its review tier, stopping at the first failing step."""
     try:
         view = json.loads(
             _gh(
@@ -288,6 +292,19 @@ def run_pr(repo: Path, prefix: str, number: int, tier: str) -> int:
         if _pr_head(checkout.path, number) != reviewed:
             print(
                 f"#{number}: the rebase onto main changed the PR head. Review it again before marking it ready."
+            )
+            return 1
+        owner, name = github_api.base_repo(repo)
+        if status := watch(
+            [GithubPrSource(f"{owner}/{name}", number, reviewed)],
+            CI_UNTILS,
+            interval=None,
+            timeout=CI_TIMEOUT_S,
+        ):
+            print(
+                f"#{number}: CI did not finish"
+                if status == EXIT_TIMEOUT
+                else f"#{number}: the CI watch failed"
             )
             return 1
     except subprocess.CalledProcessError as error:

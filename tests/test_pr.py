@@ -15,6 +15,7 @@ from llm_prompts import pr, telemetry_core
 from llm_prompts.benchmark.scenarios.checks.judge import JudgeMissing
 from llm_prompts.contribute import Checkout
 from llm_prompts.size_guard import CheckResult
+from llm_prompts.watch.core.runner import watch
 
 REPO = Path("/repo")
 PREFIX = "src/pkg/prompts/"
@@ -38,6 +39,7 @@ def _run(
     clean: bool = True,
     stale: bool = False,
     rebased: bool = False,
+    ci_status: int | None = 0,
 ) -> tuple[int, MagicMock, MagicMock]:
     with (
         patch(
@@ -56,10 +58,20 @@ def _run(
         ),
         patch("llm_prompts.pr._pr_head", return_value="bbb" if rebased else "aaa"),
         patch("llm_prompts.pr.run_update", return_value=update_status) as update,
+        patch("llm_prompts.pr.github_api.base_repo", return_value=("octo", "widgets")),
+        patch("llm_prompts.pr.watch", wraps=watch)
+        if ci_status is None
+        else patch("llm_prompts.pr.watch", return_value=ci_status) as ci_watch,
         patch("llm_prompts.pr.run_ready", return_value=0) as ready,
     ):
         status = pr.run_pr(REPO, PREFIX, 7, "agent")
     size.assert_called_once_with([Path("/wt") / PREFIX])
+    if ci_watch.called:
+        (source,), untils = ci_watch.call_args.args
+        assert (source.describe(), untils) == (
+            "gh-pr octo/widgets#7",
+            ["ci", "blocked"],
+        )
     return status, update, ready
 
 
@@ -120,6 +132,43 @@ def test_a_rebase_that_moves_the_pr_head_stops_before_ready(
     update.assert_called_once()
     ready.assert_not_called()
     assert "Review it again" in capsys.readouterr().out
+
+
+def test_ci_that_does_not_finish_stops_before_ready(
+    fake_subprocess: FakeSubprocess, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _view(fake_subprocess)
+
+    status, _, ready = _run(ci_status=124)
+
+    assert status == 1
+    ready.assert_not_called()
+    assert "#7: CI did not finish" in capsys.readouterr().out
+
+
+def test_a_failed_ci_watch_stops_before_ready(
+    fake_subprocess: FakeSubprocess, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _view(fake_subprocess)
+
+    status, _, ready = _run(ci_status=1)
+
+    assert status == 1
+    ready.assert_not_called()
+    assert "#7: the CI watch failed" in capsys.readouterr().out
+
+
+def test_a_blocked_label_ends_the_ci_wait_and_leaves_ready_to_refuse(
+    fake_subprocess: FakeSubprocess,
+) -> None:
+    _view(fake_subprocess)
+    fields = {"ci": "pending", "labels": "blocked:checks", "head": "aaa"}
+
+    with patch("llm_prompts.pr.GithubPrSource.poll", return_value=fields):
+        status, _, ready = _run(ci_status=None)
+
+    assert status == 0
+    ready.assert_called_once_with(REPO, 7, "agent")
 
 
 def test_a_missing_judge_harness_is_refused(
