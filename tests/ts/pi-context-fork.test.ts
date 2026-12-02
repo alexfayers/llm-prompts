@@ -230,6 +230,7 @@ async function start(params: Record<string, unknown>, cwd = process.cwd(), main 
 	const ctx = {
 		cwd,
 		isIdle: () => true,
+		tools: [],
 		getSystemPrompt: () => "<mcp_servers>\nsemble (codemode)\n</mcp_servers>",
 		executeTool: async (name: string, args: any) => {
 			if (name !== "read") return { result: { content: [{ type: "text", text: `ran ${name} ${JSON.stringify(args)}` }], details: {} }, isError: false };
