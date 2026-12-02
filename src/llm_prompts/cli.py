@@ -1472,7 +1472,7 @@ def _run_command(
     subparsers = parser.add_subparsers(dest="command")
     install_parser = subparsers.add_parser(
         "install",
-        help="Install rules, workflows, and skills. Auto-updates remote sources first.",
+        help="Set up a new agent's rules, workflows, and skills. Use `update` to apply changes.",
     )
     install_parser.add_argument(
         "agent",
