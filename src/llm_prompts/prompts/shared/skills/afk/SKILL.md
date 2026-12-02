@@ -23,7 +23,7 @@ description: Run a long unattended session as lead while the user is away, deliv
 ## Work
 
 - MUST staff, review and merge changes per the `lead` skill, with one change or many. MUST apply its Watching section only once a change is pushed.
-- A change is READY only once lead has checked that its review-bot comments are resolved, its CI passes, and it merges cleanly into its base.
+- A change is READY only once its owner reports that its review-bot comments are resolved, its CI passes, and it merges cleanly into its base.
 
 ## Notifying
 
