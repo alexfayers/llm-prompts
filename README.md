@@ -46,7 +46,7 @@
 | src/llm\_prompts/benchmark/transient.py                                  |       41 |        0 |    100% |           |
 | src/llm\_prompts/benchmark/types.py                                      |      233 |        0 |    100% |           |
 | src/llm\_prompts/claude\_models.py                                       |       23 |        0 |    100% |           |
-| src/llm\_prompts/cli.py                                                  |      999 |       64 |     94% |125-126, 152-153, 160-173, 281-282, 302-307, 449, 752, 755, 780, 807, 845, 884, 1033, 1245-1247, 1260-1263, 1334-1343, 1976-1978, 1981-1987, 1999-2001, 2012-2018, 2028, 2033, 2045, 2279-2280, 2285 |
+| src/llm\_prompts/cli.py                                                  |     1007 |       64 |     94% |125-126, 152-153, 160-173, 281-282, 302-307, 759, 762, 787, 814, 851, 859, 898, 1047, 1259-1261, 1274-1277, 1348-1357, 1990-1992, 1995-2001, 2013-2015, 2026-2032, 2042, 2047, 2059, 2293-2294, 2299 |
 | src/llm\_prompts/clones.py                                               |      145 |       12 |     92% |75, 93-94, 127-129, 182-184, 248, 266-267 |
 | src/llm\_prompts/collection\_size.py                                     |      133 |        3 |     98% |295-296, 500 |
 | src/llm\_prompts/colors.py                                               |        6 |        0 |    100% |           |
@@ -59,7 +59,7 @@
 | src/llm\_prompts/git\_snapshot.py                                        |      158 |        7 |     96% |123, 167, 200, 213, 217, 231, 296 |
 | src/llm\_prompts/github\_api.py                                          |      110 |        1 |     99% |        85 |
 | src/llm\_prompts/guards/\_\_init\_\_.py                                  |        0 |        0 |    100% |           |
-| src/llm\_prompts/guards/commit\_guard.py                                 |      523 |       15 |     97% |212, 404, 562, 565, 569, 645-646, 648, 701, 748, 853, 931, 1035, 1072, 1091 |
+| src/llm\_prompts/guards/commit\_guard.py                                 |      529 |       14 |     97% |213, 405, 563, 566, 570, 646-647, 649, 702, 749, 854, 932, 1073, 1107 |
 | src/llm\_prompts/guards/gate.py                                          |        5 |        0 |    100% |           |
 | src/llm\_prompts/guards/receipts.py                                      |      116 |        5 |     96% |75, 83, 97, 173-174 |
 | src/llm\_prompts/guards/review\_limit.py                                 |       79 |        8 |     90% |52-53, 111-112, 142, 180, 188-189 |
@@ -69,7 +69,7 @@
 | src/llm\_prompts/hooks.py                                                |      383 |       22 |     94% |95, 212, 225-226, 452, 455-456, 484-485, 511-513, 610, 618, 626-627, 689, 704-705, 724-726 |
 | src/llm\_prompts/install.py                                              |     2524 |      127 |     95% |211, 611, 720, 730, 734-735, 1124, 1287-1289, 1341, 1344-1346, 1361, 1387, 1389, 1445-1446, 1610, 1619-1621, 1695, 1707, 1719, 1801-1802, 1884-1886, 2002, 2017-2018, 2100-2101, 2103, 2168, 2405-2406, 2474-2476, 2518, 2605-2607, 2914, 3051, 3110, 3466-3468, 3552, 3555, 3680-3695, 3705-3709, 3728-3735, 3787, 3866, 3875, 3944-3945, 3947-3948, 4000, 4004, 4140, 4383, 4422-4423, 4621, 4671, 4825-4838, 4851-4853, 5057, 5062, 5137-5140, 5207-5209, 5241, 5392, 5510, 5530-5531, 5721, 5783, 5785, 6223, 6227, 6240 |
 | src/llm\_prompts/jsonfile.py                                             |       23 |        0 |    100% |           |
-| src/llm\_prompts/main\_sync.py                                           |      554 |       21 |     96% |196-197, 285-286, 371, 513-514, 661, 736, 763-764, 962, 981-982, 1000, 1017, 1030, 1034, 1070, 1135, 1201 |
+| src/llm\_prompts/main\_sync.py                                           |      605 |       24 |     96% |210, 253-254, 266, 381-382, 467, 609-610, 757, 832, 859-860, 1013, 1080, 1099-1100, 1118, 1135, 1148, 1152, 1188, 1253, 1319 |
 | src/llm\_prompts/manifest.py                                             |      112 |        2 |     98% |     68-69 |
 | src/llm\_prompts/mcp.py                                                  |       85 |        1 |     99% |        91 |
 | src/llm\_prompts/network.py                                              |       36 |        0 |    100% |           |
@@ -153,15 +153,15 @@
 | tests/test\_check\_reduction\_script.py                                  |       61 |        0 |    100% |           |
 | tests/test\_check\_repos\_script.py                                      |       67 |        0 |    100% |           |
 | tests/test\_claude\_models.py                                            |       25 |        0 |    100% |           |
-| tests/test\_cli.py                                                       |     1270 |        1 |     99% |      1637 |
+| tests/test\_cli.py                                                       |     1270 |        1 |     99% |      1643 |
 | tests/test\_cli\_uninstall.py                                            |       15 |        0 |    100% |           |
 | tests/test\_clones.py                                                    |      251 |        0 |    100% |           |
-| tests/test\_commit\_guard.py                                             |      527 |        7 |     99% |423-424, 441, 895-896, 908-909 |
+| tests/test\_commit\_guard.py                                             |      545 |        7 |     99% |424-425, 442, 896-897, 909-910 |
 | tests/test\_config\_edit.py                                              |       99 |        0 |    100% |           |
 | tests/test\_conftest.py                                                  |       94 |        4 |     96% |194-196, 209 |
 | tests/test\_contribute.py                                                |      504 |        0 |    100% |           |
 | tests/test\_contribute\_worktrees.py                                     |     2522 |        0 |    100% |           |
-| tests/test\_e2e\_git.py                                                  |      278 |        0 |    100% |           |
+| tests/test\_e2e\_git.py                                                  |      399 |        0 |    100% |           |
 | tests/test\_extension\_factories.py                                      |       29 |        0 |    100% |           |
 | tests/test\_filter\_findings\_script.py                                  |       73 |        0 |    100% |           |
 | tests/test\_focus.py                                                     |     1056 |        1 |     99% |        52 |
@@ -180,7 +180,7 @@
 | tests/test\_install\_opencode.py                                         |       66 |        0 |    100% |           |
 | tests/test\_install\_pi.py                                               |     1967 |        1 |     99% |      2827 |
 | tests/test\_jsonfile.py                                                  |       23 |        0 |    100% |           |
-| tests/test\_main\_sync.py                                                |      337 |        0 |    100% |           |
+| tests/test\_main\_sync.py                                                |      367 |        0 |    100% |           |
 | tests/test\_manifest.py                                                  |       83 |        0 |    100% |           |
 | tests/test\_mcp.py                                                       |       27 |        2 |     93% |     43-44 |
 | tests/test\_network.py                                                   |       36 |        0 |    100% |           |
@@ -220,7 +220,7 @@
 | tests/watch/test\_runner.py                                              |      120 |        0 |    100% |           |
 | tests/watch/test\_watch\_cli.py                                          |       59 |        0 |    100% |           |
 | tests/worker\_share.py                                                   |       54 |        1 |     98% |        21 |
-| **TOTAL**                                                                | **41468** |  **795** | **98%** |           |
+| **TOTAL**                                                                | **41702** |  **797** | **98%** |           |
 
 
 ## Setup coverage badge
