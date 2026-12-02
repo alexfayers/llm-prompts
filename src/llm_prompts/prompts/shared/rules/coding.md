@@ -7,17 +7,17 @@ description: Coding guidelines to follow when generating, reviewing, or modifyin
 
 - MUST keep code concise but readable. MUST treat size limits as ceilings, not targets. MUST make the smallest change that delivers the behaviour, remove redundant code, and fix every caller,
   test and fixture it breaks.
-- MUST pick the first option that fully works:
+- MUST pick the simplest option that fully works, trying these in order:
   1. Use what the codebase has, as nearby code does.
   2. Use the standard library or platform, unless the project has its own.
   3. Use an installed dependency. MUST NOT add a new one for a few lines.
   4. Write it as one readable line.
   5. Write new code.
 - MUST NOT cut trust-boundary validation, data-loss error handling, security or accessibility.
-- Code MUST be self-documenting with descriptive names. Comments MUST describe the code. Add one only where the code is genuinely complex,
-  or to mark a known limit as `shortcut: <limit>, <when to upgrade>`. A comment MUST NOT describe the change, its reason, or code that uses it.
+- Code MUST be self-documenting with descriptive names. Comments MUST describe the code. Add one only for genuinely complex code,
+  or to mark a known limit as `shortcut: <limit>, <when to upgrade>`. A comment MUST NOT describe the change, its reason, or code using it.
 - MUST add new imports in the SAME edit as their code.
-- When a change adds or newly requires an env var, config key or setting, MUST update every doc, template and manifest that lists it in the SAME change.
+- When a change adds or newly requires an env var, config key or setting, MUST update every doc, template and manifest listing it in the SAME change.
 - Code MUST follow the package's existing style.
 - Before a new related file takes a non-root folder from {{ max_files_per_folder - 1 }} to {{ max_files_per_folder }},
   SHOULD put it in an existing or new short-named area subfolder (`<area>/<part>`, not `<area>_<part>`), unless a tool requires a flat layout. MUST NOT regroup existing files unasked.
@@ -37,7 +37,7 @@ description: Coding guidelines to follow when generating, reviewing, or modifyin
 - After fixing an error you wrote, MUST record the mistake and fix in memory - a delegate reports it instead.
 - MUST NOT use non-ascii (e.g. emdash).
 - In committed files, MUST NOT name collaborators or hardcode user-specific values (aliases, account IDs, stack names) - use a placeholder (`<account-id>`).
-- In a globally-distributed instruction or doc, MUST state the action. MUST NOT state behaviour that depends on the reader's local config ("this command is auto-approved").
+- In a globally-distributed instruction or doc, MUST state the action. MUST NOT state behaviour depending on the reader's local config ("this command is auto-approved").
 - Before writing a checking tool, MUST check whether one exists.
 - SHOULD NOT cap parallelism in code for hardware.
 
