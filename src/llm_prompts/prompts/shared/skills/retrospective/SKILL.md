@@ -11,7 +11,7 @@ Analyse recent Claude Code and pi sessions to surface patterns, corrections, pai
 
 - Counter mode (default): the sessions since the last retrospective.
   Read the `cline-hook` session counter with `cline-hook retro-count --get`.
-  Pass the count to the script as a literal: 1 if it printed 0, and `SESSIONS` instead where it is set.
+  Pass the count to the script as a literal: 1 if it printed 0, and the `SESSIONS` environment variable instead where it is set.
 - Window mode: where the user asks about a period, or about speed, tokens, cost, cache misses or recurring issues, MUST pass `--since <ISO date>`, plus `--until <ISO date>` to close the window.
   To compare two periods, run the script once per window.
 
