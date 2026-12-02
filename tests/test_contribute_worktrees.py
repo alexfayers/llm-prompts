@@ -4318,5 +4318,9 @@ def test_unrecorded_check_ignores_a_differently_named_tracked_branch(
     git(project.repo, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
     git(project.repo, "update-ref", "refs/remotes/origin/foo", "origin/main")
     git(project.repo, "checkout", "-q", "-b", "bar", "origin/foo")
+    project.worktree("feat/a", "feat: a")
 
-    assert contribute.base_ref(project.repo) == "origin/main"
+    warning = contribute.unrecorded_warning(project.repo, [])
+
+    assert warning is not None
+    assert "not on origin/main" in warning

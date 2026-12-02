@@ -764,8 +764,9 @@ def _git_contains(repo: Path, ancestor: str, sha: str) -> bool:
 def behind_prs(
     repo: Path, base: str, remote: str, prs: Sequence[OpenPr]
 ) -> list[OpenPr]:
-    """Return the PRs targeting ``main`` whose head lacks ``base``, oldest number first."""
-    candidates = [pr for pr in prs if pr.head_sha and pr.base_branch == "main"]
+    """Return the PRs targeting the branch ``base`` names whose head lacks it, oldest number first."""
+    target = base.split("/", 1)[1]
+    candidates = [pr for pr in prs if pr.head_sha and pr.base_branch == target]
     if candidates:
         _git_network(
             "fetch", "--quiet", remote, *(pr.head_sha for pr in candidates), repo=repo
