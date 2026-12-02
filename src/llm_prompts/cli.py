@@ -63,6 +63,7 @@ _HELD_CAUSES = {
     "source_release_failed": "could not move to the latest release",
     "source_cleanup_failed": "could not clean up the checkout",
     "copy_failed": "a worktree copy failed",
+    "branch_gone": "a recorded branch is gone",
     "copy_blocked": "a worktree copy is blocked",
     "record_locked": "another contribute run holds the worktree record",
     "record_corrupt": "the worktree record is corrupt",
@@ -906,11 +907,11 @@ def _copy_blocker(repo: Path) -> str | None:
 
 def _copy_recorded_into(
     name: str, repo: Path, entries: list[WorktreeEntry], test: str = ""
-) -> tuple[bool, bool, list[WorktreeEntry]]:
+) -> tuple[bool, Reason | None, list[WorktreeEntry]]:
     """Copy the ready worktrees of ``repo`` into its main, then run ``test`` when copying moved main.
 
     Returns:
-        Whether main moved, whether copying failed, and the updated record entries.
+        Whether main moved, why copying failed or None, and the updated record entries.
     """
     from .contribute import _repo_key, copy_recorded, first_stderr_line
     from .main_sync import run_git
@@ -919,14 +920,14 @@ def _copy_recorded_into(
     others = [entry for entry in entries if entry.repo != key]
     before = run_git(repo, "rev-parse", "HEAD").stdout
     try:
-        status, updated = copy_recorded(
+        status, updated, branch_gone = copy_recorded(
             repo, [entry for entry in entries if entry.repo == key], others, name
         )
     except subprocess.CalledProcessError as error:
         print(
             f"[{name}] copying recorded worktrees failed ({first_stderr_line(error)})"
         )
-        return False, True, entries
+        return False, "copy_failed", entries
     moved = run_git(repo, "rev-parse", "HEAD").stdout != before
     if name == _OWN_TOOL and (
         pending := [e.branch for e in updated if e.pr_state != "MERGED"]
@@ -948,7 +949,10 @@ def _copy_recorded_into(
     if status == 0 and moved and test:
         for line in _source_test_warnings(name, repo, test):
             print(line)
-    return moved, status != 0, others + updated
+    failed: Reason | None = None
+    if status != 0:
+        failed = "branch_gone" if branch_gone else "copy_failed"
+    return moved, failed, others + updated
 
 
 def _pull_and_copy(
@@ -1003,11 +1007,11 @@ def _pull_and_copy(
                 outcome.failed, "\n".join(outcome.messages)
             )
         elif outcome.name in recorded:
-            moved, copied_failed, entries = _copy_recorded_into(
+            moved, copy_failed, entries = _copy_recorded_into(
                 outcome.name, recorded[outcome.name], entries, tests[outcome.name]
             )
-            if copied_failed:
-                failed[outcome.name] = "copy_failed"
+            if copy_failed:
+                failed[outcome.name] = copy_failed
             if moved:
                 changed.add(outcome.name)
         if not outcome.failed and outcome.name in local:

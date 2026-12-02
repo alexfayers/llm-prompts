@@ -319,7 +319,7 @@ def test_a_local_only_worktree_is_copied_into_main_and_never_sent_to_github(
 
 def copy_recorded(project: Project) -> int:
     """Copy the recorded worktrees into main the way `update` does, and save the record."""
-    status, updated = contribute.copy_recorded(
+    status, updated, _ = contribute.copy_recorded(
         project.repo, project.entries(), (), "tool"
     )
     worktrees.save_entries(project.record, updated)
@@ -625,6 +625,23 @@ def test_update_holds_a_source_whose_copy_fails_and_still_reinstalls(
 
     install.assert_called_once()
     assert "Updated except: tool (a worktree copy failed)" in capsys.readouterr().out
+
+
+def test_update_names_a_gone_recorded_branch_as_the_cause_it_holds_a_source(
+    project: Project, capsys: pytest.CaptureFixture[str]
+) -> None:
+    configure_sources(project)
+    path = project.worktree("feat/a", "feat: a")
+    project.run(branch="feat/a")
+    git(project.repo, "worktree", "remove", "--force", str(path))
+    git(project.repo, "branch", "-D", "feat/a")
+
+    install = run_update(project, cli.PARTIAL_UPDATE_EXIT)
+
+    install.assert_called_once()
+    assert "Updated except: tool (a recorded branch is gone)" in (
+        capsys.readouterr().out
+    )
 
 
 def test_update_warns_about_a_failing_test_after_a_copy_and_still_reinstalls(

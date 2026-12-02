@@ -29,6 +29,7 @@ Reason = Literal[
     "no_installed_agents",
     "copy_blocked",
     "copy_failed",
+    "branch_gone",
     "source_fetch_failed",
     "source_release_failed",
     "source_cleanup_failed",
@@ -44,7 +45,14 @@ Reason = Literal[
 ]
 REASONS: tuple[str, ...] = get_args(Reason)
 STOPPED_REASONS: frozenset[str] = frozenset(
-    {"copy_blocked", "copy_failed", "record_locked", "record_corrupt", "update_running"}
+    {
+        "copy_blocked",
+        "copy_failed",
+        "branch_gone",
+        "record_locked",
+        "record_corrupt",
+        "update_running",
+    }
 )
 
 
