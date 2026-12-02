@@ -51,8 +51,24 @@ def _order(run: dict[str, Any]) -> tuple[int, int]:
     return run.get("run_attempt", 0), run["id"]
 
 
+def _superseded(run: dict[str, Any], runs: list[dict[str, Any]]) -> bool:
+    """Whether run was cancelled and a newer run of its workflow has a run of its name."""
+    workflow = run.get("workflow")
+    return (
+        run["conclusion"] == "cancelled"
+        and workflow is not None
+        and any(
+            other["name"] == run["name"]
+            and other.get("workflow") == workflow
+            and other["workflow_run"] > run["workflow_run"]
+            for other in runs
+        )
+    )
+
+
 def _current(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Each job's latest run, plus its earlier cancelled runs unless the latest succeeded."""
+    """Each job's latest run, plus its earlier cancelled runs unless the latest succeeded, without superseded runs."""
+    runs = [run for run in runs if not _superseded(run, runs)]
     latest: dict[tuple[object, ...], dict[str, Any]] = {}
     for run in runs:
         job = _job(run)
@@ -345,14 +361,21 @@ class GithubPrSource:
 
     def _is_advisory(self, run: dict[str, Any]) -> bool:
         """Whether run is the rebase-queue job of the project automation workflow."""
-        workflow_run = re.search(r"/actions/runs/(\d+)/", run.get("details_url") or "")
-        if run["name"] != ADVISORY_CHECK or not workflow_run:
+        if run["name"] != ADVISORY_CHECK:
             return False
+        workflow_run = self._workflow_run(run)
+        return workflow_run is not None and _is_advisory_workflow(workflow_run)
+
+    def _workflow_run(self, run: dict[str, Any]) -> dict[str, Any] | None:
+        """The workflow run behind run, or None where it cannot be read."""
+        ids = re.search(r"/actions/runs/(\d+)/", run.get("details_url") or "")
+        if not ids:
+            return None
         try:
-            data, _ = self._get(f"repos/{self._repo}/actions/runs/{workflow_run[1]}")
+            data, _ = self._get(f"repos/{self._repo}/actions/runs/{ids[1]}")
         except WatchError:
-            return False
-        return _is_advisory_workflow(data)
+            return None
+        return data if isinstance(data, dict) else None
 
     def _awaits_approval(self, suite: dict[str, Any]) -> bool:
         """Whether suite waits for a maintainer, outside the project automation workflow."""
@@ -393,11 +416,23 @@ class GithubPrSource:
             "run_attempt": this[0]["run_attempt"],
         }
 
+    def _with_workflow(self, run: dict[str, Any]) -> dict[str, Any]:
+        """Tag run with its workflow and workflow run where GitHub gives both."""
+        data = self._workflow_run(run) or {}
+        workflow, workflow_run = data.get("workflow_id"), data.get("id")
+        return (
+            {**run, "workflow": workflow, "workflow_run": workflow_run}
+            if workflow is not None and isinstance(workflow_run, int)
+            else run
+        )
+
     def _with_attempts(self, runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Tag the runs that share their check name, the only ones a rerun can replace."""
         names = [run["name"] for run in runs]
         return [
-            self._with_attempt(run) if names.count(run["name"]) > 1 else run
+            self._with_workflow(self._with_attempt(run))
+            if names.count(run["name"]) > 1
+            else run
             for run in runs
         ]
 
