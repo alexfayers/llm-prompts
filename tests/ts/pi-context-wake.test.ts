@@ -81,9 +81,9 @@ describe("a structured reply", () => {
 });
 
 describe("collapseDigest", () => {
-	test("shows each fork's header and ref and the footer, matching the header its digest line starts with", () => {
-		const forks = [run(), run({ name: "fix", outcome: "found-it", ref: undefined })];
-		assert.equal(collapseDigest({ forks, footer: "2 forks still running." }), "[fork scan done] ref rc-fork-scan\n[fork fix found-it]\n2 forks still running.");
-		assert.ok(digestLine(forks[0], "OUTCOME done ref:rc-fork-scan\nbody").startsWith("[fork scan done] "));
+	test("puts done forks on one line with the footer, and gives each other fork its header line", () => {
+		const forks = [run(), run({ name: "fix", outcome: "found-it", ref: undefined }), run({ name: "lint" })];
+		assert.equal(collapseDigest({ forks, footer: "2 running" }), "[fork fix found-it]\nscan, lint done · 2 running");
+		assert.ok(digestLine(forks[1], "OUTCOME found-it ref:\nbody").startsWith("[fork fix found-it] "));
 	});
 });

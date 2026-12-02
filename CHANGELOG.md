@@ -1,5 +1,78 @@
 # Changelog
 
+## [0.16.0](https://github.com/fayers-ai/prompts/compare/v0.15.0...v0.16.0) (2026-12-02)
+
+
+### Features
+
+* read package and repo names from repos.json ([#1153](https://github.com/fayers-ai/prompts/issues/1153)) ([4db3f15](https://github.com/fayers-ai/prompts/commit/4db3f15a8bba8f5e791cfe24522f32d973ca3c11))
+
+#### pi
+
+* let a click expand the fork results digest ([#1170](https://github.com/fayers-ai/prompts/issues/1170)) ([88cfedd](https://github.com/fayers-ai/prompts/commit/88cfeddcf92f4936ed703c894d4cfb971884dd00))
+* show links too long for the terminal as a file path ([#1152](https://github.com/fayers-ai/prompts/issues/1152)) ([26130b2](https://github.com/fayers-ai/prompts/commit/26130b26afc0f497eef24c6bbd3cecd36071531d))
+
+#### rules
+
+* write one test per user-facing goal instead of per slice ([#1175](https://github.com/fayers-ai/prompts/issues/1175)) ([e5f3f22](https://github.com/fayers-ai/prompts/commit/e5f3f221ae41562c490868d2389cacba2f24c998))
+
+#### skills
+
+* add afk skill for unattended runs ([#1202](https://github.com/fayers-ai/prompts/issues/1202)) ([4b58ef2](https://github.com/fayers-ai/prompts/commit/4b58ef26d70790ef4c8a68b6e54e10a78a161fd4))
+
+#### watch
+
+* add --json to print each match as a JSON object ([#1169](https://github.com/fayers-ai/prompts/issues/1169)) ([246900d](https://github.com/fayers-ai/prompts/commit/246900d90e6298866b3c9bc58682d64b11587094))
+
+
+### Bug Fixes
+
+#### ci
+
+* pass the org app secrets to release dispatch ([#1204](https://github.com/fayers-ai/prompts/issues/1204)) ([2194e91](https://github.com/fayers-ai/prompts/commit/2194e91438b7e18fe7625fefd0a32b9bc4693c04))
+
+#### contribute
+
+* pass merge-tree commits, not trees, so git 2.43 can sync ([#1139](https://github.com/fayers-ai/prompts/issues/1139)) ([1b1cd79](https://github.com/fayers-ai/prompts/commit/1b1cd790b10edac84798c05382c80babe8536b69))
+
+#### guards
+
+* count fixes an earlier git add in the commit line stages ([#1177](https://github.com/fayers-ai/prompts/issues/1177)) ([64c74f5](https://github.com/fayers-ai/prompts/commit/64c74f56de7dcc1638721c7c3bd577b96f710695))
+
+#### hooks
+
+* check prompt size limits on Claude Code edits ([#1167](https://github.com/fayers-ai/prompts/issues/1167)) ([dacc377](https://github.com/fayers-ai/prompts/commit/dacc37777992cbabf3634a49c74516738a553ed6))
+* gate prompt-size writes and pi/opencode edits on canonical calls ([#1151](https://github.com/fayers-ai/prompts/issues/1151)) ([b6eb7b4](https://github.com/fayers-ai/prompts/commit/b6eb7b4ffd8481225642906ff2c89bd0efbb7280))
+
+#### pi-context
+
+* hold a steer for a fork that is still starting ([#1147](https://github.com/fayers-ai/prompts/issues/1147)) ([aed5551](https://github.com/fayers-ai/prompts/commit/aed5551a208f66d0f51e35847acfa53e2018e026))
+
+#### pi
+
+* give forks the same MCP result objects as the lead ([#1176](https://github.com/fayers-ai/prompts/issues/1176)) ([ee3862a](https://github.com/fayers-ai/prompts/commit/ee3862a5c5879f292b9942e85019a49edfffd277))
+
+#### rules
+
+* answer a user's question first in the reply ([#1171](https://github.com/fayers-ai/prompts/issues/1171)) ([ffb7021](https://github.com/fayers-ai/prompts/commit/ffb7021d974eed84999d0d086c02b7eb4b6df6e0))
+
+#### update
+
+* skip the update-check fetch while an update runs ([#1143](https://github.com/fayers-ai/prompts/issues/1143)) ([d7f3dcd](https://github.com/fayers-ai/prompts/commit/d7f3dcdcadf458a8f24dfdbb000c4f3a39181542))
+
+#### watch
+
+* print every condition that matches in one --follow poll ([#1138](https://github.com/fayers-ai/prompts/issues/1138)) ([37399a5](https://github.com/fayers-ai/prompts/commit/37399a59963cf5c9c7680e1efc0374415b5f86c5))
+
+
+### Miscellaneous Chores
+
+* sync shared files from ci ([#1181](https://github.com/fayers-ai/prompts/issues/1181)) ([4aca451](https://github.com/fayers-ai/prompts/commit/4aca451b209096b68cf4b6b3e7b87817c8eac2ff))
+* sync shared files from ci ([#1193](https://github.com/fayers-ai/prompts/issues/1193)) ([82875cc](https://github.com/fayers-ai/prompts/commit/82875cc22f17b1835e6c1c3c3e30a5c5159666ee))
+* sync shared files from ci ([#1199](https://github.com/fayers-ai/prompts/issues/1199)) ([a7fd50d](https://github.com/fayers-ai/prompts/commit/a7fd50deca77c1b469e9e1fcc43871aafa3eb4c8))
+* sync shared files from ci ([#1200](https://github.com/fayers-ai/prompts/issues/1200)) ([622e8e1](https://github.com/fayers-ai/prompts/commit/622e8e16eabc3c481d9689104811c75114b6ac97))
+* sync shared files from llm-prompts-ci ([#1148](https://github.com/fayers-ai/prompts/issues/1148)) ([5a8f8fb](https://github.com/fayers-ai/prompts/commit/5a8f8fb2c94a8f09816c819be9e68ad8d72a37d6))
+
 ## [0.15.0](https://github.com/alexfayers/llm-prompts/compare/v0.14.0...v0.15.0) (2026-12-01)
 
 
