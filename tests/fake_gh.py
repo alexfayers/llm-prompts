@@ -101,7 +101,11 @@ def main(argv: list[str]) -> int:
     elif argv[:2] == ["pr", "list"]:
         print(
             json.dumps(
-                [view(n, pr) for n, pr in state["prs"].items() if pr["state"] == "OPEN"]
+                [
+                    view(n, pr)
+                    for n, pr in state["prs"].items()
+                    if option(argv, "--state") in ("all", pr["state"].lower())
+                ]
             )
         )
     elif argv[:2] == ["repo", "view"]:

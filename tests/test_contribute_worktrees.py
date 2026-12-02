@@ -311,7 +311,7 @@ def test_a_local_only_worktree_is_copied_into_main_and_never_sent_to_github(
 
     assert project.main_subjects() == ["feat: a"]
     assert project.remote_branches() == []
-    assert project.gh_calls() == []
+    assert project.gh_calls("pr", "create") == []
 
 
 def copy_recorded(project: Project) -> int:
@@ -360,6 +360,47 @@ def test_copying_stops_on_a_recorded_branch_that_is_gone(
     assert "feat/a: the branch is gone" in capsys.readouterr().out
     assert project.main_subjects() == []
     assert [e.branch for e in project.entries()] == ["feat/a", "feat/b"]
+
+
+def test_sync_skips_recorded_branches_whose_pr_merged_or_closed(
+    project: Project,
+) -> None:
+    path = project.worktree("feat/a", "feat: a")
+    project.worktree("feat/b", "feat: b")
+    project.run(branch="feat/a")
+    project.run(branch="feat/b")
+    project.add_pr(
+        7, "feat/a", state="MERGED", headRefOid=git(path, "rev-parse", "HEAD")
+    )
+    project.add_pr(8, "feat/b", state="CLOSED")
+    worktrees.save_entries(
+        project.record,
+        [
+            e._replace(pr=8, pr_state="OPEN") if e.branch == "feat/b" else e
+            for e in project.entries()
+        ],
+    )
+
+    assert project.run(apply=True) == 0
+
+    assert project.main_subjects() == []
+    assert project.entries() == []
+
+
+def test_sync_copies_a_branch_that_reuses_the_name_of_an_ended_pr(
+    project: Project,
+) -> None:
+    old = project.worktree("old", "feat: old")
+    project.add_pr(
+        7, "feat/a", state="CLOSED", headRefOid=git(old, "rev-parse", "HEAD")
+    )
+    project.worktree("feat/a", "feat: a")
+    project.run(branch="feat/a")
+
+    assert project.run(apply=True) == 0
+
+    assert project.main_subjects() == ["feat: a"]
+    assert [(e.branch, e.pr) for e in project.entries()] == [("feat/a", None)]
 
 
 def configure_sources(project: Project, test: str = "", ref: str = "") -> None:
