@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, mock, test } from "node:test";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { useEnv } from "./helpers.ts";
 import { openAsks } from "../../src/llm_prompts/prompts/pi/extensions/pending-asks.ts";
-import { Background, RECENT_RUNS_KEPT, registerBackgroundHooks, renderResults, useBoardCapacity } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/background.ts";
+import { Background, RECENT_RUNS_KEPT, registerBackgroundHooks, renderResults, Slots, useBoardCapacity } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/background.ts";
 import { LiveView } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/live-view.ts";
 import { Registry, type Run } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/registry.ts";
 
@@ -521,5 +521,51 @@ describe("renderResults", () => {
 	test("expanded, or without details, a digest falls back to pi's full-text view", () => {
 		assert.equal(shown(message(details), true), undefined);
 		assert.equal(shown(message(), false), undefined);
+	});
+});
+
+describe("Slots", () => {
+	let dir: string;
+	useEnv(() => ({ PI_CONTEXT_SLOTS_DIR: (dir = fs.mkdtempSync(path.join(os.tmpdir(), "slots-"))), PI_CONTEXT_SLOT: undefined }));
+	afterEach(() => fs.rmSync(dir, { recursive: true }));
+
+	test("a team member's fork takes a slot from the root session's limit, and the root's queued fork starts when it ends", async () => {
+		const root = new Slots(() => 2);
+		const team = new Slots(() => 2);
+		let endTeam!: () => void;
+		let endMember!: () => void;
+		const teamRun = root.run(() => new Promise<void>((resolve) => (endTeam = resolve)));
+		const memberRun = team.run(() => new Promise<void>((resolve) => (endMember = resolve)));
+		assert.equal(root.full, true);
+		const queued = root.run(async () => "started");
+		endMember();
+		await memberRun;
+		assert.equal(await queued, "started");
+		endTeam();
+		await teamRun;
+	});
+
+	test("two teams that fill a limit of 2 still start their members", async () => {
+		const root = new Slots(() => 2);
+		const ends: (() => void)[] = [];
+		const held: string[] = [];
+		const teams = [0, 1].map(() => root.run((slot) => new Promise<void>((resolve) => (held.push(slot), ends.push(resolve)))));
+		assert.equal(root.full, true);
+		const members = held.map((slot) => new Slots(() => 2, dir, slot));
+		assert.deepEqual(members.map((member) => member.full), [false, false]);
+		assert.deepEqual(await Promise.all(members.map((member) => member.run(async () => "started"))), ["started", "started"]);
+		for (const end of ends) end();
+		await Promise.all(teams);
+	});
+
+	test("a freed slot goes to another process's waiting job before the freeing process's own queue", async () => {
+		const [first, other] = [new Slots(() => 1), new Slots(() => 1)];
+		const started: string[] = [];
+		let end!: () => void;
+		const running = first.run(() => new Promise<void>((resolve) => (end = resolve)));
+		const waits = [other.run(async () => void started.push("other")), first.run(async () => void started.push("own"))];
+		end();
+		await Promise.all([running, ...waits]);
+		assert.deepEqual(started, ["other", "own"]);
 	});
 });

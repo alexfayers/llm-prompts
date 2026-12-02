@@ -28,7 +28,7 @@ Each extension file starts with a header that says what it does and lists its co
 - A fork's task or message gets the text of each of main's result refs (`rc-` or `fold-`) it names, cut to a capped length.
 - `model` starts a cold worker on that model, with a fresh session. Without it, the fork copies the session, unless the session is too large.
 - `fork_resume`, `fork_steer` and `fork_cancel` continue, message or stop a fork.
-- `max_live` under `[forks]` in `config.toml` caps how many forks run at once. The rest queue.
+- `max_live` under `[forks]` in `config.toml` caps how many forks run at once in a session, counting the forks of its teams. The rest queue.
 - `--orchestrate` lets the main session only plan and delegate.
 
 ## Repair fork usage

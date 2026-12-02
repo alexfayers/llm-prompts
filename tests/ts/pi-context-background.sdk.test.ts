@@ -19,7 +19,7 @@ const eventually = async (done: () => boolean, ms = 8000) => {
 const quiet = () => new Promise((resolve) => setTimeout(resolve, 150));
 const ui = new Proxy({}, { get: () => () => undefined }) as never;
 
-useEnv({ PI_CONTEXT_CHILD: undefined });
+useEnv({ PI_CONTEXT_CHILD: undefined, PI_CONTEXT_SLOTS_DIR: undefined, PI_CONTEXT_SLOT: undefined });
 
 const unhandled: unknown[] = [];
 const onUnhandled = (reason: unknown) => unhandled.push(reason);
