@@ -1,4 +1,5 @@
 // Loads a pi extension against fake pi / ctx / ui objects that record what the extension registers and does.
+import "./clean-env.ts";
 import fs from "node:fs";
 import { after, afterEach, before, beforeEach, mock } from "node:test";
 import { dirname, join } from "node:path";
