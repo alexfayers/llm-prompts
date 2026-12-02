@@ -63,7 +63,7 @@
 | src/llm\_prompts/guards/gate.py                                          |        5 |        0 |    100% |           |
 | src/llm\_prompts/guards/receipts.py                                      |       81 |        4 |     95% |71, 79, 102-103 |
 | src/llm\_prompts/guards/review\_limit.py                                 |       79 |        8 |     90% |52-53, 111-112, 142, 180, 188-189 |
-| src/llm\_prompts/guards/shell\_rules.py                                  |      126 |        5 |     96% |112, 168, 178-179, 217 |
+| src/llm\_prompts/guards/shell\_rules.py                                  |      131 |        5 |     96% |125, 181, 191-192, 230 |
 | src/llm\_prompts/handoff\_block.py                                       |       13 |        1 |     92% |        20 |
 | src/llm\_prompts/home.py                                                 |       99 |        7 |     93% |45, 123-124, 184-185, 200, 205 |
 | src/llm\_prompts/hooks.py                                                |      383 |       22 |     94% |95, 212, 225-226, 452, 455-456, 484-485, 511-513, 610, 618, 626-627, 689, 704-705, 724-726 |
@@ -203,7 +203,7 @@
 | tests/test\_settings.py                                                  |       97 |        0 |    100% |           |
 | tests/test\_settings\_app.py                                             |      181 |        0 |    100% |           |
 | tests/test\_setup.py                                                     |      546 |        0 |    100% |           |
-| tests/test\_shell\_rules.py                                              |       47 |        0 |    100% |           |
+| tests/test\_shell\_rules.py                                              |       61 |        0 |    100% |           |
 | tests/test\_size\_guard.py                                               |      168 |        0 |    100% |           |
 | tests/test\_size\_report.py                                              |      254 |        0 |    100% |           |
 | tests/test\_skill\_injection.py                                          |       36 |        0 |    100% |           |
@@ -220,7 +220,7 @@
 | tests/watch/test\_runner.py                                              |      120 |        0 |    100% |           |
 | tests/watch/test\_watch\_cli.py                                          |       59 |        0 |    100% |           |
 | tests/worker\_share.py                                                   |       54 |        1 |     98% |        21 |
-| **TOTAL**                                                                | **41223** |  **791** | **98%** |           |
+| **TOTAL**                                                                | **41242** |  **791** | **98%** |           |
 
 
 ## Setup coverage badge
