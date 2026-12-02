@@ -145,7 +145,7 @@ describe("coldArgs", () => {
 const STUB = path.join(import.meta.dirname, "fixtures/fork-stub.mjs");
 const agentDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "pi-context-fork-")));
 after(() => fs.rmSync(agentDir, { recursive: true }));
-useEnv({ PI_CODING_AGENT_DIR: agentDir, PI_CONTEXT_CHILD: undefined });
+useEnv({ PI_CODING_AGENT_DIR: agentDir, PI_CONTEXT_CHILD: undefined, PI_CONTEXT_SLOTS_DIR: undefined, PI_CONTEXT_SLOT: undefined });
 let settings: object = {};
 let mainContext = 1000;
 let leadModel = "mod";

@@ -1,6 +1,9 @@
 // Tracks background fork runs: wakes an idle main session when one finishes, delivers results that arrive during a run at the end of its turn, holds a session without a UI until they finish and notes a fork that runs long.
 // Config: llmPrompts.forks.checkInMinutes in pi settings (minutes a fork runs before the next tool result names it, default 15; 0 turns the note off)
-import { CustomMessageComponent, type ExtensionAPI, type ExtensionContext, type MessageRenderer } from "@earendil-works/pi-coding-agent";
+import { randomUUID } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { CustomMessageComponent, getAgentDir, type ExtensionAPI, type ExtensionContext, type MessageRenderer } from "@earendil-works/pi-coding-agent";
 import { Box, MouseRegion, Text } from "@earendil-works/pi-tui";
 import { canResume, isLive, isOwnRun, registryOf, reloadRequested, sessionFileOf, type Registry, type Run } from "./registry.ts";
 import type { LiveView, Watchable } from "./live-view.ts";
@@ -45,53 +48,134 @@ const MINUTE_MS = 60_000;
 const DEFAULT_CHECK_IN_MINUTES = 15;
 const MAX_READY_SHOWN = 5;
 
-/** The fork limit and the board tasks ready to start, for the digest's slots note, with `refresh`, which a finished run awaits before it wakes main, to read them again. */
-export type Capacity = { limit: () => number; ready: () => string[]; refresh?: () => Promise<void> };
+/** The fork limit, the forks running in the whole delegate tree when known, and the board tasks ready to start, for the digest's slots note, with `refresh`, which a finished run awaits before it wakes main, to read them again. */
+export type Capacity = { limit: () => number; live?: () => number; ready: () => string[]; refresh?: () => Promise<void> };
 
-/** Lets at most `limit()` jobs run at once: the rest wait in order and start as a running one ends. */
+const SLOT_POLL_MS = 1000;
+/** How long a process waits before it refills a slot it freed, so other processes' waiters, which poll every SLOT_POLL_MS, get it first. */
+const SLOT_GRACE_MS = 1.5 * SLOT_POLL_MS;
+
+let rootSlotsDir: string | undefined;
+
+/** The slot directory the root session makes and passes to its delegates in PI_CONTEXT_SLOTS_DIR, removed when the root session exits. */
+export const sharedSlotsDir = (): string => {
+	if (process.env.PI_CONTEXT_SLOTS_DIR) return process.env.PI_CONTEXT_SLOTS_DIR;
+	if (!rootSlotsDir) {
+		const dir = (rootSlotsDir = path.join(getAgentDir(), "pi-context", "slots", randomUUID()));
+		process.once("exit", () => fs.rmSync(dir, { recursive: true, force: true }));
+	}
+	return rootSlotsDir;
+};
+
+/** Whether the process whose pid the slot file `file` holds still runs. */
+const holderRuns = (file: string): boolean => {
+	try {
+		process.kill(Number(fs.readFileSync(file, "utf8")), 0);
+		return true;
+	} catch (error) {
+		return (error as NodeJS.ErrnoException).code === "EPERM";
+	}
+};
+
+/** Lets at most `limit()` jobs run at once across every process that shares the slot files in `dir`, the root session and its delegates: the rest wait in order and start as a running one ends, first giving the freed slot to other processes' waiters, which each leave a `wait-` file in `dir`, for SLOT_GRACE_MS. A team's first job runs in the `inherited` slot its own run holds, so teams that fill every slot cannot starve their members. */
 export class Slots {
-	private active = 0;
-	private waiting: (() => void)[] = [];
+	private waiting: ((slot: string) => void)[] = [];
+	private poll: ReturnType<typeof setInterval> | undefined;
+	private lent = false;
+	private graceUntil = 0;
 
 	private limit: () => number;
+	private dir: string;
+	private inherited: string | undefined;
+	private waitFile: string;
 
-	constructor(limit: () => number) {
+	constructor(limit: () => number, dir = sharedSlotsDir(), inherited = process.env.PI_CONTEXT_SLOT || undefined) {
 		this.limit = limit;
+		this.dir = dir;
+		this.inherited = inherited;
+		this.waitFile = path.join(dir, `wait-${randomUUID()}`);
 	}
 
-	/** The jobs that run now. */
+	/** The jobs that run now in every process sharing `dir`. */
 	get live(): number {
-		return this.active;
+		return fs.existsSync(this.dir) ? fs.readdirSync(this.dir).filter((name) => /^\d+$/.test(name) && holderRuns(path.join(this.dir, name))).length : 0;
 	}
 
 	/** Whether a job started now would have to wait. */
 	get full(): boolean {
-		return this.active >= this.limit();
+		return this.waiting.length > 0 || (!(this.inherited && !this.lent) && (Date.now() < this.graceUntil || this.live >= this.limit()));
 	}
 
 	/** Runs `job` once a slot is free. A `signal` that aborts while the job waits rejects it without starting it. */
-	async run<T>(job: () => Promise<T>, signal?: AbortSignal): Promise<T> {
-		if (this.full) {
-			await new Promise<void>((resolve, reject) => {
-				const start = () => {
+	async run<T>(job: (slot: string) => Promise<T>, signal?: AbortSignal): Promise<T> {
+		const slot =
+			(!this.waiting.length && this.take()) ||
+			(await new Promise<string>((resolve, reject) => {
+				const start = (claimed: string) => {
 					signal?.removeEventListener("abort", leave);
-					this.active++;
-					resolve();
+					resolve(claimed);
 				};
 				const leave = () => {
 					this.waiting.splice(this.waiting.indexOf(start), 1);
+					this.drain();
 					reject(signal?.reason);
 				};
 				this.waiting.push(start);
 				signal?.addEventListener("abort", leave, { once: true });
-			});
-		} else this.active++;
+				if (!this.poll) {
+					fs.mkdirSync(this.dir, { recursive: true });
+					fs.writeFileSync(this.waitFile, String(process.pid));
+					this.poll = setInterval(() => this.drain(), SLOT_POLL_MS);
+				}
+			}));
 		try {
-			return await job();
+			return await job(slot);
 		} finally {
-			this.active--;
-			if (!this.full) this.waiting.shift()?.();
+			if (slot === this.inherited) this.lent = false;
+			else fs.rmSync(slot, { force: true });
+			if (slot !== this.inherited && this.othersWaiting()) {
+				this.graceUntil = Date.now() + SLOT_GRACE_MS;
+				setTimeout(() => this.drain(), SLOT_GRACE_MS).unref();
+			} else this.drain();
 		}
+	}
+
+	/** Takes a free slot file, or undefined when every slot is held. A slot whose process has exited is free. Shortcut: two processes that free the same exited slot at once can both take it, upgrade to a lock if that overrun matters. */
+	private claim(): string | undefined {
+		if (Date.now() < this.graceUntil) return undefined;
+		fs.mkdirSync(this.dir, { recursive: true });
+		for (let slot = 0; slot < this.limit(); slot++) {
+			const file = path.join(this.dir, String(slot));
+			if (fs.existsSync(file) && !holderRuns(file)) fs.rmSync(file, { force: true });
+			try {
+				fs.writeFileSync(file, String(process.pid), { flag: "wx" });
+				return file;
+			} catch (error) {
+				if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+			}
+		}
+		return undefined;
+	}
+
+	/** Whether a job of another Slots sharing `dir` waits for a slot. */
+	private othersWaiting(): boolean {
+		return fs.readdirSync(this.dir).some((name) => name.startsWith("wait-") && path.join(this.dir, name) !== this.waitFile && holderRuns(path.join(this.dir, name)));
+	}
+
+	/** Takes the inherited slot when no job holds it, else a free slot file. */
+	private take(): string | undefined {
+		if (!this.inherited || this.lent) return this.claim();
+		this.lent = true;
+		return this.inherited;
+	}
+
+	/** Starts the waiting jobs while slots are free, polling for slots other processes free until none waits. */
+	private drain(): void {
+		for (let slot: string | undefined; this.waiting.length && (slot = this.take()); ) this.waiting.shift()!(slot);
+		if (this.waiting.length) return;
+		clearInterval(this.poll);
+		this.poll = undefined;
+		fs.rmSync(this.waitFile, { force: true });
 	}
 }
 
@@ -229,7 +313,7 @@ export class Background {
 	private slotsNote(live: number): string {
 		if (!this.capacity) return "";
 		const ready = this.capacity.ready().slice(0, MAX_READY_SHOWN);
-		return ` [slots: ${Math.max(0, this.capacity.limit() - live)} free${ready.length ? ` | ready: ${ready.join(", ")}` : ""}]`;
+		return ` [slots: ${Math.max(0, this.capacity.limit() - (this.capacity.live?.() ?? live))} free${ready.length ? ` | ready: ${ready.join(", ")}` : ""}]`;
 	}
 
 	/** One line per live fork that ran `intervalMs` since it started or was last noted, with its turns and last tool call. A queued fork, or one with an `llm-prompts watch` call still running, is skipped. Undefined when none. */
