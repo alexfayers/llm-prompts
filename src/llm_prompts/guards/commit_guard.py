@@ -24,7 +24,16 @@ from cline_hooks.handlers.search_scope import effective_cwd
 
 from .. import home
 from .gate import guards_active
-from .receipts import ReceiptStore, tree_fingerprint
+from .receipts import (
+    REVIEW_SCOPED,
+    ReceiptStore,
+    add_review,
+    review_block,
+    review_key,
+    reviewed,
+    take_review,
+    tree_fingerprint,
+)
 
 if TYPE_CHECKING:
     import logging
@@ -45,8 +54,9 @@ _SKIPPED_RUN = (
     "echo 'Skipped: the tests already passed on these exact files and tool versions.'"
 )
 _HEREDOC_BODY = re.compile(
-    r"(<<-?\s*(['\"]?)(\w+)\2[^\n]*\n).*?^\t*\3$", re.DOTALL | re.MULTILINE
+    r"(<<-?\s*(['\"]?)(\w+)\2)([^\n]*\n).*?^\t*\3$", re.DOTALL | re.MULTILINE
 )
+_FILTER_FINDINGS = re.compile(r"filter_findings\.py\b['\"]?(?P<args>[^\n|;&<>]*)")
 _UNPARSED_RUN = "\0unparsed"
 _UNPARSED_NOTE = "The test run was not counted: the shell line did not parse (for example, a heredoc). Run the test command alone."
 _BEFORE_RUN = "\0before run"
@@ -98,6 +108,11 @@ def _parse(command: str) -> list[ParsedCommand] | None:
         return extract_commands(bashlex.parse(command))
     except bashlex.errors.ParsingError:
         return None
+
+
+def _root(workspace_roots: list[str]) -> str:
+    """Return the directory a shell call starts in."""
+    return workspace_roots[0] if workspace_roots else os.getcwd()
 
 
 def _repo(directory: str) -> tuple[Path, Path] | None:
@@ -393,11 +408,8 @@ def _push_refspecs(toplevel: Path, words: list[str]) -> tuple[str, list[str]]:
     return (positional[0] if positional else _push_remote(toplevel)), refspecs
 
 
-def _emptied_branch(toplevel: Path, remote: str, refspec: str) -> str | None:
-    """Return a message where the refspec sends a commit with nothing beyond the remote default branch to another remote branch that holds commits beyond it, else None.
-
-    shortcut: reads the remote from its remote-tracking refs, so a URL remote, a remote without `<remote>/HEAD` or `origin/HEAD`, a branch not fetched yet and an `--all` or `--mirror` push go unchecked, upgrade when such a push empties a PR branch.
-    """
+def _push_target(toplevel: Path, refspec: str) -> tuple[str, str] | None:
+    """Return the source and the destination branch of a refspec, or None where it sends no commit to a branch."""
     source, colon, destination = refspec.removeprefix("+").partition(":")
     if not colon:
         destination = source
@@ -407,18 +419,41 @@ def _emptied_branch(toplevel: Path, remote: str, refspec: str) -> str | None:
             )
     branch = destination.removeprefix("refs/heads/")
     tag = f"refs/tags/{source.removeprefix('refs/tags/')}"
-    default = _git_out(
-        toplevel, "rev-parse", "--abbrev-ref", f"{remote}/HEAD"
-    ) or _git_out(toplevel, "rev-parse", "--abbrev-ref", "origin/HEAD")
     if (
         not source
         or not branch
         or branch.startswith("refs/")
-        or not default
-        or branch == default.partition("/")[2]
         or _git_out(toplevel, "rev-parse", "--verify", "-q", tag)
     ):
         return None
+    return source, branch
+
+
+def _unreviewed(toplevel: Path, refspecs: list[str]) -> bool:
+    """Report whether a refspec sends a branch other than `origin/HEAD`'s whose diff against it had no clean review.
+
+    shortcut: an `--all` or `--mirror` push goes unchecked, upgrade when such a push skips a review.
+    """
+    default = _git_out(toplevel, "rev-parse", "--abbrev-ref", "origin/HEAD") or ""
+    return any(
+        target[1] != default.partition("/")[2] and not reviewed(toplevel, target[0])
+        for spec in refspecs
+        if (target := _push_target(toplevel, spec))
+    )
+
+
+def _emptied_branch(toplevel: Path, remote: str, refspec: str) -> str | None:
+    """Return a message where the refspec sends a commit with nothing beyond the remote default branch to another remote branch that holds commits beyond it, else None.
+
+    shortcut: reads the remote from its remote-tracking refs, so a URL remote, a remote without `<remote>/HEAD` or `origin/HEAD`, a branch not fetched yet and an `--all` or `--mirror` push go unchecked, upgrade when such a push empties a PR branch.
+    """
+    target = _push_target(toplevel, refspec)
+    default = _git_out(
+        toplevel, "rev-parse", "--abbrev-ref", f"{remote}/HEAD"
+    ) or _git_out(toplevel, "rev-parse", "--abbrev-ref", "origin/HEAD")
+    if not target or not default or target[1] == default.partition("/")[2]:
+        return None
+    source, branch = target
     lost = _git_out(
         toplevel,
         "rev-list",
@@ -756,6 +791,7 @@ class CommitGuard(HooksPlugin):
         line = parameters.get("command", "")
         if "action" in parameters:
             return None
+        self._record_review(line, workspace_roots, tool_result)
         commands = _parse(line)
         if commands is None:
             return self._unparsed(line, workspace_roots)
@@ -794,6 +830,36 @@ class CommitGuard(HooksPlugin):
                 return None
         return None
 
+    def _record_review(
+        self, line: str, workspace_roots: list[str], tool_result: str | None
+    ) -> None:
+        """Mark the diff a `filter_findings.py --scope` call printed, and store a review receipt where the next filter call on the same diff printed exactly `[]`."""
+        found = _FILTER_FINDINGS.search(_HEREDOC_BODY.sub(r"\1\4", line))
+        args = found["args"].split() if found else []
+        if not found or "--help" in args or "-h" in args:
+            return
+        commands = _parse(_HEREDOC_BODY.sub(r"\4", line)) or []
+        index = next(
+            (
+                index
+                for index, cmd in enumerate(commands)
+                if any(word.endswith("filter_findings.py") for word in cmd.words)
+            ),
+            None,
+        )
+        root = _root(workspace_roots)
+        repo = _repo(root if index is None else effective_cwd(commands, index, root))
+        if not repo:
+            return
+        key = review_key(repo[0])
+        if "--scope" in args:
+            add_review(repo[0], key, REVIEW_SCOPED)
+        elif (
+            take_review(repo[0], key, REVIEW_SCOPED)
+            and (tool_result or "").strip() == "[]"
+        ):
+            add_review(repo[0], key)
+
     def _mark(self, command: str, workspace_roots: list[str]) -> None:
         """Store the repo's unstaged changes at the start of each step that may decide the shell line, keeping the latest marks per repo, so the record of a test run finds the files it changed."""
         commands = _parse(command) or []
@@ -810,13 +876,13 @@ class CommitGuard(HooksPlugin):
 
     def _unparsed(self, line: str, workspace_roots: list[str]) -> HookResult | None:
         """Mark the repo's current files and return a note where an unparsed line names the repo's test command."""
-        repo = _repo(workspace_roots[0] if workspace_roots else os.getcwd())
+        repo = _repo(_root(workspace_roots))
         gate = repo and _test_gate(repo[0])
         if not repo or not gate or not gate.command:
             return None
         named = r"\s+".join(map(re.escape, gate.command))
         if not re.search(
-            rf"(?<![\w-]){named}(?![\w-])", _HEREDOC_BODY.sub(r"\1", line)
+            rf"(?<![\w-]){named}(?![\w-])", _HEREDOC_BODY.sub(r"\1\4", line)
         ):
             return None
         ReceiptStore().record(repo[0], tree_fingerprint(repo[0]), _UNPARSED_RUN)
@@ -847,6 +913,15 @@ class CommitGuard(HooksPlugin):
         """Return a block for a git commit or push in a repo whose tests have not passed on its current files."""
         commands = _parse(command)
         for index, cmd in enumerate(commands or []):
+            if (
+                commands
+                and cmd.name == "gh"
+                and cmd.words[:2] == ["pr", "create"]
+                and not _asks_help(cmd.words, 2)
+            ):
+                repo = _repo(effective_cwd(commands, index, _root(workspace_roots)))
+                if repo and _unreviewed(repo[0], ["HEAD"]):
+                    return HookResult(block=review_block("gh pr create"))
             verb = _git_verb(cmd)
             if verb is None or commands is None:
                 continue
@@ -858,6 +933,10 @@ class CommitGuard(HooksPlugin):
             pushed = verb == "push" and _push_block(repo, cmd.words, command)
             if pushed:
                 return HookResult(block=pushed)
+            if verb == "push" and _unreviewed(
+                repo[0], _push_refspecs(repo[0], cmd.words)[1]
+            ):
+                return HookResult(block=review_block("git push"))
             gate = _test_gate(repo[0])
             if not gate or in_progress:
                 continue

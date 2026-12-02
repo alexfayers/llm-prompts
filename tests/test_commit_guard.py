@@ -93,6 +93,17 @@ def _with_remote(repo: Path) -> list[str]:
     return git
 
 
+def _reviewed(hook: RunHook, findings: str = "[]", cd: str = "") -> None:
+    """Report a pr-review run, after ``cd`` where given: the scope call, then findings piped through the filter printing ``findings``."""
+    prefix = f"cd {cd} && " if cd else ""
+    ran(hook, f'{prefix}python3 "/skills/pr-review/filter_findings.py" --scope')
+    ran(
+        hook,
+        f"{prefix}python3 /skills/pr-review/filter_findings.py <<'JSON'\n[]\nJSON",
+        tool_result=findings,
+    )
+
+
 @pytest.mark.real_io
 @pytest.mark.usefixtures("guards_on")
 class TestCommitGuard:
@@ -706,6 +717,7 @@ class TestCommitGuard:
         subprocess.run([*git, "checkout", "-q", "pr"], check=True)
         (repo / "a.txt").write_text("two", encoding="utf-8")
         subprocess.run([*git, "commit", "-qam", "work"], check=True)
+        _reviewed(hook)
         assert hook("PreShell", command="git push") is None
         assert hook("PreShell", command="git push origin origin/main:pr") is not None
 
@@ -713,6 +725,41 @@ class TestCommitGuard:
             [*git, "symbolic-ref", "-d", "refs/remotes/origin/HEAD"], check=True
         )
         assert hook("PreShell", command="git push origin origin/main:pr") is None
+
+    def test_a_pr_push_needs_a_clean_review_of_its_diff(
+        self, hook: RunHook, repo: Path
+    ) -> None:
+        (repo / "justfile").unlink()
+        git = _with_remote(repo)
+        subprocess.run([*git, "checkout", "-q", "pr"], check=True)
+        (repo / "a.txt").write_text("two", encoding="utf-8")
+        subprocess.run([*git, "commit", "-qam", "work"], check=True)
+        for command in ("git push", "gh pr create --fill"):
+            blocked = hook("PreShell", command=command)
+            assert blocked is not None and "pr-review" in (blocked.block or "")
+        _reviewed(hook, findings='[{"severity": 2}]')
+        ran(hook, "python3 /skills/pr-review/filter_findings.py", tool_result="[]")
+        assert hook("PreShell", command="git push") is not None
+
+        _reviewed(hook)
+        assert hook("PreShell", command="git push") is None
+        assert hook("PreShell", command="gh pr create --fill") is None
+        assert hook("PreShell", command="git push origin main") is None
+
+        (repo / "a.txt").write_text("three", encoding="utf-8")
+        subprocess.run([*git, "commit", "-qam", "fix"], check=True)
+        assert hook("PreShell", command="git push") is not None
+
+        elsewhere = repo.parent / "elsewhere"
+        elsewhere.mkdir()
+
+        def from_elsewhere(hook_name: str, **kwargs: object) -> HookResult | None:
+            return CommitGuard().on_hook(
+                hook_name, logger=LOGGER, workspace_roots=[str(elsewhere)], **kwargs
+            )
+
+        _reviewed(from_elsewhere, findings="[]\n", cd=str(repo))
+        assert hook("PreShell", command="git push") is None
 
     def test_the_push_check_leaves_the_index_unwritten(
         self, hook: RunHook, repo: Path
