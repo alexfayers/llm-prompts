@@ -384,3 +384,85 @@ describe("orchestrate mode", () => {
 		});
 	});
 });
+
+describe("inline-work guard", () => {
+	useEnv({ PI_CONTEXT_CHILD: undefined });
+	const main = (settings: object = {}) => loadExtension("pi-context/index", { pi: { getSettings: () => settings }, ctx: { cwd: "/repo" } });
+	type Ext = Awaited<ReturnType<typeof main>>;
+	const blocked = async (ext: Ext, toolName: string, input: Record<string, unknown> = {}, extra: object = {}) => Boolean(((await ext.fire("tool_call", { toolName, input, ...extra })) as { block?: boolean } | undefined)?.block);
+	const work = async (ext: Ext, count: number) => {
+		for (let index = 0; index < count; index++) assert.equal(await blocked(ext, "bash", { command: "ls" }), false);
+	};
+
+	test("blocks the work call after the limit across user messages, until a fork or checkpoint call", async () => {
+		const ext = await main();
+		for (const toolName of ["read", "grep", "find"]) {
+			await ext.fire("input", { text: "next", source: "interactive" });
+			assert.equal(await blocked(ext, toolName, { path: "a.ts" }), false);
+		}
+		assert.equal(await blocked(ext, "ls"), true);
+		assert.equal(await blocked(ext, "edit"), false);
+		await blocked(ext, "fork");
+		for (const toolName of ["codemode", "mcp__semble__search", "result_fetch"]) assert.equal(await blocked(ext, toolName), false, toolName);
+		assert.equal(await blocked(ext, "web_search"), true);
+		for (const reset of ["fork", "fork_resume", "fork_steer", "checkpoint", "ask_user"]) {
+			await blocked(ext, reset);
+			await work(ext, 3);
+			assert.equal(await blocked(ext, "result_fetch"), true, reset);
+		}
+	});
+
+	test("does not count exempt calls, nested calls or calls while a mark is open", async () => {
+		const ext = await main();
+		await ext.fire("input", { text: "look at @src/x/roles.ts", source: "interactive" });
+		for (const command of ["git push origin HEAD", "cd /repo && gh pr view 1", "llm-prompts contribute", "gh pr create --title 'a; b' --body \"$(cat <<'EOF'\nline | two\n\"q\" && x\nEOF\n)\""]) assert.equal(await blocked(ext, "bash", { command }), false);
+		assert.equal(await blocked(ext, "read", { path: "/repo/src/x/roles.ts" }), false);
+		assert.equal(await blocked(ext, "read", { path: "src/x/roles.ts" }), false);
+		assert.equal(await blocked(ext, "mcp__memory__create_entities"), false);
+		assert.equal(await blocked(ext, "mcp__semble__search", {}, { parentToolCallId: "c1" }), false);
+		await work(ext, 3);
+		assert.equal(await blocked(ext, "bash", { command: "git push && rm -r x" }), true);
+		assert.equal(await blocked(ext, "read", { path: "/other/roles.ts" }), true);
+		await blocked(ext, "checkpoint");
+		await ext.fire("tool_result", { toolName: "checkpoint", details: { action: "mark", name: "m1" }, content: [], isError: false });
+		await work(ext, 5);
+		await blocked(ext, "checkpoint");
+		await ext.fire("tool_result", { toolName: "checkpoint", details: { action: "rewind" }, content: [], isError: false });
+		await work(ext, 3);
+		assert.equal(await blocked(ext, "bash", { command: "ls" }), true);
+	});
+
+	test("ends an open checkpoint mark at the next user message", async () => {
+		const ext = await main();
+		await blocked(ext, "checkpoint");
+		await ext.fire("tool_result", { toolName: "checkpoint", details: { action: "mark", name: "m1" }, content: [], isError: false });
+		await work(ext, 5);
+		await ext.fire("input", { text: "next", source: "extension" });
+		await work(ext, 5);
+		await ext.fire("input", { text: "next", source: "interactive" });
+		await work(ext, 3);
+		assert.equal(await blocked(ext, "bash", { command: "ls" }), true);
+	});
+
+	test("does not count reads of the agent dir's rules and skills or the loaded skill files", async () => {
+		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-context-inline-"));
+		after(() => fs.rmSync(dir, { recursive: true }));
+		const agent = path.join(dir, "agent");
+		for (const file of ["agent/AGENTS.md", "agent/rules/a.md", "agent/skills/tdd/SKILL.md", "repo/README.md"]) {
+			fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+			fs.writeFileSync(path.join(dir, file), "x");
+		}
+		const ext = await loadExtension("pi-context/index", { agentDir: agent, ctx: { cwd: path.join(dir, "repo") } });
+		await ext.fire("before_agent_start", { systemPromptOptions: { skills: [{ filePath: path.join(agent, "skills/tdd/SKILL.md"), baseDir: path.join(agent, "skills/tdd") }] } });
+		await work(ext, 3);
+		for (const target of [path.join(agent, "AGENTS.md"), path.join(agent, "rules/a.md"), path.join(agent, "skills/tdd/SKILL.md")]) assert.equal(await blocked(ext, "read", { path: target }), false, target);
+		assert.equal(await blocked(ext, "read", { path: "README.md" }), true);
+	});
+
+	test("takes the limit and exemptions from llmPrompts.inlineGuard", async () => {
+		const ext = await main({ llmPrompts: { inlineGuard: { limit: 1, commands: ["make"], mcp: [] } } });
+		assert.equal(await blocked(ext, "bash", { command: "make all" }), false);
+		await work(ext, 1);
+		assert.equal(await blocked(ext, "mcp__memory__create_entities"), true);
+	});
+});
