@@ -28,6 +28,9 @@ const COLD_OPENING = "You are a delegate given one self-contained task, so do no
 const OUTCOME = "Mark before each detour (a test run, a debug loop, a large log or diff) and checkpoint rewind it once acted on. End by calling `reply` with your outcome, ref and report. Put any question only the user can answer in its `asks` and do not ask the user directly.";
 const READ_TOOLS = ["checkpoint", "read", "grep", "find", "ls", "bash", "codemode", "web_search", "fetch_content", "get_search_content", "result_fetch", "result_query", "transcript", "tower_do_status", "reply", "compact_now", "consult"];
 const FORK_TOOLS = ["fork", "fork_resume", "fork_cancel", "fork_steer"];
+const ASK_TOOLS = ["ask_user", "asks"];
+/** Every tool main has but the fork and ask tools. */
+const WRITER_TOOLS = [...READ_TOOLS, "edit", "write", "process", "*"];
 const READ_MCP = [
 	"mcp__semble__*",
 	"mcp__memory__read_*",
@@ -55,7 +58,7 @@ export const ROLES: Record<Exclude<Role["name"], "orchestrator">, Role> = {
 	writer: {
 		name: "writer",
 		...cards("You work in your own git worktree. Commit your work there. Do not touch other paths or memory."),
-		tools: [...READ_TOOLS, "edit", "write", "process"],
+		tools: WRITER_TOOLS,
 		mcp: ALL_MCP,
 		skills: [],
 		writes: true,
@@ -63,7 +66,7 @@ export const ROLES: Record<Exclude<Role["name"], "orchestrator">, Role> = {
 	team: {
 		name: "team",
 		...cards("You are the team coordinator that was asked for, so do not fork a team. Fork each member with the fork tool as a reader or writer, and give each branch its own writer. A member cannot fork. You work in your own git worktree, and your writers' commits land there. A writer given branch, and optionally base and target (another checkout), instead starts on that new branch and lands by pushing it. After you fork them, end your turn without polling or sleeping: each result arrives as a message when its member finishes. Then put any ask of theirs in the asks of your own reply, and report once."),
-		tools: [...READ_TOOLS, "edit", "write", "process", ...FORK_TOOLS],
+		tools: [...WRITER_TOOLS, ...FORK_TOOLS],
 		mcp: ALL_MCP,
 		skills: [],
 		writes: true,
@@ -159,8 +162,8 @@ function namesMainCheckout(command: string, worktree: string, repo: string): boo
 }
 
 /** Returns a block when the role may not make this call. A role with `writes` may write only inside its worktree, and may not name its main checkout `repo` in a shell command. */
-/** Whether `role` may use the tool at all, before any check of its input. */
-export const mayUse = (role: Role, toolName: string): boolean => toolName.startsWith("mcp__") ? mayUseMcpByGlob(role, toolName) || matches((role.readMcp ?? []).map(({ tool }) => tool), toolName) : matches(role.tools, toolName);
+/** Whether `role` may use the tool at all, before any check of its input. A glob never grants a fork or ask tool, which a role must name. */
+export const mayUse = (role: Role, toolName: string): boolean => toolName.startsWith("mcp__") ? mayUseMcpByGlob(role, toolName) || matches((role.readMcp ?? []).map(({ tool }) => tool), toolName) : role.tools.includes(toolName) || (matches(role.tools, toolName) && ![...FORK_TOOLS, ...ASK_TOOLS].includes(toolName));
 
 const toolOf = (name: string) => name.split("__").slice(2).join("__");
 /** Whether a glob of `role.mcp` allows the tool. A role without `writes` never gets a tool with "write" in its name this way. */

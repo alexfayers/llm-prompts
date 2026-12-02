@@ -27,6 +27,11 @@ describe("decide", () => {
 		assert.equal(ROLES.team.writes, true);
 	});
 
+	test("a writer may use every tool main has but fork, asks and ask_user", () => {
+		for (const tool of ["sleep", "tower_do_patch", "reload_now", "some_extension_tool"]) assert.equal(decide(ROLES.writer, tool, {}, "/wt"), undefined);
+		for (const tool of ["asks", "ask_user", "fork"]) assert.equal(decide(ROLES.writer, tool, {}, "/wt")?.block, true);
+	});
+
 	test("MCP tools follow the role's allowlist, including nested calls", () => {
 		assert.equal(decide(ROLES.reader, "mcp__memory__search_nodes", {}), undefined);
 		assert.match(decide(ROLES.reader, "mcp__memory__create_entities", {})?.reason ?? "", /may not use mcp__memory__create_entities/);
