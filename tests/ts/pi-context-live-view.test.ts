@@ -172,6 +172,14 @@ test("a fork row with a long command fits in 100 columns and shows the tool with
 	assert.equal(plain(view.lines(276_000, undefined, 30)?.[1]), "\u25d0 w-795 [reader \u00b7 sonnet] 4...");
 });
 
+test("a restored team writes its lost members to its run dir, so its lead's widget drops them", () => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "team-"));
+	const file = path.join(dir, MEMBERS_FILE);
+	const registry = new Registry(file);
+	registry.restore([run({ id: "m1", name: "builder", owner: "t" })]);
+	assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")).map((member: Run) => [member.name, member.state]), [["builder", "lost"]]);
+});
+
 test("a team's run dir missing does not stop the registry from updating its runs", () => {
 	const registry = new Registry(path.join(os.tmpdir(), "no-such-team-dir", MEMBERS_FILE));
 	registry.start(run({ id: "m1", name: "builder", owner: "t" }));

@@ -163,7 +163,7 @@ export class Registry {
 		return () => void this.listeners.delete(listener);
 	}
 
-	/** Replaces the runs with the saved records that `keep` accepts once the live ones are lost, where the last record of a run wins, and archives the rest. Returns the runs that were still live in them, now lost. */
+	/** Replaces the runs with the saved records that `keep` accepts once the live ones are lost, where the last record of a run wins, and archives the rest. Writes the members file, so the lead stops showing the lost runs. Returns the runs that were still live in them, now lost. */
 	restore(records: Run[], keep: (run: Run) => boolean = () => true): Run[] {
 		this.runs.clear();
 		this.archived.clear();
@@ -174,6 +174,7 @@ export class Registry {
 			this.archived.set(run.id, run);
 			this.runs.delete(run.id);
 		}
+		this.writeMembers();
 		return lost;
 	}
 
@@ -188,6 +189,11 @@ export class Registry {
 	}
 
 	private notify(run: Run) {
+		this.writeMembers();
+		for (const listener of this.listeners) listener(run);
+	}
+
+	private writeMembers() {
 		if (this.membersFile) {
 			try {
 				const temp = `${this.membersFile}.tmp`;
@@ -198,7 +204,6 @@ export class Registry {
 				if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
 			}
 		}
-		for (const listener of this.listeners) listener(run);
 	}
 }
 
