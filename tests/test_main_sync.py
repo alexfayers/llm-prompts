@@ -137,7 +137,9 @@ class TestRebase:
         sync_diverged(REPO)
 
         verbs = fake_subprocess.verbs
-        assert verbs.index(SAVE_POINT) < verbs.index("rebase --quiet @{u}")
+        assert verbs.index(SAVE_POINT) < verbs.index(
+            "rebase --quiet --no-autostash @{u}"
+        )
 
     @pytest.mark.parametrize("diff_exit", [0, 1])
     def test_failed_save_mutates_nothing(
@@ -149,6 +151,18 @@ class TestRebase:
         assert sync_diverged(REPO) == SyncResult("failed", detail="fatal: cannot lock")
 
         assert fake_subprocess.matching("reset") == []
+        assert fake_subprocess.matching("rebase") == []
+
+    def test_failed_status_check_does_not_rebase(
+        self, fake_subprocess: FakeSubprocess
+    ) -> None:
+        fake_subprocess.on("diff", "--quiet", returncode=1)
+        fake_subprocess.on("status", returncode=128, stderr="fatal: index locked\n")
+
+        result = sync_diverged(REPO)
+
+        assert result.mode == "failed"
+        assert result.detail.startswith("fatal: index locked")
         assert fake_subprocess.matching("rebase") == []
 
     def test_failed_abort_reports_how_to_recover(

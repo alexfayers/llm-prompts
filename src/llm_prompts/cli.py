@@ -13,7 +13,7 @@ import shlex
 import shutil
 import subprocess
 import sys
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from importlib.metadata import version
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, Self
@@ -55,6 +55,23 @@ _MEMORY_FLUSH_TIMEOUT_SECONDS = 10
 _ARGPARSE_USAGE_ERROR = 2
 _RUN_SETUP_TRACKED_TOOLS = telemetry_core.DEPENDENCIES
 _UPDATE_RESUME_ENV = "LLM_PROMPTS_UPDATE_RESUME"
+_PARTIAL_INSTALL_FAILURES = ("size_guard_failed", "pi_package_failed")
+PARTIAL_UPDATE_EXIT = 3
+_HELD_CAUSES = {
+    "source_fetch_failed": "could not fetch upstream",
+    "source_merge_failed": "could not merge upstream",
+    "source_release_failed": "could not move to the latest release",
+    "source_cleanup_failed": "could not clean up the checkout",
+    "copy_failed": "a worktree copy failed",
+    "copy_blocked": "a worktree copy is blocked",
+    "record_locked": "another contribute run holds the worktree record",
+    "record_corrupt": "the worktree record is corrupt",
+    "tool_release_lookup_failed": "could not list release tags",
+    "held_source_needs_install": "a full install would fetch a held source",
+    "tool_install_failed": "the install failed",
+    "size_guard_failed": "a prompt is over its size limit",
+    "pi_package_failed": "a pi package failed to install",
+}
 _INSTALLING_COMMANDS = frozenset({"install", "setup", "update"})
 _URL_CREDENTIALS = re.compile(r"(://)[^/@\s]+@")
 _FETCHED_REPOS: set[Path] = set()
@@ -217,10 +234,12 @@ def _reexec_update(
     changed_sources: set[str],
     size_baseline: dict[Path, str],
     run: telemetry.Run,
+    held: dict[str, list[str]],
 ) -> None:
     """Restart `update` on the upgraded code, handing over the work done so far."""
     os.environ[_UPDATE_RESUME_ENV] = json.dumps(
         {
+            "held": held,
             "changed_sources": sorted(changed_sources),
             "size_baseline": {str(path): h for path, h in size_baseline.items()},
             "telemetry": run.hand_over(),
@@ -922,6 +941,7 @@ def _pull_and_copy(
     tools: list[dict[str, Any]],
     entries: list[WorktreeEntry],
     failed: dict[str, Reason],
+    kinds: dict[str, str],
 ) -> tuple[set[str], list[WorktreeEntry]]:
     """Pull every local source, then copy ready worktrees into each main that pulled cleanly.
 
@@ -929,6 +949,7 @@ def _pull_and_copy(
         tools: The configured tool sources.
         entries: The recorded worktrees.
         failed: Collects why each source that could not be pulled or copied failed, by name.
+        kinds: Collects the telemetry error kind of each source that could not be pulled, by name.
 
     Returns:
         The names of the sources that moved and the updated record entries.
@@ -943,7 +964,8 @@ def _pull_and_copy(
     for name, repo in recorded.items():
         if (blocker := _copy_blocker(repo)) is not None:
             print(f"[{name}] {blocker}")
-            raise ExitReason("copy_blocked")
+            failed[name] = "copy_blocked"
+    tools = [tool for tool in tools if tool.get("name") not in failed]
     tests = {str(tool.get("name", "")): str(tool.get("test", "")) for tool in tools}
     pulls: list[Callable[[], _PullOutcome]] = [
         partial(
@@ -963,6 +985,9 @@ def _pull_and_copy(
             changed.add(outcome.name)
         if outcome.failed:
             failed[outcome.name] = outcome.failed
+            kinds[outcome.name] = telemetry.error_kind(
+                outcome.failed, "\n".join(outcome.messages)
+            )
         elif outcome.name in recorded:
             moved, copied_failed, entries = _copy_recorded_into(
                 outcome.name, recorded[outcome.name], entries, tests[outcome.name]
@@ -984,19 +1009,22 @@ def _pull_and_copy(
 
 
 def _pull_local_sources(
-    failed: dict[str, Reason] | None = None, hold: Collection[str] = ()
+    failed: dict[str, Reason] | None = None,
+    hold: Collection[str] = (),
+    kinds: dict[str, str] | None = None,
 ) -> set[str]:
     """Pull upstream changes for all local-path tool sources, then copy ready worktrees into each main.
+
+    When another contribute run holds the worktree record, or it is corrupt, every
+    local git source is left unpulled and named in ``failed``.
 
     Args:
         failed: Collects why each tool source that could not be pulled or copied failed, by name.
         hold: Names of tool sources to leave unpulled.
+        kinds: Collects the telemetry error kind of each tool source that could not be pulled, by name.
 
     Returns:
         The names of the tool sources that actually moved.
-
-    Raises:
-        ExitReason: When another contribute run holds the record lock or a main cannot take copies.
     """
     from . import worktrees
     from .setup import _load_config, config_path
@@ -1004,24 +1032,26 @@ def _pull_local_sources(
     if not config_path().exists():
         return set()
 
+    failed = failed if failed is not None else {}
+    tools = [t for t in _load_config() if t.get("name") not in hold]
     path = worktrees.record_path()
     try:
         with worktrees.locked(path):
             entries = worktrees.load_entries(path)
             changed, updated = _pull_and_copy(
-                [t for t in _load_config() if t.get("name") not in hold],
-                entries,
-                failed if failed is not None else {},
+                tools, entries, failed, kinds if kinds is not None else {}
             )
             if updated != entries:
                 worktrees.save_entries(path, updated)
     except (worktrees.LockHeld, worktrees.CorruptRecord) as error:
         print(error)
-        raise ExitReason(
+        reason: Reason = (
             "record_locked"
             if isinstance(error, worktrees.LockHeld)
             else "record_corrupt"
-        ) from error
+        )
+        failed.update(dict.fromkeys(_local_sources(tools), reason))
+        return set()
     return changed
 
 
@@ -1149,7 +1179,10 @@ def _check_for_updates() -> bool:
 def _print_update_status() -> None:
     """Print which sources have updates, ahead of applying them."""
     print("Checking for updates...", flush=True)
-    messages = [m for m in _collect_update_messages() if m != _UPDATE_INSTRUCTION]
+    try:
+        messages = [m for m in _collect_update_messages() if m != _UPDATE_INSTRUCTION]
+    except Exception as error:
+        messages = [f"[status unavailable: {error}]"]
     print("\n".join(messages) if messages else "No updates found.", flush=True)
 
 
@@ -1308,6 +1341,25 @@ def _get_gh_login() -> str:
         print(result.stderr, file=sys.stderr)
         raise ExitReason("gh_login_failed")
     return result.stdout.strip()
+
+
+def _print_held(held: Mapping[str, Sequence[str]]) -> None:
+    """Print each source the update left held and the summary of what it skipped."""
+    from .auto_update import UPDATED_EXCEPT
+
+    for name in held:
+        print(
+            f"[{name}] held at its current version, so it may not match the "
+            "others. Fix the errors above, then rerun `llm-prompts update`."
+        )
+    if held:
+        print(
+            UPDATED_EXCEPT
+            + ", ".join(
+                f"{name} ({_HELD_CAUSES.get(reason, reason.replace('_', ' '))})"
+                for name, (reason, _) in held.items()
+            )
+        )
 
 
 def main() -> int | None:
@@ -2042,29 +2094,23 @@ def _run_command(
             _print_update_status()
             size_baseline = snapshot_sources(_size_guard_roots())
             failed_sources: dict[str, Reason] = {}
+            kinds: dict[str, str] = {}
             hold = {name for name in args.hold if not name.startswith("plugin:")}
-            changed_sources = _pull_local_sources(failed_sources, hold)
-            if failed_sources:
-                print(
-                    f"Update stopped: {', '.join(sorted(failed_sources))} "
-                    "could not be updated, so the installed versions would not match. "
-                    "Fix the errors above, then rerun `llm-prompts update`."
-                )
-                reasons = [failed_sources[name] for name in sorted(failed_sources)]
-                if set(reasons) == {"copy_failed"}:
-                    raise ExitReason("copy_failed")
-                run.outcome = "source_sync_failed"
-                raise ExitReason(next(r for r in reasons if r != "copy_failed"))
+            changed_sources = _pull_local_sources(failed_sources, hold, kinds)
+            hold |= set(failed_sources)
 
             from .plugins import pull_plugin_sources
 
-            pull_plugin_sources(
+            failed_plugins = pull_plugin_sources(
                 {
                     n.removeprefix("plugin:")
                     for n in args.hold
                     if n.startswith("plugin:")
                 }
             )
+            failed_sources |= {
+                f"plugin:{name}": reason for name, reason in failed_plugins.items()
+            }
 
             dists_before_setup = {
                 name: _get_installed_dist(name) for name in _RUN_SETUP_TRACKED_TOOLS
@@ -2072,18 +2118,31 @@ def _run_command(
             standalone_before_setup = _standalone_tool_envs()
             stale = detect_stale_local_tools()
             changed_sources |= detect_changed_configured_tools()
-            upgraded = config_path().exists() and run_setup(
-                force_reinstall=stale or None, hold=hold
-            )
+
+            def held_reasons() -> dict[str, list[str]]:
+                return {
+                    name: [reason, kinds.get(name) or telemetry.error_kind(reason)]
+                    for name, reason in failed_sources.items()
+                }
+
+            try:
+                upgraded = config_path().exists() and run_setup(
+                    force_reinstall=stale or None, hold=hold, held=failed_sources
+                )
+            except BaseException:
+                _print_held(held_reasons())
+                raise
+            held = held_reasons()
             for name in _RUN_SETUP_TRACKED_TOOLS:
                 if _get_installed_dist(name) != dists_before_setup[name]:
                     changed_sources.add(name)
             changed_sources |= standalone_before_setup - _standalone_tool_envs()
             if upgraded:
-                _reexec_update(changed_sources, size_baseline, run)
+                _reexec_update(changed_sources, size_baseline, run, held)
         else:
             state = json.loads(resumed)
             run.restore(state.get("telemetry"))
+            held = state.get("held", {})
             changed_sources = set(state["changed_sources"])
             size_baseline = {
                 Path(path): h for path, h in state["size_baseline"].items()
@@ -2105,9 +2164,17 @@ def _run_command(
             _auto_migrate_memory_db()
             _restart_memory_service()
 
-        if install_failure:
+        if install_failure in _PARTIAL_INSTALL_FAILURES:
+            run.fail_install(install_failure)
+            held["prompts"] = [str(install_failure), str(run.error_kind)]
+        elif install_failure:
             run.fail_install(install_failure)
             sys.exit(1)
+        if held:
+            run.outcome = "partial"
+            run.error_kind = next(iter(held.values()))[1]
+            _print_held(held)
+            raise ExitReason("partial_update", code=PARTIAL_UPDATE_EXIT)
     elif args.command == "settings":
         from .settings import run as run_settings
 

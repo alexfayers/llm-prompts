@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from . import home
+from .exit_reason import Reason
 from .main_sync import UPSTREAM
 from .network import run_with_retries
 from .setup import (
@@ -194,7 +195,7 @@ def _reset_target(checkout: Path, ref: str | None) -> str:
     return "@{u}"
 
 
-def _pull_one_plugin_source(plugin: dict[str, Any]) -> list[str]:
+def _pull_one_plugin_source(plugin: dict[str, Any]) -> tuple[list[str], Reason | None]:
     """Refresh a single cloned plugin checkout to its upstream tip.
 
     Uses ``git fetch`` + ``git reset --hard`` (never pull/rebase) so the checkout
@@ -206,12 +207,12 @@ def _pull_one_plugin_source(plugin: dict[str, Any]) -> list[str]:
 
     Returns:
         Message lines describing the update outcome, or an empty list when the
-        checkout is missing or already up to date.
+        checkout is missing or already up to date, and the reason code of a failure.
     """
     name = str(plugin.get("name", ""))
     checkout = _checkout_dir(name)
     if not (checkout / ".git").is_dir():
-        return []
+        return [], None
 
     before = subprocess.run(
         ["git", "-C", str(checkout), "rev-parse", "--short", "HEAD"],
@@ -229,7 +230,7 @@ def _pull_one_plugin_source(plugin: dict[str, Any]) -> list[str]:
         timeout=GIT_TIMEOUT,
     )
     if fetch.returncode != 0:
-        return [f"[{name}] fetch failed: {fetch.stderr.strip()}"]
+        return [f"[{name}] fetch failed: {fetch.stderr.strip()}"], "source_fetch_failed"
 
     target = _reset_target(checkout, plugin.get("ref"))
     reset = subprocess.run(
@@ -240,7 +241,9 @@ def _pull_one_plugin_source(plugin: dict[str, Any]) -> list[str]:
         timeout=GIT_TIMEOUT,
     )
     if reset.returncode != 0:
-        return [f"[{name}] update failed: {reset.stderr.strip()}"]
+        return [
+            f"[{name}] update failed: {reset.stderr.strip()}"
+        ], "source_merge_failed"
 
     after = subprocess.run(
         ["git", "-C", str(checkout), "rev-parse", "--short", "HEAD"],
@@ -249,28 +252,34 @@ def _pull_one_plugin_source(plugin: dict[str, Any]) -> list[str]:
         check=False,
         timeout=GIT_TIMEOUT,
     ).stdout.strip()
-    if before != after:
-        return [f"[{name}] updated to {after}"]
-    return []
+    return [f"[{name}] updated to {after}"] if before != after else [], None
 
 
-def pull_plugin_sources(hold: Collection[str] = ()) -> None:
+def pull_plugin_sources(hold: Collection[str] = ()) -> dict[str, Reason]:
     """Refresh every cloned plugin checkout, except those named in ``hold``, to its upstream tip, in parallel.
 
     All git failures are non-fatal: a note is printed and the other plugins are
     still processed. See :func:`_pull_one_plugin_source` for the per-checkout
     fetch/reset semantics.
+
+    Returns:
+        The reason code of each plugin that could not be refreshed, by name.
     """
     from functools import partial
 
-    pulls: list[Callable[[], list[str]]] = [
-        partial(_pull_one_plugin_source, plugin)
-        for plugin in _load_plugins()
-        if plugin.get("name") not in hold
+    plugins = [p for p in _load_plugins() if p.get("name") not in hold]
+    pulls: list[Callable[[], tuple[list[str], Reason | None]]] = [
+        partial(_pull_one_plugin_source, plugin) for plugin in plugins
     ]
-    for result in _run_parallel_ordered(pulls):
-        for line in result:
+    failed: dict[str, Reason] = {}
+    for plugin, (lines, failure) in zip(
+        plugins, _run_parallel_ordered(pulls), strict=True
+    ):
+        for line in lines:
             print(line)
+        if failure:
+            failed[str(plugin.get("name", ""))] = failure
+    return failed
 
 
 def plugin_source_messages(plugin: dict[str, Any], fetch: bool = True) -> list[str]:
