@@ -687,11 +687,11 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 	const textOf = (result: AgentToolResult<unknown>) => result.content.map((block) => (block.type === "text" ? block.text : "")).join("\n");
 	const forkParams = Type.Object({
 		task: Type.String({ description: "What the delegate should find out or check" }),
-		role: Type.Optional(Type.Union([Type.Literal("reader"), Type.Literal("writer"), Type.Literal("team")], { description: "reader (default) reads only, writer commits in its own worktree, team forks readers and writers as its members and reports their results once" })),
+		role: Type.Optional(Type.Union([Type.Literal("reader"), Type.Literal("writer"), Type.Literal("team")], { description: "reader (default) reads only, writer commits in its own worktree, team forks readers and writers as its members, can own one change through push and PR to merge, and reports once" })),
 		name: Type.Optional(Type.String({ pattern: "^[a-z0-9-]{1,24}$", description: "Short name for the delegate" })),
 		target: Type.Optional(Type.String({ description: "Path of another directory, git checkout or worktree to read or land in, instead of this session's" })),
-		base: Type.Optional(Type.String({ description: "Writer only, with branch: the ref its new branch starts from, such as origin/main. Default: the current branch" })),
-		branch: Type.Optional(Type.String({ description: "Writer only: a new branch for its worktree to start on, which it pushes instead of landing on the current branch" })),
+		base: Type.Optional(Type.String({ description: "Writer or team only, with branch: the ref its new branch starts from, such as origin/main. Default: the current branch" })),
+		branch: Type.Optional(Type.String({ description: "Writer or team only: a new branch for its worktree to start on, which it pushes instead of landing on the current branch" })),
 		from: Type.Optional(Type.String({ pattern: "^[a-z0-9-]{1,24}$", description: "Name of a finished fork: run on a new copy of its session, at its model and effort, instead of on this session" })),
 		model: Type.Optional(Type.String({ pattern: "^[A-Za-z0-9][\\w./:@-]*$", description: "Run as a cold worker on this model: provider/id (optionally :thinking) or a tier name such as sol or opus. Any model starts an empty session with no context and no prompt cache from you, so the task must be self-contained" })),
 		mode: Type.Optional(Type.Literal("cold", { description: "cold, without model or from: start cold on your model with a summary of this session instead of a copy" })),

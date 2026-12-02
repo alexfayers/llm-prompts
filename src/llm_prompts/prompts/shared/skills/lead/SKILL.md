@@ -1,40 +1,41 @@
 ---
 name: lead
-description: Run a pipeline of delegates that write, review and merge many PRs or code reviews. Use when a lead session staffs several changes at once.
+description: Run a pipeline of delegates that each own one change from request to a merged PR or code review. Use when a lead session staffs one or more changes.
 ---
 
 # lead
 
 ## Intake
 
-- MUST file each new problem as a short issue with success criteria before starting its writer.
+- MUST file each new problem as a short issue with success criteria before starting its owner.
 - MUST get the user's approval for any item they did not ask for.
 - MUST track each item as its own memory `task/` entity.
 - SHOULD order work by what improves the workflow now first.
 
-## Writers
+## Owners
 
-- MUST start one writer delegate per issue or change, each in its own worktree or the repo's isolated workspace mechanism.
-  Where the delegate tool takes `branch` and `base` (e.g. `fork`), MUST pass them so the writer makes its own PR branch, and MUST NOT make a landing checkout.
-- Each writer task MUST be self-contained: the issue, the branch, the repo's test command, and opening a draft PR or review.
-
-## Reviewers
-
-- MUST start one reviewer delegate per PR, and SHOULD resume that same warm reviewer for each re-review.
-- Reviewers MUST follow `pr-review`'s `review-loop.md`: rate likelihood, and block only on likely, data-loss or secret findings.
-
-## Results
-
-- `CLEAN` -> MUST mark the PR ready with auto-merge through the repo's own ready or merge command,
-  else mark it ready and enable auto-merge. Add an owner-review label first where the repo needs one.
-  MUST NOT rebase it by hand where the repo's automation rebases auto-merge PRs. Otherwise rebase it on the base.
-- Findings -> MUST resume that PR's writer with the findings.
-- Conflicts -> MUST have a writer rebase the branch.
+- MUST start one owner delegate per issue or change{% if AGENT == "pi" %}: a `fork` `team` with `branch` and `base`,
+  so its writers land on that branch and it pushes it{% else %}, one that can start its own delegates,
+  with each writer in its own worktree or the repo's isolated workspace mechanism{% endif %}.
+- Each owner task MUST be self-contained: the issue, the branch, the repo's test command, that it may push and open the PR, and that it follows the `lead` skill's Owners section.
+- The lead MUST only start the owner and read its one-line result. MUST NOT run the change's review, scan, tests, push, PR or merge steps itself.
+- The owner MUST, in order:
+  1. Start a writer whose commits land on the owner's branch.
+  2. Start a cold reviewer and run the review loop per `pr-review`'s `review-loop.md`, resuming the writer with findings, until `CLEAN`.
+  3. Run any pre-push scan the rules require in its own call, then the repo's full test suite, to a pass.
+  4. Push its branch and open a draft PR or review, with any agent-review label the repo uses in the create call.
+  5. Wait with one foreground watch on its PR until CI ends, per the watch command and interval the rules name, with a timeout.
+     On a pass, mark it ready with auto-merge through the repo's own ready or merge command, else mark it ready and enable auto-merge.
+     Add an owner-review label first where the repo needs one.
+  6. Re-arm that watch until it merges.
+     CI failures, review comments and conflicts -> MUST have the writer fix or rebase, back to step 2, until it merges.
+     MUST NOT rebase by hand where the repo's automation rebases auto-merge PRs. Otherwise rebase it on the base.
+  7. Reply with one line: the PR and its merge state. Where only a person can act (an approval), MUST reply blocked with that ask.
 
 ## Watching
 
 - MUST run one background watch over all the user's open PRs or reviews across the repos, with the watch command the rules name, in follow mode.
-- MUST NOT start one watch per change, nor poll in the foreground.
+- The lead MUST NOT start one watch per change, nor poll in the foreground.
 - On each merge, MUST record it in memory and resolve its task.
 - MUST restart the watch after a reload.
 
