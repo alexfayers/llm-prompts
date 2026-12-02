@@ -176,8 +176,9 @@ function readLikePi(text: string, offset = 1, limit?: number): string {
 }
 let deniedReads: string[] = [];
 
-const eventually = async (done: () => boolean) => {
-	for (let attempt = 0; attempt < 500 && !done(); attempt++) await new Promise((resolve) => setTimeout(resolve, 10));
+const eventually = async (done: () => boolean, ms?: number) => {
+	const deadline = ms === undefined ? undefined : Date.now() + ms;
+	for (let i = 0; !done() && (deadline === undefined ? i < 500 : Date.now() < deadline); i++) await new Promise((resolve) => setTimeout(resolve, 10));
 };
 
 /** Waits until the fork stub logs in the `modes` file that the child of run `id` started in fork `mode`, and fails if it never does. */
@@ -198,12 +199,16 @@ async function withLongRetention<T>(run: () => Promise<T>): Promise<T> {
 	}
 }
 
+const SETTLE_MS = 60_000;
+
 /** Waits for the runs a start result names, then gives their reply as a result. */
 async function settle(started: any, appended: unknown[][], sent: any[][]): Promise<any> {
 	if (started instanceof Error) return started;
 	const latest = (name: string) => registryOf().all().filter((run) => run.name === name).at(-1);
 	const names = [started.details.name, ...(started.details.tasks ?? [])];
-	await eventually(() => names.every((name) => latest(name) && !isLive(latest(name)!)));
+	const finished = () => names.every((name) => latest(name) && !isLive(latest(name)!));
+	await eventually(finished, SETTLE_MS);
+	assert.ok(finished(), `the runs ${names.join(", ")} did not finish within ${SETTLE_MS} ms`);
 	const run = latest(started.details.name)!;
 	const text = (appended.find(([type, entry]) => type === "result-cap" && (entry as any).ref === run.ref)?.[1] as any)?.text ?? "";
 	const digest = sent.map(([message]) => message.content).filter((content: string) => content.startsWith(`[fork ${run.name} `)).join("\n");
