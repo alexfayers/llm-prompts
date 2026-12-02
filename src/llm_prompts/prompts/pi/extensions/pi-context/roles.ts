@@ -181,13 +181,14 @@ export const withReadMcp = (role: Role, readMcp: ReadMcp[] = []): Role => ({ ...
 
 const serverOf = (name: string) => name.split("__")[1] ?? "";
 
-/** The `readMcp` entries for read-only tools of MCP servers that no MCP glob of `role` names: those without "write" in their name whose `readOnlyHint` is true or, without one, whose name reads as read-only. */
+/** The `readMcp` entries for read-only tools of MCP servers that no MCP glob of `role` names, other than tools a `readMcp` entry of `role` names: those without "write" in their name whose `readOnlyHint` is true or, without one, whose name reads as read-only. */
 export function readOnlyMcp(role: Role, tools: { name: string; annotations?: { readOnlyHint?: boolean } }[]): ReadMcp[] {
-	const servers = [...role.mcp, ...(role.readMcp ?? []).map(({ tool }) => tool)].map(serverOf);
+	const servers = role.mcp.map(serverOf);
+	const named = (role.readMcp ?? []).map(({ tool }) => tool);
 	return tools
 		.filter(({ name, annotations }) => {
 			const tool = toolOf(name);
-			return name.startsWith("mcp__") && !servers.some((server) => globRegExp(server).test(serverOf(name))) && !/write/i.test(tool) && (annotations?.readOnlyHint ?? readNamed(tool));
+			return name.startsWith("mcp__") && !servers.some((server) => globRegExp(server).test(serverOf(name))) && !matches(named, name) && !/write/i.test(tool) && (annotations?.readOnlyHint ?? readNamed(tool));
 		})
 		.map(({ name }) => ({ tool: name }));
 }
