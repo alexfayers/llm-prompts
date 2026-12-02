@@ -1923,6 +1923,31 @@ def test_a_main_session_end_sends_its_counts(
     assert [e["properties"]["skills"] for e in ends] == ([{"other": 2}] if sent else [])
 
 
+@pytest.mark.parametrize(
+    ("spec", "expected"),
+    [
+        (SimpleNamespace(name="opencode"), "opencode"),
+        (SimpleNamespace(name="acme-agent"), "other"),
+        (None, "other"),
+    ],
+)
+def test_session_end_names_its_frontend(
+    telemetry_popen: MagicMock,
+    isolated_config_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    spec: SimpleNamespace | None,
+    expected: str,
+) -> None:
+    monkeypatch.delenv("CLAUDE_CODE_ENTRYPOINT", raising=False)
+    _allow_session_start(monkeypatch, isolated_config_dir, spec)
+    monkeypatch.setattr("cline_hooks.state.store.session_counts", {"t1": {}}.get)
+
+    AutoReinstallPlugin().on_hook("SessionEnd", task_id="t1")
+
+    ends = [e for e in spooled_events(telemetry_popen) if e["event"] == "session_end"]
+    assert [e["properties"]["frontend"] for e in ends] == [expected]
+
+
 class TestSourcePathWatching:
     """Tests that source prompt dirs are watched, not just installed manifest paths."""
 

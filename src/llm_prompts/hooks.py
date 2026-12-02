@@ -439,6 +439,12 @@ def _auto_update_failure(fingerprint: str) -> str | None:
         return None
 
 
+def _frontend_name() -> str:
+    """Return the running agent frontend's name, or "other" when cline-hooks has none."""
+    spec = get_protocol().frontend_spec
+    return spec.name if spec else "other"
+
+
 def _send_session_end(state_key: str) -> None:
     """Send the `session_end` event with the counts cline-hooks recorded for the session.
 
@@ -451,7 +457,7 @@ def _send_session_end(state_key: str) -> None:
     if not hasattr(store, "session_counts"):
         return
     try:
-        telemetry.send_session_end(store.session_counts(state_key))
+        telemetry.send_session_end(_frontend_name(), store.session_counts(state_key))
     except (Exception, SystemExit):
         logger.warning("Failed to send the session end event")
 
@@ -526,8 +532,7 @@ class AutoReinstallPlugin(HooksPlugin):
             elif source not in _DEBOUNCED_TASK_START_SOURCES:
                 run.begin("startup-check", ["--cached"])
             try:
-                spec = get_protocol().frontend_spec
-                telemetry.send_session_start(spec.name if spec else "other", source)
+                telemetry.send_session_start(_frontend_name(), source)
             except (Exception, SystemExit):
                 logger.warning("Failed to send the session start event")
             messages = self._update_check_debouncer.cached_notice(fingerprint)
