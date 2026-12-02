@@ -36,7 +36,7 @@ Prompts use `llm-prompts contribute`, never a manual branch. Each worktree branc
 - Shared CI logic MUST live in {{ ci_repo }}. Other repos MUST import it, not copy it.
 - Check push access with `gh repo view --json viewerPermission`. Without `WRITE`/`MAINTAIN`/`ADMIN`, push to a fork from `gh repo fork --remote`, else `git push -u origin <branch>`.
   Then `gh pr create --draft --fill` (`--head <username>:<branch>` for a fork).
-- To change your own PR, MUST fold each change into its commit with `git commit --fixup=<sha>` and `GIT_SEQUENCE_EDITOR=: git rebase -i --autosquash <base>`, push with `--force-with-lease`
+- To change your own PR, MUST fold each change into its commit with `git commit --fixup=<sha>` and `git -c sequence.editor=: rebase -i --autosquash <base>`, push with `--force-with-lease`
   and edit the PR in place. MUST close only a dropped PR.
 
 ## Before opening

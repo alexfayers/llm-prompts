@@ -298,10 +298,31 @@ class TestCommitGuard:
         subprocess.run(["git", "-C", str(repo), "add", "a.txt"], check=True)
         assert hook("PreShell", command="git commit -m x") is None
 
+    def test_a_commit_names_only_the_fixes_still_unstaged(
+        self, hook: RunHook, repo: Path
+    ) -> None:
+        def fix_files() -> None:
+            for name in ("a.txt", "b.txt", "c.txt"):
+                (repo / name).write_text("fixed", encoding="utf-8")
+
+        for name in ("b.txt", "c.txt"):
+            (repo / name).write_text("one", encoding="utf-8")
+        git = ["git", "-C", str(repo)]
+        subprocess.run([*git, "add", "-A"], check=True)
+        ran(hook, "just", changes=fix_files)
+        subprocess.run([*git, "add", "a.txt"], check=True)
+        subprocess.run([*git, "checkout", "--", "b.txt"], check=True)
+        blocked = hook("PreShell", command="git commit -m x")
+        assert blocked is not None
+        assert "c.txt" in (blocked.block or "")
+        assert "a.txt" not in (blocked.block or "")
+        assert "b.txt" not in (blocked.block or "")
+
     @pytest.mark.parametrize(
         "command",
         [
             "git add a.txt && git commit -m x",
+            "git add a.txt && git commit -m x && git -P log --oneline -2 | cat",
             "git commit -am x",
             "git commit --all -m x",
         ],
@@ -336,6 +357,11 @@ class TestCommitGuard:
             ["git add a.txt && git add -i && git commit -m x"],
             ["git add a.txt && git add -e && git commit -m x"],
             ["git add a.txt && git commit -m x b.txt"],
+            ['git add a.txt && git commit -m "$(git reset a.txt)"'],
+            ["git add a.txt && x=$(git reset a.txt) git commit -m x"],
+            [
+                "git add a.txt && git add justfile $(git reset -q a.txt) && git commit -m x"
+            ],
             ["git add a.txt", "git commit -m x b.txt"],
             ["git add a.txt", "git commit -om x -- b.txt"],
             ["git add a.txt && git commit -m x && git push", "git commit -m x"],

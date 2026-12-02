@@ -4,24 +4,33 @@ from __future__ import annotations
 
 import logging
 import re
+from pathlib import Path
 from typing import Any, cast
 
 from cline_hooks.core.plugin import HookResult, HooksPlugin, hookimpl
 from cline_hooks.core.vocabulary import PluginScope
 from cline_hooks.handlers.commands import CommandRule, ParsedCommand, extract_commands
 
+from ..render_template import load_vars
 from .gate import guards_active
 
-_PORT_MESSAGE = "MUST NOT kill processes by port - kill a specific PID."
+_PI_VARS = Path(__file__).parents[1] / "prompts" / "pi" / "vars.json"
+_ASK_TOOL = load_vars(_PI_VARS)["TOOL_ASK_QUESTION"]
+
+_PORT_MESSAGE = (
+    "MUST NOT kill processes by port. "
+    "MUST run `lsof -i :<port>` to read the PID, then `kill <pid>` in a separate command."
+)
 _DASH_LETTERS = re.compile(r"(?<!\S)-([a-zA-Z]+)")
 _VOLUME_MESSAGE = (
     "MUST NOT delete a Docker volume to reset state - it may hold pre-existing data. "
-    "Delete only the specific test rows, or confirm the volume is disposable and ask the user."
+    'MUST delete only the specific test rows, e.g. with `psql -c "DELETE FROM <table> WHERE <condition>"` or `sqlite3 <db> "DELETE ..."`. '
+    f"Where the whole volume must go, MUST call the `{_ASK_TOOL}` tool and ask the user to remove it."
 )
 
 _INLINE_JSON_MESSAGE = (
-    "MUST extract or filter JSON with `jq` (e.g. `jq -r '.version' package.json`), "
-    "not an inline `python -c` or `node -e` script."
+    "MUST extract or filter JSON by running `jq` (e.g. `jq -r '.version' package.json` "
+    "or `<command> | jq '<filter>'`), not an inline `python -c` or `node -e` script."
 )
 _PYTHON = re.compile(r"python[\d.]*")
 _SCRIPT_FLAGS = {
@@ -35,8 +44,12 @@ _JSON_CALL = re.compile(r"\bjson\.(loads?|tool)\b|JSON\.parse")
 
 _SET_OPTIONS = re.compile(r"[-+][a-zA-Z]+")
 _LITERAL_WORD = re.compile(r"[\w./:=@%+,^-]+")
-_BARE_SET_MESSAGE = "MUST NOT use set -e. MUST NOT pass `set` only words that may expand to nothing - it prints every shell variable."
-_ERREXIT_NOTE = "Removed `-e` from `set`: MUST NOT use set -e."
+_ERREXIT_ADVICE = "MUST check each command's exit code with `<command> || exit 1`."
+_BARE_SET_MESSAGE = (
+    "MUST NOT use set -e. MUST NOT pass `set` only words that may expand to nothing - it prints every shell variable. "
+    f"MUST remove the `set` call, or pass literal options such as `set -u`. {_ERREXIT_ADVICE}"
+)
+_ERREXIT_NOTE = f"Removed `-e` from `set`: MUST NOT use set -e. {_ERREXIT_ADVICE}"
 
 
 def _sets_errexit_option(cmd: ParsedCommand, _all: list[ParsedCommand]) -> bool:
@@ -218,7 +231,7 @@ class ShellRules(HooksPlugin):
         return [
             CommandRule(
                 command="set",
-                message="MUST NOT use set -o errexit.",
+                message=f"MUST NOT use set -o errexit. {_ERREXIT_ADVICE}",
                 validator=_sets_errexit_option,
             ),
             CommandRule(

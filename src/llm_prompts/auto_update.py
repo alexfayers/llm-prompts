@@ -25,6 +25,7 @@ from .setup import _expand, _is_local_path, config_path, read_config
 
 _CHECKOUT_LOCKS = get_data_dir() / "checkout-locks.json"
 LOCK_FD_ENV = "LLM_PROMPTS_UPDATE_LOCK_FD"
+UPDATED_EXCEPT = "Updated except: "
 UPDATE_RUNNING = "Another llm-prompts update is running. Rerun once it finishes."
 UPDATE_CHECKING = "An llm-prompts update check is running. Rerun in a few seconds."
 _CHECK_MARKER = "check"
@@ -212,7 +213,7 @@ def run(fingerprint: str, hold: Sequence[str] = ()) -> None:
         fingerprint: The installed versions the update was started at.
         hold: Names of sources whose update check failed, kept at their installed versions.
     """
-    from .cli import _get_installed_version
+    from .cli import PARTIAL_UPDATE_EXIT, _get_installed_version
 
     with telemetry.Run(_get_installed_version) as report, lock() as held:
         if not held:
@@ -238,6 +239,8 @@ def run(fingerprint: str, hold: Sequence[str] = ()) -> None:
         log.write_text(started + output, encoding="utf-8")
         if result.returncode:
             lines = output.strip().splitlines()
+            if result.returncode == PARTIAL_UPDATE_EXIT:
+                lines = [x for x in lines if x.startswith(UPDATED_EXCEPT)] or lines
             record_failure(
                 _fingerprint(), lines[-1] if lines else f"exit {result.returncode}"
             )

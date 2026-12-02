@@ -8,6 +8,7 @@ targets: claude-code, pi
 
 - Every question to the user - a decision, clarification, confirmation or missing value - MUST go through the `{{TOOL_ASK_QUESTION}}` tool, never plain response text.
   This is how every "ask the user" in other rules is delivered.
+- Outside an `afk` run, MUST NOT ask about a choice that is reversible, stays local and does not change what the user receives (e.g. a scratch file name or a local branch name).
 {% if AGENT == "pi" %}
 - `{{TOOL_ASK_QUESTION}}` takes exactly one of `question` or `questions` (2-4 independent questions per batch); options are `{title, description}`,
   with `allowMultiple` and `allowFreeform` per question.

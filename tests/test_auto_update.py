@@ -153,12 +153,29 @@ def test_a_failed_network_call_records_the_reason_and_logs_the_output(
     assert "could not fetch" in (unblocked / "auto-update.log").read_text()
 
 
-def test_an_update_that_stops_partway_is_not_retried_at_its_new_versions(
+def test_a_partial_update_is_recorded_and_not_retried_at_its_new_versions(
     unblocked: Path, fake_subprocess: FakeSubprocess
 ) -> None:
-    fake_subprocess.on_match(_is_update, stdout="Update stopped\n", returncode=1)
+    held = "Updated except: core (could not fetch upstream)"
+    fake_subprocess.on_match(
+        _is_update, stdout=f"{held}\n", returncode=cli.PARTIAL_UPDATE_EXIT
+    )
     auto_update.run("v1")
-    assert auto_update.failure("v2") == "Update stopped"
+    assert auto_update.failure("v2") == held
+
+
+def test_a_partial_update_records_its_summary_line_not_later_error_output(
+    unblocked: Path, fake_subprocess: FakeSubprocess
+) -> None:
+    held = "Updated except: core (could not fetch upstream)"
+    fake_subprocess.on_match(
+        _is_update,
+        stdout=f"{held}\n",
+        stderr="[tool] Could not list release tags.\n",
+        returncode=cli.PARTIAL_UPDATE_EXIT,
+    )
+    auto_update.run("v1")
+    assert auto_update.failure("v2") == held
 
 
 def test_a_run_logs_its_start_before_the_update_runs(

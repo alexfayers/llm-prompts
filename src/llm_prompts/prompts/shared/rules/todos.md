@@ -31,7 +31,7 @@ Immediate tracking applies only to work the user asked for.
 
 A gap found in delivered work - an unverified check, a known caveat, a bug outside scope - is not an idea.
 MUST track it in the same turn: draft an issue to fix it in the project's tracker where one exists, or at minimum one to review it, plus its memory `task/`.
-MUST show every drafted issue to the user and open it only once they approve. A note only in memory or a handoff doc is not tracking.
+MUST show every drafted issue to the user and open it only once they approve, unless the project's instructions allow opening it without asking. A note only in memory or a handoff doc is not tracking.
 
 ## Tracking completion in an existing TODO/task-list file
 
