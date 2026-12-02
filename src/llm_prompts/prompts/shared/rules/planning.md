@@ -54,8 +54,8 @@ then {% if AGENT == "pi" %}present the plan{% else %}`EnterPlanMode`{% endif %}.
 - Once unrelated changes have accumulated, SHOULD commit what is done, record the rest as TODOs, and {% if AGENT == "pi" %}compact with `compact_now`{% else %}suggest a new session{% endif %}.
 {% if AGENT == "pi" %}
 - Late in a long or high-context session, MUST compact with `compact_now` before any research or plan-writing for a new large task, however small it seems.
-- Past the context threshold, MUST first `checkpoint rewind` finished detours, then compact with `compact_now` and an `instructions` summary naming the open tasks, asks,
-  unanswered fork `ASK:` lines and decisions, with each PR, issue, CI or merge state timed or left out, only if that isn't enough.
+- Past the context threshold, MUST first `checkpoint rewind` finished detours, then compact with `compact_now`
+  and an `instructions` summary that follows the Checkpoint rewind rules, only if that isn't enough.
 - MUST NOT offer or suggest a handoff to a fresh session.
 - At a clean point (work small, committed, verified, nothing mid-flight), SHOULD run `compact_now` or persist the plan and TODOs as memory `task/` entities rather than asking the user to pick.
 {% else %}
