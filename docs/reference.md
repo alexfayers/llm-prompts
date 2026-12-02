@@ -58,7 +58,7 @@ auto = false
 
 ### Review limit
 
-`gh pr create` is blocked once you have this many open PRs in a repo:
+`gh pr create` is blocked once you have this many open PRs in a repo. PRs in the merge queue do not count:
 
 ```toml
 [reviews]
