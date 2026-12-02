@@ -377,6 +377,26 @@ class TestExtractCorrections:
         )
         assert mod.extract_corrections(session) == []
 
+    def test_keeps_a_correction_typed_before_hook_feedback(
+        self, mod: ModuleType
+    ) -> None:
+        session = _session(
+            [
+                {
+                    "type": "user",
+                    "message": {
+                        "content": (
+                            "no, edit the other file\n<user-prompt-submit-hook>"
+                            "Stop hook feedback: cite your lookups"
+                            "</user-prompt-submit-hook>"
+                        )
+                    },
+                },
+            ]
+        )
+        corrections = mod.extract_corrections(session)
+        assert [c["user_said"] for c in corrections] == ["no, edit the other file"]
+
     def test_drops_pi_hook_feedback_text(self, mod: ModuleType) -> None:
         session = _session(
             [

@@ -25,6 +25,7 @@ HOOK_FEEDBACK_MARKERS = (
 HOOK_FEEDBACK_WRAPPERS = (
     ("<user-prompt-submit-hook>", "</user-prompt-submit-hook>"),
     ("<task-notification>", "</task-notification>"),
+    ("<system-reminder>", "</system-reminder>"),
 )
 ERROR_TEXT_LIMIT = 300
 ERROR_TEXT_CAP = 5
@@ -295,9 +296,8 @@ def extract_corrections(session: SessionData) -> list[dict[str, Any]]:
             content = " ".join(
                 b.get("text", "") for b in content if b.get("type") == "text"
             )
+        content = _strip_hook_feedback(content)
         if not content:
-            continue
-        if _is_hook_feedback(content):
             continue
         if INTERRUPTION_MARKER in content:
             corrections.append(
@@ -396,21 +396,25 @@ def _add_error_texts(entry: dict[str, Any], texts: list[str]) -> None:
             kept.append(text)
 
 
-def _is_hook_feedback(content: str) -> bool:
-    """Tell whether a user message is hook-generated feedback, not a real correction."""
-    text = content.lstrip()
-    lowered = text.lower()
-    if any(lowered.startswith(marker.lower()) for marker in HOOK_FEEDBACK_MARKERS):
-        return True
+def _strip_hook_feedback(content: str) -> str:
+    """Return a user message without its hook-generated feedback, blank if all of it is."""
+    text = content
     for open_tag, close_tag in HOOK_FEEDBACK_WRAPPERS:
         start = text.find(open_tag)
-        if start < 0:
-            continue
-        end = text.find(close_tag, start + len(open_tag))
-        wrapped = text[start : end if end >= 0 else len(text)].lower()
-        if any(marker.lower() in wrapped for marker in HOOK_FEEDBACK_MARKERS):
-            return True
-    return False
+        while start >= 0:
+            end = text.find(close_tag, start + len(open_tag))
+            stop = end + len(close_tag) if end >= 0 else len(text)
+            wrapped = text[start:stop].lower()
+            if any(marker.lower() in wrapped for marker in HOOK_FEEDBACK_MARKERS):
+                text = f"{text[:start]} {text[stop:]}"
+                start = text.find(open_tag, start)
+            else:
+                start = text.find(open_tag, stop)
+    text = text.strip()
+    lowered = text.lower()
+    if any(lowered.startswith(marker.lower()) for marker in HOOK_FEEDBACK_MARKERS):
+        return ""
+    return text
 
 
 def _result_is_error(result: dict[str, Any]) -> bool:
