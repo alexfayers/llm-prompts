@@ -1802,12 +1802,17 @@ class TestPiAgents:
         limits_path = home / ".pi/agent/pi-context/forks.json"
 
         _install(home, tmp_path / "installed.json")
-        assert json.loads(limits_path.read_text(encoding="utf-8")) == {}
+        assert json.loads(limits_path.read_text(encoding="utf-8")) == {"maxWork": 3}
 
-        (isolated_config_dir / "config.toml").write_text("[forks]\nmax_live = 3\n")
+        (isolated_config_dir / "config.toml").write_text(
+            "[forks]\nmax_live = 3\n[work]\nmax_in_flight = 5\n"
+        )
         _install(home, tmp_path / "installed.json")
 
-        assert json.loads(limits_path.read_text(encoding="utf-8")) == {"maxLive": 3}
+        assert json.loads(limits_path.read_text(encoding="utf-8")) == {
+            "maxLive": 3,
+            "maxWork": 5,
+        }
         recorded = json.loads((tmp_path / "installed.json").read_text())
         assert str(limits_path) in recorded["agents"]["pi"]["files"]
 

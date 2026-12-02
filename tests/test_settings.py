@@ -30,7 +30,7 @@ def test_check_prints_values_with_defaults(
         isolated_config_dir,
         '[[tools]]\nname = "llm-prompts"\nsource = "https://github.com/example/a.git"\n'
         '[update]\nauto = false\n[reviews.repos]\n"example/a" = 2\n'
-        '[pi]\nruntime = "node"\n',
+        '[pi]\nruntime = "node"\n[work.repos]\n"example/b" = 9\n',
     )
 
     assert _run(monkeypatch, "--check") in (None, 0)
@@ -49,6 +49,7 @@ def test_check_prints_values_with_defaults(
         "reviews.repos.example/a = 2\n"
         "benchmark.jobs = 4 (default)\n"
         "output.no_yap = false (default)\n"
+        "work.max_in_flight = 3 (default)\n"
         "\n"
         "Telemetry install id: none\n"
     )
@@ -161,22 +162,25 @@ def test_check_rejects_a_benchmark_value_that_is_not_a_table(
     assert "[benchmark] must be a table" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("jobs", ["0", "-1", '"4"'])
-def test_check_rejects_benchmark_jobs_below_one(
+@pytest.mark.parametrize("name", ["benchmark.jobs", "work.max_in_flight"])
+@pytest.mark.parametrize("value", ["0", "-1", '"4"', "true"])
+def test_check_rejects_a_count_below_one(
     isolated_config_dir: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    jobs: str,
+    name: str,
+    value: str,
 ) -> None:
+    table, key = name.split(".")
     _write_config(
         isolated_config_dir,
         '[[tools]]\nname = "a"\nsource = "https://github.com/example/a.git"\n'
-        f"[benchmark]\njobs = {jobs}\n",
+        f"[{table}]\n{key} = {value}\n",
     )
 
     assert _run(monkeypatch, "--check") == 1
 
-    assert "benchmark.jobs must be at least 1, got" in capsys.readouterr().err
+    assert f"{name} must be at least 1, got" in capsys.readouterr().err
 
 
 def test_in_a_terminal_it_opens_the_editor(

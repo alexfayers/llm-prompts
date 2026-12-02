@@ -83,7 +83,7 @@ def _pairs(kind: str, entries: list[str] | None) -> dict[str, str]:
 
 def at_least_one(name: str, value: int) -> int:
     """Return ``value``, or raise ValueError naming ``name`` when it is not an int of at least 1."""
-    if not isinstance(value, int) or value < 1:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
         raise ValueError(f"{name} must be at least 1, got {value}")
     return value
 
