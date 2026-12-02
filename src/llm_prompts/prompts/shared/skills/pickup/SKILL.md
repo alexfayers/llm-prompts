@@ -62,4 +62,4 @@ never present a handoff-recorded value as the current state.
 ## After finishing the handed-off work
 
 Run `session-end` as normal when the work concludes. If more multi-session
-work remains, use `handoff` to write a fresh doc for the next slice.
+work remains, {% if AGENT == "pi" %}compact with `handoff` and continue{% else %}use `handoff` to write a fresh doc for the next slice{% endif %}.
