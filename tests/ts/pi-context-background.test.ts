@@ -88,6 +88,12 @@ describe("Background", () => {
 		assert.equal(background.digestMessage()?.content, "[fork b done] ref rc\n0 forks still running. [slots: 1 free]");
 	});
 
+	test("with a work note, the digest footer ends with it", () => {
+		background.capacity = { limit: () => 4, workNote: () => "[work: 1/3 | queued: c]" };
+		finishHeld(ctx(), "a", done(), "OUTCOME done ref:rc");
+		assert.equal(background.digestMessage()?.content, "[fork a done] ref rc\n1 fork still running. [slots: 3 free] [work: 1/3 | queued: c]");
+	});
+
 	test("cancel aborts the run, and a later finish of it is ignored", () => {
 		const signal = background.track("a");
 		assert.equal(background.cancel("a")?.state, "cancelled");

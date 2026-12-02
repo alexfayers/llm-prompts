@@ -126,6 +126,14 @@ describe("work", () => {
 		assert.match((await ext.fire("before_agent_start", { prompt: "hi" }, next))?.message.content, /doing a/);
 	});
 
+	test("workNote gives the doing count, the cap and the queued asks", async () => {
+		const { ext, work, ctx } = await load(1);
+		assert.equal(ext.module.workNote(ctx), "");
+		await work({ action: "add", key: "a", text: "fix a" });
+		await work({ action: "add", key: "b", text: "fix b" });
+		assert.equal(ext.module.workNote(ctx), "[work: 1/1 | queued: b]");
+	});
+
 	test("a delegate tracks no asks", async () => {
 		process.env.PI_CONTEXT_CHILD = "/handshake.json";
 		const { ext } = await load();

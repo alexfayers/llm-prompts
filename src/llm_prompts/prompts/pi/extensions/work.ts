@@ -94,6 +94,14 @@ export const workGroups = (rows: WorkRow[]) =>
 const capLine = (rows: WorkRow[], key: string) =>
 	`We're already working on ${active(rows)} things: ${keysOf(rows, "doing").join(", ")}. I've queued ${key} and will start it when one finishes.`;
 
+/** `[work: A/N | queued: c]` for the asks of this session, or "" when none is open. */
+export function workNote(ctx: Session): string {
+	const rows = sessionWork(ctx);
+	if (!rows.some((row) => row.status !== "done")) return "";
+	const queued = keysOf(rows, "queued");
+	return `[work: ${active(rows)}/${maxWork()}${queued.length ? ` | queued: ${queued.join(", ")}` : ""}]`;
+}
+
 function refresh(ctx: Session & Pick<ExtensionContext, "hasUI" | "ui">): void {
 	if (!ctx.hasUI) return;
 	const rows = sessionWork(ctx);

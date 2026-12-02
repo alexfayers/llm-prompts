@@ -46,8 +46,8 @@ const MAX_HOLD_MS = 2 * 60 * 60 * 1000;
 const MINUTE_MS = 60_000;
 const DEFAULT_CHECK_IN_MINUTES = 15;
 
-/** The fork limit and the forks running in the whole delegate tree when known, for the digest's slots note. */
-export type Capacity = { limit: () => number; live?: () => number };
+/** The fork limit, the forks running in the whole delegate tree when known, and the work note, for the digest's slots note. */
+export type Capacity = { limit: () => number; live?: () => number; workNote?: () => string };
 
 const SLOT_POLL_MS = 1000;
 /** How long a process waits before it refills a slot it freed, so other processes' waiters, which poll every SLOT_POLL_MS, get it first. */
@@ -298,9 +298,15 @@ export class Background {
 		const live = this.registry.live();
 		const queued = live.filter((run) => run.queued).length;
 		const running = live.length - queued;
-		const footer = `${running} fork${running === 1 ? "" : "s"} still running${queued ? `, ${queued} queued` : ""}.${this.slotsNote(running)}`;
+		const footer = `${running} fork${running === 1 ? "" : "s"} still running${queued ? `, ${queued} queued` : ""}.${this.slotsNote(running)}${this.workNote()}`;
 		const details = { forks: unread.map(digestFork), footer: `${running} running${queued ? ` · ${queued} queued` : ""}` };
 		return { customType: RESULTS_TYPE, content: [...unread.map((run) => run.unread!), footer].join("\n"), display: true, details };
+	}
+
+	/** A space and the capacity's work note, or "" with none. */
+	private workNote(): string {
+		const note = this.capacity?.workNote?.();
+		return note ? ` ${note}` : "";
 	}
 
 	/** ` [slots: N free]`, or "" with no capacity. */
