@@ -65,7 +65,7 @@
             <a id="nextFileLink" class="nav" href="z_e0ac35ffd7a69d64_clones_py.html">&#xbb; next</a>
             &nbsp; &nbsp; &nbsp;
             <a class="nav" href="https://coverage.readthedocs.io/en/7.17.5">coverage.py v7.17.5</a>,
-            created at 2026-12-02 19:37 +0000
+            created at 2026-12-02 19:42 +0000
         </p>
         <aside class="hidden">
             <button type="button" class="button_next_chunk" data-shortcut="j"></button>
@@ -1926,7 +1926,7 @@
     <p class="pln"><span class="n"><a id="t1844" href="#t1844">1844</a></span><span class="t">&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t1845" href="#t1845">1845</a></span><span class="t">    <span class="nam">ready_parser</span> <span class="op">=</span> <span class="nam">contribute_sub</span><span class="op">.</span><span class="nam">add_parser</span><span class="op">(</span>&nbsp;</span><span class="r"></span></p>
     <p class="run run2"><span class="n"><a id="t1846" href="#t1846">1846</a></span><span class="t">        <span class="str">&quot;ready&quot;</span><span class="op">,</span>&nbsp;</span><span class="r"></span></p>
-    <p class="run run2"><span class="n"><a id="t1847" href="#t1847">1847</a></span><span class="t">        <span class="nam">help</span><span class="op">=</span><span class="str">&quot;Mark a PR ready with its review:&lt;tier&gt; label, enable squash auto-merge, and name its blocked* labels.&quot;</span><span class="op">,</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run run2"><span class="n"><a id="t1847" href="#t1847">1847</a></span><span class="t">        <span class="nam">help</span><span class="op">=</span><span class="str">&quot;Mark a PR ready with its review:&lt;tier&gt; label and enable squash auto-merge, only if its CI passes and it has no blocked* label besides blocked:dependencies.&quot;</span><span class="op">,</span>&nbsp;</span><span class="r"></span></p>
     <p class="run run2"><span class="n"><a id="t1848" href="#t1848">1848</a></span><span class="t">        <span class="nam">parents</span><span class="op">=</span><span class="op">[</span><span class="nam">tool_parser</span><span class="op">]</span><span class="op">,</span>&nbsp;</span><span class="r"></span></p>
     <p class="run run2"><span class="n"><a id="t1849" href="#t1849">1849</a></span><span class="t">    <span class="op">)</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t1850" href="#t1850">1850</a></span><span class="t">    <span class="nam">ready_parser</span><span class="op">.</span><span class="nam">add_argument</span><span class="op">(</span><span class="str">&quot;number&quot;</span><span class="op">,</span> <span class="nam">type</span><span class="op">=</span><span class="nam">int</span><span class="op">,</span> <span class="nam">help</span><span class="op">=</span><span class="str">&quot;The PR number.&quot;</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
@@ -1939,7 +1939,7 @@
     <p class="pln"><span class="n"><a id="t1857" href="#t1857">1857</a></span><span class="t">&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t1858" href="#t1858">1858</a></span><span class="t">    <span class="nam">pr_parser</span> <span class="op">=</span> <span class="nam">subparsers</span><span class="op">.</span><span class="nam">add_parser</span><span class="op">(</span>&nbsp;</span><span class="r"></span></p>
     <p class="run run2"><span class="n"><a id="t1859" href="#t1859">1859</a></span><span class="t">        <span class="str">&quot;pr&quot;</span><span class="op">,</span>&nbsp;</span><span class="r"></span></p>
-    <p class="run run2"><span class="n"><a id="t1860" href="#t1860">1860</a></span><span class="t">        <span class="nam">help</span><span class="op">=</span><span class="str">&quot;Check the size of a PR&#x27;s prompts, rebase it onto main, mark it ready and set auto-merge.&quot;</span><span class="op">,</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run run2"><span class="n"><a id="t1860" href="#t1860">1860</a></span><span class="t">        <span class="nam">help</span><span class="op">=</span><span class="str">&quot;Check the size of a PR&#x27;s prompts, rebase it onto main, wait for its CI, mark it ready and set auto-merge.&quot;</span><span class="op">,</span>&nbsp;</span><span class="r"></span></p>
     <p class="run run2"><span class="n"><a id="t1861" href="#t1861">1861</a></span><span class="t">    <span class="op">)</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t1862" href="#t1862">1862</a></span><span class="t">    <span class="nam">pr_parser</span><span class="op">.</span><span class="nam">add_argument</span><span class="op">(</span><span class="str">&quot;number&quot;</span><span class="op">,</span> <span class="nam">type</span><span class="op">=</span><span class="nam">int</span><span class="op">,</span> <span class="nam">help</span><span class="op">=</span><span class="str">&quot;The PR number.&quot;</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t1863" href="#t1863">1863</a></span><span class="t">    <span class="nam">pr_parser</span><span class="op">.</span><span class="nam">add_argument</span><span class="op">(</span>&nbsp;</span><span class="r"></span></p>
@@ -2396,7 +2396,7 @@
             <a class="nav" href="z_e0ac35ffd7a69d64_clones_py.html">&#xbb; next</a>
             &nbsp; &nbsp; &nbsp;
             <a class="nav" href="https://coverage.readthedocs.io/en/7.17.5">coverage.py v7.17.5</a>,
-            created at 2026-12-02 19:37 +0000
+            created at 2026-12-02 19:42 +0000
         </p>
     </div>
 </footer>

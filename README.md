@@ -53,7 +53,7 @@
 | src/llm\_prompts/config\_edit.py                                         |       58 |        1 |     98% |        74 |
 | src/llm\_prompts/config\_file.py                                         |       12 |        0 |    100% |           |
 | src/llm\_prompts/console.py                                              |       18 |        1 |     94% |        48 |
-| src/llm\_prompts/contribute.py                                           |     1527 |       70 |     95% |127, 231, 271-272, 299-300, 419-420, 452-453, 647, 797-798, 831, 1054, 1057, 1114, 1125, 1235-1236, 1292, 1396, 1442-1443, 1456, 1885-1888, 1896, 1898, 2148-2149, 2170, 2186-2187, 2196-2197, 2216, 2227-2228, 2299, 2355-2360, 2364, 2402-2408, 2530, 2576-2577, 2611, 2653, 2658-2659, 2725, 2784-2806, 2917, 3062 |
+| src/llm\_prompts/contribute.py                                           |     1533 |       70 |     95% |129, 233, 273-274, 301-302, 421-422, 454-455, 649, 799-800, 833, 1053, 1056, 1113, 1124, 1234-1235, 1291, 1395, 1441-1442, 1455, 1884-1887, 1895, 1897, 2147-2148, 2169, 2185-2186, 2195-2196, 2215, 2226-2227, 2298, 2354-2359, 2363, 2401-2407, 2529, 2575-2576, 2610, 2652, 2657-2658, 2724, 2783-2805, 2916, 3061 |
 | src/llm\_prompts/exit\_reason.py                                         |        9 |        0 |    100% |           |
 | src/llm\_prompts/extension\_factories.py                                 |       12 |        0 |    100% |           |
 | src/llm\_prompts/git\_snapshot.py                                        |      158 |        7 |     96% |123, 167, 200, 213, 217, 231, 296 |
@@ -76,7 +76,7 @@
 | src/llm\_prompts/overlay\_merge.py                                       |       52 |        2 |     96% |   71, 109 |
 | src/llm\_prompts/path\_migration.py                                      |      122 |        5 |     96% |63, 65, 91, 112-113 |
 | src/llm\_prompts/plugins.py                                              |      198 |       14 |     93% |48, 135-136, 140-141, 165-169, 185, 215, 244, 302, 312, 420, 476 |
-| src/llm\_prompts/pr.py                                                   |      141 |        9 |     94% |108-124, 151, 294-295 |
+| src/llm\_prompts/pr.py                                                   |      149 |        9 |     94% |112-128, 155, 311-312 |
 | src/llm\_prompts/prompts/shared/skills/eagle-vision/focus.py             |      689 |       10 |     99% |108, 159, 271, 676, 690, 1214-1217, 1311 |
 | src/llm\_prompts/prompts/shared/skills/git-usage/check\_repos.py         |       67 |       12 |     82% |41-42, 44, 63, 73-75, 95-96, 124-125, 159 |
 | src/llm\_prompts/prompts/shared/skills/git-usage/inspect\_range.py       |       57 |        3 |     95% |59-60, 106 |
@@ -111,7 +111,7 @@
 | src/llm\_prompts/watch/core/store.py                                     |       61 |        1 |     98% |        43 |
 | src/llm\_prompts/watch/sources/\_\_init\_\_.py                           |        0 |        0 |    100% |           |
 | src/llm\_prompts/watch/sources/command.py                                |       36 |        1 |     97% |        55 |
-| src/llm\_prompts/watch/sources/github\_pr.py                             |      215 |        9 |     96% |70, 105, 126, 219-223, 228 |
+| src/llm\_prompts/watch/sources/github\_pr.py                             |      222 |        9 |     96% |72, 119, 140, 234-238, 243 |
 | src/llm\_prompts/watch/sources/github\_triage.py                         |      107 |        6 |     94% |136, 164, 241, 252-253, 255 |
 | src/llm\_prompts/watch/sources/rest.py                                   |       20 |        2 |     90% |     27-28 |
 | src/llm\_prompts/worktrees.py                                            |       90 |        3 |     97% |121, 150-151 |
@@ -159,7 +159,7 @@
 | tests/test\_commit\_guard.py                                             |      548 |        7 |     99% |430-431, 448, 903-904, 916-917 |
 | tests/test\_config\_edit.py                                              |       99 |        0 |    100% |           |
 | tests/test\_conftest.py                                                  |       94 |        4 |     96% |194-196, 209 |
-| tests/test\_contribute.py                                                |      504 |        0 |    100% |           |
+| tests/test\_contribute.py                                                |      517 |        0 |    100% |           |
 | tests/test\_contribute\_worktrees.py                                     |     2630 |        0 |    100% |           |
 | tests/test\_e2e\_git.py                                                  |      406 |        0 |    100% |           |
 | tests/test\_extension\_factories.py                                      |       29 |        0 |    100% |           |
@@ -190,7 +190,7 @@
 | tests/test\_pi\_extension\_factories.py                                  |        8 |        0 |    100% |           |
 | tests/test\_pi\_permission\_seed.py                                      |       22 |        0 |    100% |           |
 | tests/test\_plugins.py                                                   |      383 |        0 |    100% |           |
-| tests/test\_pr.py                                                        |      165 |        0 |    100% |           |
+| tests/test\_pr.py                                                        |      188 |        0 |    100% |           |
 | tests/test\_prompt\_checks\_entry\_points.py                             |       13 |        0 |    100% |           |
 | tests/test\_prompt\_sizes.py                                             |      816 |        0 |    100% |           |
 | tests/test\_removed\_agents\_notice.py                                   |       29 |        0 |    100% |           |
@@ -215,12 +215,12 @@
 | tests/test\_uninstall.py                                                 |      186 |        0 |    100% |           |
 | tests/test\_worker\_share.py                                             |       74 |        0 |    100% |           |
 | tests/test\_worktrees.py                                                 |       82 |        0 |    100% |           |
-| tests/watch/sources/test\_github\_pr.py                                  |      345 |        0 |    100% |           |
+| tests/watch/sources/test\_github\_pr.py                                  |      361 |        0 |    100% |           |
 | tests/watch/sources/test\_github\_triage.py                              |       92 |        0 |    100% |           |
 | tests/watch/test\_runner.py                                              |      120 |        0 |    100% |           |
 | tests/watch/test\_watch\_cli.py                                          |       59 |        0 |    100% |           |
 | tests/worker\_share.py                                                   |       54 |        1 |     98% |        21 |
-| **TOTAL**                                                                | **42004** |  **804** | **98%** |           |
+| **TOTAL**                                                                | **42077** |  **804** | **98%** |           |
 
 
 ## Setup coverage badge
