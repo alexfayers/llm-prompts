@@ -287,8 +287,7 @@ export function childGuard(handshakeFile: string): (event: ToolCallEvent, ctx: E
 
 /** Under the `orchestrate` flag, blocks every tool call of the top-level session that the orchestrator role may not make, and every read of a file `mayReadDoc` does not allow. */
 export function registerOrchestrator(pi: ExtensionAPI, agentDir = getAgentDir()): void {
-	let skillFiles: string[] = [];
-	pi.on("before_agent_start", ({ systemPromptOptions: { skills } }) => void (skillFiles = skills.map(({ filePath }) => filePath)));
+	const mayRead = docReader(pi, agentDir);
 	pi.on("tool_call", ({ toolName, parentToolCallId, input }, { cwd }) => {
 		if (pi.getFlag("orchestrate") !== true) return undefined;
 		// The bridge already checked a delegate's forwarded MCP call against the delegate's role.
@@ -298,9 +297,72 @@ export function registerOrchestrator(pi: ExtensionAPI, agentDir = getAgentDir())
 		const block = decide({ ...ORCHESTRATOR, mcp: [...ORCHESTRATOR.mcp, ...mcp] }, toolName, input);
 		if (block || toolName !== "read") return block;
 		const target = (input as { path?: unknown }).path;
-		if (typeof target === "string" && mayReadDoc(realOr(path.resolve(cwd, expandHome(target))), realOr(cwd), path.resolve(agentDir), [path.join(cwd, "HANDOFF.md"), ...skillFiles])) return undefined;
+		if (typeof target === "string" && mayRead(target, cwd)) return undefined;
 		return { block: true, reason: `role orchestrator may read only ${path.join(agentDir, "AGENTS.md")}, the Markdown files of its rules and skills, the loaded skills and HANDOFF.md` };
 	});
+}
+
+export const INLINE_WORK_LIMIT = 3;
+const INLINE_WORK_TOOLS = ["bash", "read", "grep", "find", "ls", "codemode", "web_search", "fetch_content", "get_search_content", "result_fetch", "mcp__*"];
+const INLINE_RESET_TOOLS = ["fork", "fork_resume", "fork_steer", "checkpoint", "ask_user"];
+const INLINE_EXEMPT_COMMANDS = ["git push", "gh pr", "llm-prompts contribute"];
+const INLINE_EXEMPT_MCP = ["mcp__memory__*"];
+type InlineGuardSettings = { limit?: unknown; commands?: unknown; mcp?: unknown };
+const stringsOr = (value: unknown, fallback: string[]) => (Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : fallback);
+
+/** Whether every part of the shell command, other than a `cd`, starts with one of `prefixes`. Heredoc bodies and quoted text do not split it. */
+const onlyRuns = (command: string, prefixes: string[]) =>
+	command
+		.replace(/<<-?\s*(['"]?)(\w+)\1[^\n]*\n[^]*?\n\s*\2(?=[\s)]|$)/g, "<<$2")
+		.replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, "''")
+		.split(/&&|\|\||[;|\n]/).map((part) => part.trim()).filter((part) => part && !/^cd(\s|$)/.test(part)).every((part) => prefixes.some((prefix) => part === prefix || part.startsWith(`${prefix} `))) && /\S/.test(command);
+
+/**
+ * In the top-level session, blocks a work call once `llmPrompts.inlineGuard.limit` work calls ran since the last fork, fork_resume, fork_steer, checkpoint or ask_user call, across user messages.
+ * Exempt: shell commands of `commands` alone, MCP tools of `mcp`, a read of a file the latest user message names by path or `mayReadDoc` allows, and every call while a checkpoint mark is open until the next user message.
+ */
+export function registerInlineGuard(pi: ExtensionAPI, agentDir = getAgentDir()): void {
+	const mayRead = docReader(pi, agentDir);
+	let calls = 0;
+	let markOpen = false;
+	let userText = "";
+	pi.on("input", ({ text, source }) => {
+		if (source === "extension") return;
+		userText = text;
+		markOpen = false;
+	});
+	pi.on("tool_result", ({ toolName, details, isError }) => {
+		const action = (details as { action?: string } | undefined)?.action;
+		if (toolName === "checkpoint" && !isError && action) markOpen = action === "mark";
+	});
+	pi.on("tool_call", ({ toolName, parentToolCallId, input }, { cwd }) => {
+		if (INLINE_RESET_TOOLS.includes(toolName)) return void (calls = 0);
+		if (markOpen || pi.getFlag("orchestrate") === true || parentToolCallId !== undefined || !matches(INLINE_WORK_TOOLS, toolName)) return undefined;
+		const settings = ((pi.getSettings?.() as { llmPrompts?: { inlineGuard?: InlineGuardSettings } } | undefined)?.llmPrompts?.inlineGuard ?? {}) as InlineGuardSettings;
+		if (toolName === "bash" && typeof input.command === "string" && onlyRuns(input.command, stringsOr(settings.commands, INLINE_EXEMPT_COMMANDS))) return undefined;
+		if (toolName.startsWith("mcp__") && matches(stringsOr(settings.mcp, INLINE_EXEMPT_MCP), toolName)) return undefined;
+		const target = (input as { path?: unknown }).path;
+		if (toolName === "read" && typeof target === "string" && target && (mayRead(target, cwd) || namesPath(userText, target, cwd))) return undefined;
+		const limit = typeof settings.limit === "number" ? settings.limit : INLINE_WORK_LIMIT;
+		if (calls < limit) return void calls++;
+		return { block: true, reason: `${calls} work calls ran inline since the last fork or checkpoint. Delegate this work to a fork, or checkpoint mark before the detour, then retry.` };
+	});
+}
+
+/** Whether a word of `text`, stripped of quotes and trailing punctuation, resolves from `cwd` to the same path as `target`. */
+const namesPath = (text: string, target: string, cwd: string) => {
+	const resolved = path.resolve(cwd, expandHome(target.replace(/^@/, "")));
+	return text.split(/\s+/).some((word) => {
+		const named = word.replace(/^[`'"(<\[@]+|[`'")>\],.:;!?]+$/g, "");
+		return named !== "" && path.resolve(cwd, expandHome(named)) === resolved;
+	});
+};
+
+/** Tracks the loaded skills and returns whether `mayReadDoc` allows a read of `target` from `cwd`, counting HANDOFF.md in `cwd` and the loaded skill files. */
+function docReader(pi: ExtensionAPI, agentDir: string): (target: string, cwd: string) => boolean {
+	let skillFiles: string[] = [];
+	pi.on("before_agent_start", ({ systemPromptOptions: { skills } }) => void (skillFiles = skills.map(({ filePath }) => filePath)));
+	return (target, cwd) => mayReadDoc(realOr(path.resolve(cwd, expandHome(target))), realOr(cwd), path.resolve(agentDir), [path.join(cwd, "HANDOFF.md"), ...skillFiles]);
 }
 
 /** Whether `real` is the agent dir's AGENTS.md or one of `files`, or a Markdown file inside the agent dir's real skills or rules directory when that directory does not hold `realCwd`. */

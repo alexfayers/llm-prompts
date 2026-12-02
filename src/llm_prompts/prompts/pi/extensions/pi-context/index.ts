@@ -1,6 +1,7 @@
 // Runs delegated pi sessions as cache-sharing forks and workers, shows their results collapsed in the chat, restricts a delegate to its role and the top-level session to orchestration under --orchestrate, gives a cold worker AGENTS.reader.md (a team AGENTS.delegate.md) in place of AGENTS.md, and records and replays ghosts.
 // Commands: /ghost save <name> [param=value ...], /ghost list, ctrl+shift+b (collapse or expand the background fork list)
 // Config: llmPrompts.orchestrate.mcp in pi settings (array of MCP tool names or globs the top-level session may call under --orchestrate, besides mcp__memory__*)
+// Config: llmPrompts.inlineGuard in pi settings ({limit, commands, mcp}: the top-level session's work calls allowed since the last fork or checkpoint, default 3, the shell command prefixes and MCP tool globs it does not count, default git push, gh pr, llm-prompts contribute and mcp__memory__*)
 // Env: PI_CONTEXT_CHILD (path of the handshake JSON `{role, worktree?, bridge?}`; set only in a delegated session), PI_CONTEXT_ROLE (`team` in a coordinator, the only delegate that forks)
 import { getAgentDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Background, registerBackgroundHooks, renderResults, RESULTS_TYPE, useBoardCapacity } from "./background.ts";
@@ -12,7 +13,7 @@ import { registerGhostRun } from "./ghost/run.ts";
 import { LiveView, registerLiveView } from "./live-view.ts";
 import { registerReply } from "./reply.ts";
 import { pruneKept } from "./usage-sessions.ts";
-import { childGuard, isTeam, readHandshake, registerDelegateRules, registerOrchestrator } from "./roles.ts";
+import { childGuard, isTeam, readHandshake, registerDelegateRules, registerInlineGuard, registerOrchestrator } from "./roles.ts";
 
 export default function (pi: ExtensionAPI) {
 	const background = new Background(pi);
@@ -42,6 +43,7 @@ export default function (pi: ExtensionAPI) {
 		registerBackgroundHooks(pi, background);
 		useBoardCapacity(pi, background, () => maxLive());
 		registerOrchestrator(pi);
+		registerInlineGuard(pi);
 		pi.on("session_start", () => {
 			sweepFinished();
 			pruneKept(getAgentDir());
