@@ -2365,8 +2365,54 @@ class _RepoSync:
                 elif not self.merged(entry) and not _branch_exists(
                     self.repo, entry.branch
                 ):
-                    self.fail(entry, "the branch is gone")
+                    self.restore_branch(entry)
         return self.status == 0
+
+    def restore_branch(self, entry: WorktreeEntry) -> None:
+        """Recreate the gone branch of an entry with an open PR at its copied tip or PR head, else fail naming the recovery step."""
+        pr = self.prs.get(entry.pr) if entry.pr is not None else None
+        head = pr.head_sha if pr else ""
+        tip = next(
+            (
+                t
+                for t in (entry.copied_tip, head)
+                if pr and t and _is_commit(self.repo, t)
+            ),
+            None,
+        )
+        forget = (
+            f"`llm-prompts contribute sync --tool {self.tool} --forget {entry.branch}`"
+        )
+        if tip is None:
+            if head:
+                step = (
+                    f"Run `git fetch {self.base.split('/', 1)[0]} {head}`, then rerun"
+                )
+            else:
+                sha = entry.copied_tip or "<sha>"
+                step = (
+                    f"It has no PR. Recreate it with `git branch {entry.branch} {sha}`"
+                )
+            self.fail(
+                entry, f"the branch is gone. {step}, or drop the entry with {forget}"
+            )
+            return
+        try:
+            _git("branch", entry.branch, tip, repo=self.repo)
+        except subprocess.CalledProcessError as error:
+            self.fail(
+                entry,
+                f"the branch is gone and was not recreated at {tip[:12]} "
+                f"({first_stderr_line(error)})",
+            )
+            return
+        finally:
+            _refs_moved()
+        self.say(
+            entry,
+            f"the branch was gone, so it was recreated at {tip[:12]}. It has no "
+            "worktree, so a later sync may forget the entry",
+        )
 
     def refresh_upstream(self) -> None:
         """Point ``UPSTREAM`` at the latest release, or at the configured ``ref``, when config lists this repo as a local source or ``UPSTREAM`` is already set."""
