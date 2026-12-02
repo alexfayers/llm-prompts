@@ -151,18 +151,42 @@ export class LiveView {
 		return { turns, lastCall, watching: Boolean(watches?.size) };
 	}
 
+	/** The live runs and the finished ones main has not received, or undefined when there are none. */
+	private visibleRuns(): { live: Run[]; unread: Run[] } | undefined {
+		const live = this.registry.live();
+		const unread = this.registry.all().filter((run) => FINISHED.includes(run.state) && run.unread && !this.received(run));
+		return live.length || unread.length ? { live, unread } : undefined;
+	}
+
 	/** The widget lines, or undefined when no background fork is live or still cached. */
 	lines(now = Date.now(), paint: Paint = PLAIN, width = Number.POSITIVE_INFINITY): string[] | undefined {
-		const live = this.registry.live();
-		const finished = this.registry.all().filter((run) => FINISHED.includes(run.state));
-		const unread = finished.filter((run) => run.unread && !this.received(run));
-		if (!live.length && !unread.length) return undefined;
+		const visible = this.visibleRuns();
+		if (!visible) return undefined;
+		const { live, unread } = visible;
 		const members = live.flatMap((run) => (run.role === "team" && run.files ? membersOf(run.files) : []));
-		const pool = [...this.registry.all(), ...members];
-		const sourceOf = (run: Run) => pool.filter((other) => other.id !== run.id && other.owner === run.owner && other.name === run.from).sort((a, b) => Number(b.cacheKey === run.cacheKey) - Number(a.cacheKey === run.cacheKey))[0];
-		const parentOf = (run: Run): Run | undefined => (run.from && sourceOf(run)) || pool.find((other) => other.id === run.owner);
+		const byId = new Map<string, Run>();
+		const byOwnerName = new Map<string, Run[]>();
+		for (const run of [...this.registry.all(), ...members]) {
+			if (!byId.has(run.id)) byId.set(run.id, run);
+			const key = `${run.owner}\0${run.name}`;
+			const same = byOwnerName.get(key);
+			if (same) same.push(run);
+			else byOwnerName.set(key, [run]);
+		}
+		const sourceOf = (run: Run) => {
+			const sources = (byOwnerName.get(`${run.owner}\0${run.from}`) ?? []).filter((other) => other.id !== run.id);
+			return sources.find((other) => other.cacheKey === run.cacheKey) ?? sources[0];
+		};
+		const parentOf = (run: Run): Run | undefined => (run.from && sourceOf(run)) || (run.owner === undefined ? undefined : byId.get(run.owner));
 		const shown = new Set<Run>([...live, ...members.filter(isLive)]);
 		for (const run of shown) for (let parent = parentOf(run); parent && !shown.has(parent); parent = parentOf(parent)) shown.add(parent);
+		const childrenOf = new Map<Run | undefined, Run[]>();
+		for (const run of shown) {
+			const parent = parentOf(run);
+			const siblings = childrenOf.get(parent);
+			if (siblings) siblings.push(run);
+			else childrenOf.set(parent, [run]);
+		}
 		const fit = (line: string) => (Number.isFinite(width) ? truncateToWidth(line, width) : line);
 		if (this.collapsed) {
 			const running = [...shown].filter(isLive);
@@ -190,9 +214,9 @@ export class LiveView {
 			children.flatMap((run, index) => {
 				const last = index === children.length - 1;
 				drawn.add(run);
-				return [row(run, nested ? `${indent}${last ? "\u2514" : "\u251c"} ` : ""), ...tree([...shown].filter((other) => !drawn.has(other) && parentOf(other) === run), nested ? `${indent}${last ? "  " : "\u2502 "}` : "  ", true)];
+				return [row(run, nested ? `${indent}${last ? "\u2514" : "\u251c"} ` : ""), ...tree((childrenOf.get(run) ?? []).filter((other) => !drawn.has(other)), nested ? `${indent}${last ? "  " : "\u2502 "}` : "  ", true)];
 			});
-		const roots = tree([...shown].filter((run) => !parentOf(run)));
+		const roots = tree(childrenOf.get(undefined) ?? []);
 		const looped = [...shown].flatMap((run) => (drawn.has(run) ? [] : tree([run])));
 		const rest = unread.filter((run) => !shown.has(run));
 		return [fit(paint.fg("dim", "Background forks")), ...roots, ...looped, ...(rest.length ? [fit(summaryRow(rest, now, paint))] : [])];
@@ -205,10 +229,9 @@ export class LiveView {
 		this.modelRegistry = ctx.modelRegistry;
 		this.render = () => {
 			const now = Date.now();
-			const shown = Boolean(this.lines(now));
 			ctx.ui.setWidget(
 				WIDGET_KEY,
-				shown
+				this.visibleRuns()
 					? (_tui, theme) => {
 							const lines = this.lines(now, theme) ?? [];
 							return { render: (width: number) => lines.map((line) => truncateToWidth(line, width)), invalidate: () => undefined };

@@ -52,6 +52,8 @@ export type Scan = {
 	usage: UsageTotals;
 	compacted: boolean;
 	partial: boolean;
+	/** Read after its run finished, so its file no longer changes. */
+	final?: boolean;
 	children: Map<string, Child>;
 	provider?: string;
 	modelId?: string;
@@ -208,7 +210,8 @@ export async function sampleChildren(root: Scan, scans: Map<string, Scan>, optio
 		let childScan = scans.get(child.sessionId);
 		if (!childScan) scans.set(child.sessionId, (childScan = createScan(child.sessionId, child.since)));
 		touched.push(childScan);
-		await readIfPresent(childScan, child.sessionPath);
+		if (!(child.done && childScan.final)) await readIfPresent(childScan, child.sessionPath);
+		childScan.final = child.done;
 		if (child.done) {
 			nodes.push(finishedNode(child));
 			continue;

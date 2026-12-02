@@ -1147,6 +1147,13 @@ describe("fork tool", () => {
 			assert.equal(seen.env.mode, "resume");
 		});
 
+		test("fork_resume with a task continues a finished fork a new session archived", async () => {
+			const { tools, ctx } = await fork({ task: "STUB_REPORT", name: "archived", model: "prov/cheap" });
+			registryOf().restore(registryOf().all(), () => false);
+			const continued = await tools.fork_resume.execute("r", { name: "archived", task: "STUB_INSPECT" }, undefined, undefined, ctx);
+			assert.equal(continued.content[0].text, "continued fork archived (background)");
+		});
+
 		const holding = (name: string, context: number) => {
 			const run = registryOf().all().find((candidate) => candidate.name === name)!;
 			registryOf().update(run.id, { context });

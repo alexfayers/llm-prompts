@@ -88,6 +88,26 @@ test("sampling reads live children and counts every child's usage in the tree", 
 	assert.deepEqual(tree, { tokens: 20 + 2000 + 20, cost: 3.5 });
 });
 
+test("a finished child is read once, then never again", async () => {
+	writeFileSync(join(dir, "f1.jsonl"), costed(0.5));
+	scan.children.set("f1", { sessionId: "f1", sessionPath: join(dir, "f1.jsonl"), label: "f1", definition: "worker", done: true });
+	const scans = new Map();
+	assert.equal((await ext.module.sampleChildren(scan, scans)).tree.cost, 0.5);
+	appendFileSync(join(dir, "f1.jsonl"), costed(2.0));
+	assert.equal((await ext.module.sampleChildren(scan, scans)).tree.cost, 0.5);
+});
+
+test("a finished child that goes live again is read again", async () => {
+	writeFileSync(join(dir, "f1.jsonl"), costed(0.5));
+	const child = { sessionId: "f1", sessionPath: join(dir, "f1.jsonl"), label: "f1", definition: "worker", done: true };
+	scan.children.set("f1", child);
+	const scans = new Map();
+	await ext.module.sampleChildren(scan, scans);
+	scan.children.set("f1", { ...child, done: false });
+	appendFileSync(join(dir, "f1.jsonl"), costed(2.0));
+	assert.equal((await ext.module.sampleChildren(scan, scans)).tree.cost, 2.5);
+});
+
 test("fork runs become children whose seed cost before the fork started is not counted", async () => {
 	const startedAt = Date.parse("2026-01-02T00:00:00Z");
 	const stamped = (cost: number, timestamp: string) => line({ ...JSON.parse(costed(cost)), timestamp });
