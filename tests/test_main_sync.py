@@ -16,6 +16,7 @@ from llm_prompts.main_sync import (
     _Conflict,
     _merge_tree,
     _reuse_resolutions,
+    latest_release_tag,
     sync_diverged,
 )
 
@@ -28,6 +29,20 @@ GIT_MARKERS = (
     "REVERT_HEAD",
 )
 SAVE_POINT = "update-ref --create-reflog -m llm-prompts: pre-sync --stdin"
+
+
+def test_latest_release_tag_is_the_newest_stable_tag(
+    fake_subprocess: FakeSubprocess,
+) -> None:
+    fake_subprocess.on("tag", "--list", "v*", stdout="v1.9.0\nv1.10.0\nv1.11.0-rc1\n")
+    assert latest_release_tag(REPO) == "v1.10.0"
+
+
+def test_latest_release_tag_is_none_without_a_stable_tag(
+    fake_subprocess: FakeSubprocess,
+) -> None:
+    fake_subprocess.on("tag", "--list", "v*", stdout="v1.0.0-rc1\n")
+    assert latest_release_tag(REPO) is None
 
 
 def _in_progress(repo: Path, fake: FakeSubprocess, marker: str) -> None:
