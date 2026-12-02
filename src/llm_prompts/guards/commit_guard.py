@@ -44,6 +44,7 @@ _PROMPTS = Path(__file__).parent.parent / "prompts"
 _UNCHAINED = re.compile(r";|\||\n|(?<![&<>])&(?![&>])")
 _ECHOED_EXIT = re.compile(r";\s*echo\s+(\w+)=\$\?\s*$")
 _READ_ONLY_AFTER_TEST = frozenset({"echo", "printf", "true", "pwd", "ls", "cat"})
+_TIMEOUT_VALUE_OPTIONS = frozenset({"-k", "--kill-after", "-s", "--signal"})
 _UV_RUN_OPTIONS = frozenset({"--frozen", "--locked", "--offline", "--no-sync"})
 _LOCKFILE_TOOLS = {
     "uv.lock": ("uv",),
@@ -241,9 +242,12 @@ def _run_key(toplevel: Path, directory: str, words: list[str]) -> str:
 
 def _gate_words(words: list[str]) -> list[str]:
     """Drop a leading `timeout [options] <duration>` from the words."""
-    if words[0] == "timeout":
-        return [word for word in words[1:] if not word.startswith("-")][1:]
-    return words
+    if words[0] != "timeout":
+        return words
+    index = 1
+    while index < len(words) and words[index].startswith("-"):
+        index += 2 if words[index] in _TIMEOUT_VALUE_OPTIONS else 1
+    return words[index + 1 :]
 
 
 def _just_with_uv_run(words: list[str]) -> bool:
@@ -257,10 +261,16 @@ def _just_with_uv_run(words: list[str]) -> bool:
 def _decided(
     commands: list[ParsedCommand], line: str, tool_result: str | None, *, started: bool
 ) -> list[int]:
-    """Return the indexes of the unpiped steps whose result decides the shell call: the last step, every step joined by `&&` that only read-only steps writing no file follow, or the only step redirected to a file and followed by `; echo <name>=$?` whose last `<name>=` line in the result is `<name>=0`, unchecked where the call has only started."""
+    """Return the indexes of the unpiped steps whose result decides the shell call: the last step, every step joined by `&&` that only read-only steps writing no file follow, or the only simple command after the last `;` or newline, redirected to a file and followed by `; echo <name>=$?`, whose last `<name>=` line in the result is `<name>=0`, unchecked where the call has only started."""
     steps = [index for index, cmd in enumerate(commands) if cmd.name != "cd"]
     echoed = _ECHOED_EXIT.search(line)
-    if steps and echoed and not _UNCHAINED.search(line[: echoed.start()]):
+    if steps and echoed:
+        start = _echoed_step_start(line)
+        steps = [
+            index
+            for index in steps
+            if start is not None and commands[index].name_end > start
+        ]
         codes = re.findall(rf"^{echoed[1]}=(\d+)$", tool_result or "", re.MULTILINE)
         if (
             len(steps) != 2
@@ -282,6 +292,41 @@ def _decided(
             for later in commands[index + 1 :]
         )
     ]
+
+
+def _is_operator(node: Any, *ops: str) -> bool:
+    """Report whether the bashlex node is one of the operators ``ops``."""
+    return node is not None and node.kind == "operator" and node.op in ops
+
+
+def _echoed_step_start(line: str) -> int | None:
+    """Return where the step before the line's last `; echo` starts, or None unless that step is one simple command that only `;`, a newline or `cd <dir> &&` steps separate from earlier steps."""
+    import bashlex
+    import bashlex.errors
+
+    try:
+        nodes = bashlex.parse(line)
+    except bashlex.errors.ParsingError:
+        return None
+    parts: list[Any] = []
+    for node in nodes:
+        parts += [None, *(node.parts if node.kind == "list" else [node])]
+    before = len(parts) - 4
+    while (
+        before > 1
+        and _is_operator(parts[before], "&&")
+        and parts[before - 1] is not None
+        and parts[before - 1].kind == "command"
+        and getattr(parts[before - 1].parts[0], "word", None) == "cd"
+    ):
+        before -= 2
+    if before < 0 or not all(
+        part is None or _is_operator(part, ";", "\n")
+        for part in (parts[before], parts[-2])
+    ):
+        return None
+    step = parts[-3]
+    return step.pos[0] if step is not None and step.kind == "command" else None
 
 
 def _step(
