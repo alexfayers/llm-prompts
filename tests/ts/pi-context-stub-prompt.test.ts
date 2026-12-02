@@ -96,7 +96,7 @@ test("a child continues a stub's session in its own directory after the stub's d
 const handshakeOf = (role: typeof ROLES.reader, work: string) => JSON.stringify({ role: role.name, bridge: { ...describeMain(mainPi, mainCtx, declaredRole(role)), socket: path.join(work, "unused.sock") } });
 const names = ["reply", "read", "bash", "edit", "write", "mcp__docs__search", "mcp__docs__write_page"];
 const mainPi = { getAllTools: () => names.map((name) => ({ name, description: name, parameters: {}, exposure: "visible" })), getActiveTools: () => names } as never;
-const mainCtx = { getSystemPrompt: () => "" } as never;
+const mainCtx = { tools: [], getSystemPrompt: () => "" } as never;
 
 test("a cold reader and a cold writer copied from one stub send the same system prompt and tools", { timeout: 120_000 }, async () => {
 	requests.length = 0;

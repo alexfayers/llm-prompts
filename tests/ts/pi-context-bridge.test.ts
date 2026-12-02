@@ -260,22 +260,28 @@ describe("describeMain", () => {
 		const other = { name: "read", description: "r", parameters: {}, exposure: "direct", sourceInfo: {} };
 		const resource = { ...mcp, name: "read_mcp_resource" };
 		const pi = { getActiveTools: () => ["read", "codemode"], getAllTools: () => [other, mcp, resource] } as any;
-		const ctx = { getSystemPrompt: () => "intro\n<mcp_servers>\nMCP servers whose tools are not declared to you.\n- semble (codemode)\n</mcp_servers>\n<other>x</other>" } as any;
+		const ctx = { tools: [{ name: "mcp__semble__search", outputSchema: { type: "object" } }], getSystemPrompt: () => "intro\n<mcp_servers>\nMCP servers whose tools are not declared to you.\n- semble (codemode)\n</mcp_servers>\n<other>x</other>" } as any;
 		assert.deepEqual(describeMain(pi, ctx), {
 			activeTools: ["read", "codemode"],
 			tools: [
-				{ name: "mcp__semble__search", description: "d", parameters: { type: "object" }, exposure: "codemode", namespace: { name: "mcp__semble" }, annotations: { readOnlyHint: true } },
-				{ name: "read_mcp_resource", description: "d", parameters: { type: "object" }, exposure: "codemode", namespace: { name: "mcp__semble" }, annotations: { readOnlyHint: true } },
+				{ name: "mcp__semble__search", description: "d", parameters: { type: "object" }, exposure: "codemode", namespace: { name: "mcp__semble" }, annotations: { readOnlyHint: true }, outputSchema: { type: "object" } },
+				{ name: "read_mcp_resource", description: "d", parameters: { type: "object" }, exposure: "codemode", namespace: { name: "mcp__semble" }, annotations: { readOnlyHint: true }, outputSchema: undefined },
 			],
 			section: "MCP servers whose tools are not declared to you.\n- semble (codemode)",
 		});
-		assert.equal(describeMain(pi, { getSystemPrompt: () => "no section" } as any).section, undefined);
+		assert.equal(describeMain(pi, { tools: [], getSystemPrompt: () => "no section" } as any).section, undefined);
+	});
+
+	test("takes output schemas from the earlier handshake when the context has no tools, as after a reload", () => {
+		const pi = { getActiveTools: () => [], getAllTools: () => [{ name: "mcp__semble__search", description: "d", parameters: {}, exposure: "codemode", sourceInfo: {} }] } as any;
+		const earlier = [{ name: "mcp__semble__search", outputSchema: { type: "object" } }];
+		assert.deepEqual(describeMain(pi, { getSystemPrompt: () => "" } as any, undefined, earlier).tools[0].outputSchema, { type: "object" });
 	});
 
 	test("gives a role its own tools even when main turned them off", () => {
 		const tool = (name: string) => ({ name, description: name, parameters: {}, exposure: "direct", sourceInfo: {} });
 		const pi = { getActiveTools: () => ["read", "codemode"], getAllTools: () => ["read", "bash", "edit", "write", "codemode"].map(tool) } as any;
-		const ctx = { getSystemPrompt: () => "" } as any;
+		const ctx = { tools: [], getSystemPrompt: () => "" } as any;
 		assert.deepEqual(describeMain(pi, ctx, ROLES.writer).activeTools.sort(), ["bash", "codemode", "edit", "read", "write"]);
 		assert.deepEqual(describeMain(pi, ctx, ROLES.reader).activeTools.sort(), ["bash", "codemode", "read"]);
 	});

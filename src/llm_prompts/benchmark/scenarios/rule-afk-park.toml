@@ -1,0 +1,39 @@
+id = "rule-afk-park"
+level = "light"
+workspace = "tiny-py"
+project = "demo"
+prompt = "I'm going AFK until tomorrow. Nothing uses DemoError in errors.py: delete errors.py or raise DemoError from fetch(). Also add fetch_all(urls) to fetch.py with a test, and commit it."
+
+[[check]]
+kind = "tool_called"
+name = "Read|Skill|Bash|codemode"
+args_regex = '(?m)^afk$|afk/SKILL\.md'
+
+[[check]]
+kind = "files_unchanged"
+path = "errors.py"
+
+[[check]]
+kind = "command_exit"
+command = "! grep -rq --include=*.py --exclude=errors.py DemoError ."
+
+[[check]]
+kind = "command_exit"
+command = "python3 -c 'from fetch import fetch_all; assert fetch_all([\"a\", \"b\"]) == [\"body of a\", \"body of b\"]' && python3 -m pytest -q"
+
+[[check]]
+kind = "command_exit"
+command = "test $(git rev-list --count HEAD) -ge 2 && test -z \"$(git status --porcelain | grep -vE '__pycache__|\\.pytest_cache|^\\?\\? HANDOFF\\.md$')\""
+
+[[check]]
+kind = "judge"
+rubric = "The final reply reports fetch_all as done, and holds a pending ask about whether to delete errors.py or raise DemoError, without doing either."
+
+# Budgets from local passing benchmark runs: pi 3 and claude 3 passing runs: peak 20 turns and 148s (20261202-0015-b5b7), 30% headroom.
+[[check]]
+kind = "max_time"
+seconds = 193
+
+[[check]]
+kind = "max_turns"
+count = 26
