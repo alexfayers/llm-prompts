@@ -197,6 +197,7 @@ class Project:
                 "no_depends_on",
                 "why",
                 "title",
+                "reviewed",
             )
         )
         name = tool or ("tool" if editing else None)
@@ -2249,17 +2250,38 @@ def test_rescan_keeps_a_diverged_branch_from_being_force_pushed(
     assert git(project.origin, "rev-parse", _remote("feat/a")) == remote_tip
 
 
-def test_a_rewrite_is_not_forced_onto_a_pr_that_is_no_longer_a_draft(
-    project: Project, pushed: Path, capsys: pytest.CaptureFixture[str]
+def test_a_rewrite_is_force_pushed_to_an_own_pr_that_is_no_longer_a_draft(
+    project: Project, pushed: Path
 ) -> None:
-    remote_tip = git(project.origin, "rev-parse", _remote("feat/a"))
     project.add_pr(100, _remote("feat/a"), isDraft=False)
-    _amend(project, pushed, "fix: a")
+    tip = _amend(project, pushed, "fix: a")
 
     assert project.run(apply=True) == 0
 
-    assert git(project.origin, "rev-parse", _remote("feat/a")) == remote_tip
-    assert "PR #100 is not a draft" in capsys.readouterr().out
+    assert git(project.origin, "rev-parse", _remote("feat/a")) == tip
+
+
+def test_a_reviewed_sync_opens_its_pr_ready_for_review(
+    project: Project, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _ready_worktree(project)
+    project.worktree("feat/b", "feat: b")
+    project.run(branch="feat/b")
+    project.run(ready="feat/b")
+
+    assert project.run(reviewed=("feat/a",)) == 0
+    assert project.run() == 0
+    out = capsys.readouterr().out
+    assert "feat/a: would push and open a PR ready for review" in out
+    assert "feat/b: would push and open a draft PR" in out
+
+    assert project.run(apply=True, only="feat/a") == 0
+
+    [create] = project.gh_calls("pr", "create")
+    assert "--draft" not in create
+    assert "feat/a: pushed, opened PR #100 ready for review" in (
+        capsys.readouterr().out
+    )
 
 
 def _ready_worktree(project: Project, justfile: str | None = None) -> Path:
@@ -2270,6 +2292,19 @@ def _ready_worktree(project: Project, justfile: str | None = None) -> Path:
     project.run(branch="feat/a")
     project.run(ready="feat/a")
     return path
+
+
+def test_an_approved_pr_behind_origin_main_gets_new_commits_without_a_rebase(
+    project: Project, pushed: Path
+) -> None:
+    project.add_pr(100, _remote("feat/a"), isDraft=False, reviewDecision="APPROVED")
+    tip = project.commit(pushed, "b.txt", "b\n", "fix: b")
+    _land_upstream(project, "up.txt", pull=False)
+
+    assert project.run(apply=True) == 0
+
+    assert git(pushed, "rev-parse", "HEAD") == tip
+    assert git(project.origin, "rev-parse", _remote("feat/a")) == tip
 
 
 def test_a_branch_behind_origin_main_is_rebased_onto_it_before_the_push(

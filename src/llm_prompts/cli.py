@@ -1320,6 +1320,7 @@ def _sync_options(args: argparse.Namespace) -> SyncOptions:
         tuple(args.why) if args.why else None,
         tuple(args.title) if args.title else None,
         args.only,
+        tuple(args.reviewed or ()),
     )
 
 
@@ -1747,7 +1748,7 @@ def _run_command(
     sync_parser.add_argument(
         "--ready",
         metavar="BRANCH",
-        help="Let sync push this branch and open its draft PR.",
+        help="Let sync push this branch and open its PR.",
     )
     sync_parser.add_argument(
         "--local",
@@ -1782,6 +1783,13 @@ def _run_command(
         "--rescan",
         action="store_true",
         help="Record your open PRs whose branch is checked out in a worktree.",
+    )
+    sync_parser.add_argument(
+        "--reviewed",
+        action="append",
+        metavar="BRANCH",
+        help="Let sync open this branch's PR ready for review, not as a draft. "
+        "Pass it only once a different-model review of the diff is clean. Repeatable.",
     )
     sync_parser.add_argument(
         "--only",
@@ -1874,7 +1882,7 @@ def _run_command(
     ):
         sync_parser.error(
             "Pass only one of --branch, --forget, --ready, --local, "
-            "--depends-on, --no-depends-on, --why, --title and --rescan."
+            "--depends-on, --no-depends-on, --why, --title, --reviewed and --rescan."
         )
 
     if (
@@ -1893,7 +1901,7 @@ def _run_command(
     ):
         sync_parser.error(
             "--branch, --forget, --ready, --local, --depends-on, "
-            "--no-depends-on, --why and --title require --tool NAME."
+            "--no-depends-on, --why, --title and --reviewed require --tool NAME."
         )
 
     if args.command == "install" and args.root:

@@ -294,12 +294,21 @@ class TestRepositoryCalls:
 
         assert github_api.viewer_permission(octo_repo) == "READ"
 
-    def test_create_draft_pr_posts_a_draft(
+    def test_create_pr_posts_a_ready_pr_when_asked(
         self, fake_github: FakeGitHub, octo_repo: Path
     ) -> None:
         fake_github.on("POST", "/repos/octo/widgets/pulls", {"html_url": "https://x/1"})
 
-        url = github_api.create_draft_pr(octo_repo, "main", "me:topic", "t", "b")
+        github_api.create_pr(octo_repo, "main", "me:topic", "t", "b", draft=False)
+
+        assert fake_github.requests[-1][2]["draft"] is False
+
+    def test_create_pr_posts_a_draft(
+        self, fake_github: FakeGitHub, octo_repo: Path
+    ) -> None:
+        fake_github.on("POST", "/repos/octo/widgets/pulls", {"html_url": "https://x/1"})
+
+        url = github_api.create_pr(octo_repo, "main", "me:topic", "t", "b")
 
         assert url == "https://x/1"
         assert fake_github.requests[-1][2] == {
@@ -343,7 +352,7 @@ class TestMovedRepository:
         fake_github.on("POST", "/repos/neworg/widgets/pulls", {"html_url": "u"})
         fake_github.on("PATCH", "/repos/neworg/widgets/pulls/4", {})
 
-        assert github_api.create_draft_pr(moved_repo, "main", "me:t", "t", "b") == "u"
+        assert github_api.create_pr(moved_repo, "main", "me:t", "t", "b") == "u"
         github_api.edit_pr(moved_repo, 4, "t", "new")
 
     def test_pr_search_names_the_new_owner(

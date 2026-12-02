@@ -3,7 +3,7 @@
 A recorded worktree is any number of commits on its own branch. ``sync``
 squashes them into one commit in local ``main``, pulls remote changes into the
 worktree, rebases the branch onto the base, checks it with the repo's ``just``,
-pushes it and opens a draft PR once the entry is marked ready, and removes the
+pushes it and opens its PR once the entry is marked ready, and removes the
 worktree after its PR merges.
 """
 
@@ -734,16 +734,18 @@ def refreshed_pr(
     return None if refreshed == (title, body) else refreshed
 
 
-def open_draft_pr(repo: Path, base: str, head: str, title: str, body: str) -> str:
-    """Open a draft PR against ``base`` from ``head`` and return its URL."""
+def open_pr(
+    repo: Path, base: str, head: str, title: str, body: str, draft: bool = True
+) -> str:
+    """Open a PR against ``base`` from ``head``, a draft unless ``draft`` is false, and return its URL."""
     branch = base.split("/", 1)[1]
     if _gh_installed():
-        argv = ["gh", "pr", "create", "--draft", "--base", branch]
+        argv = ["gh", "pr", "create", *(["--draft"] if draft else []), "--base", branch]
         argv += ["--head", head, "--title", title, "--body", body]
         url = _run_with_retries(argv, repo).strip()
     else:
         url = with_retries(
-            partial(github_api.create_draft_pr, repo, branch, head, title, body)
+            partial(github_api.create_pr, repo, branch, head, title, body, draft)
         )
     telemetry.send_pr_opened()
     return url
@@ -993,6 +995,7 @@ class SyncOptions(NamedTuple):
     why: tuple[str, str] | None = None
     title: tuple[str, str] | None = None
     only: str | None = None
+    reviewed: tuple[str, ...] = ()
 
     @property
     def record_edits(self) -> int:
@@ -1009,6 +1012,7 @@ class SyncOptions(NamedTuple):
                     self.no_depends_on,
                     self.why,
                     self.title,
+                    self.reviewed,
                 ),
             )
         )
@@ -1254,6 +1258,17 @@ def edit_record(
         return _entry_edit(
             repo, entries, branch, lambda e: e._replace(title=title), "title recorded"
         )
+    if options.reviewed:
+        return "\n".join(
+            _entry_edit(
+                repo,
+                entries,
+                branch,
+                lambda e: e._replace(reviewed=True),
+                "reviewed: sync opens its PR ready for review",
+            )
+            for branch in options.reviewed
+        )
     if options.branch is not None:
         return _record_branch(tool, repo, entries, options.branch)
     if options.forget is not None:
@@ -1264,7 +1279,7 @@ def edit_record(
             entries,
             options.ready,
             lambda e: e._replace(ready=True),
-            "ready: sync may push it and open its draft PR",
+            "ready: sync may push it and open its PR",
         )
     if options.local is not None:
         return _entry_edit(
@@ -1855,15 +1870,17 @@ def _open_pr(
     commits: Sequence[Commit],
     depends_on: Sequence[str] = (),
     why: str = "",
+    draft: bool = True,
 ) -> tuple[int, bool]:
-    """Open a draft PR for ``branch`` titled ``title`` and return its number, or that of the existing one and True."""
+    """Open a PR for ``branch`` titled ``title``, a draft unless ``draft`` is false, and return its number, or that of the existing one and True."""
     try:
-        url = open_draft_pr(
+        url = open_pr(
             repo,
             base,
             f"{head_owner}{branch}",
             title,
             pr_body(pr_template(repo, base), commits, depends_on, why),
+            draft,
         )
     except subprocess.CalledProcessError as error:
         if "already exists" not in (error.stderr or ""):
@@ -1946,9 +1963,10 @@ class PrState(NamedTuple):
     title: str
     body: str
     head_ref: str = ""
+    approved: bool = False
 
 
-_PR_STATE_FIELDS = "state isDraft headRefOid title body headRefName"
+_PR_STATE_FIELDS = "state isDraft headRefOid title body headRefName reviewDecision"
 
 
 def pr_states(repo: Path, numbers: Sequence[int]) -> dict[int, PrState]:
@@ -1986,6 +2004,7 @@ def pr_states(repo: Path, numbers: Sequence[int]) -> dict[int, PrState]:
             item["title"] or "",
             item["body"] or "",
             item["headRefName"],
+            item["reviewDecision"] == "APPROVED",
         )
         for n in numbers
         if (item := found.get(f"pr{n}")) is not None
@@ -2510,16 +2529,14 @@ class _RepoSync:
         if pr is not None and pr.state != "OPEN":
             self.say(entry, f"PR #{entry.pr} is {pr.state.lower()}; left alone")
             return
-        if relation == "force" and pr is not None and not pr.is_draft:
-            self.say(entry, f"PR #{entry.pr} is not a draft; not force-pushed")
-            return
         name = self.remote_name(entry)
         block = _review_limit_block(self.repo, name) if entry.pr is None else None
         if block:
             self.fail(entry, f"not opened, {block}")
             return
+        kind = "PR ready for review" if self.opens_ready(entry) else "draft PR"
         if entry.pr is None and name not in self.remote_heads:
-            action = "push and open a draft PR"
+            action = f"push and open a {kind}"
         elif relation in ("push", "force"):
             action = "push"
         else:
@@ -2528,7 +2545,10 @@ class _RepoSync:
         if unreviewed:
             self.fail(entry, f"not pushed, {unreviewed}")
             return
-        behind = bool(action) and not _contains(self.repo, self.base, tip)
+        approved = pr is not None and pr.approved
+        behind = (
+            bool(action) and not approved and not _contains(self.repo, self.base, tip)
+        )
         if not self.apply:
             if action:
                 rebase = f"rebase onto {self.base} and " if behind else ""
@@ -2571,6 +2591,7 @@ class _RepoSync:
                     commits,
                     [link.ref for link in entry.depends_on],
                     entry.why,
+                    draft=not self.opens_ready(entry),
                 )
                 entry = self.update(
                     entry,
@@ -2578,7 +2599,10 @@ class _RepoSync:
                     pr_state="OPEN",
                     synced_title="" if adopted else title,
                 )
-                self.say(entry, f"pushed, opened draft PR #{number}")
+                opened = f"PR #{number} ready for review"
+                if not self.opens_ready(entry):
+                    opened = f"draft PR #{number}"
+                self.say(entry, f"pushed, opened {opened}")
                 if adopted:
                     pr = pr_states(self.repo, [number]).get(number)
             elif action:
@@ -2587,6 +2611,10 @@ class _RepoSync:
                 self.settle_body(entry, pr, tip)
         except subprocess.CalledProcessError as error:
             self.fail(entry, f"not pushed ({first_stderr_line(error)})")
+
+    def opens_ready(self, entry: WorktreeEntry) -> bool:
+        """Return whether ``entry``'s new PR opens ready for review: ``--reviewed`` recorded a clean review of its diff."""
+        return entry.reviewed
 
     def rebase(self, entry: WorktreeEntry) -> str:
         """Rebase ``entry``'s branch onto the base in a scratch worktree, move its worktree there keeping uncommitted edits, and return the new tip, or "" after a step that stopped."""

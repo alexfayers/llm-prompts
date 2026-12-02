@@ -47,6 +47,7 @@ def view(number: str, pr: dict[str, Any]) -> dict[str, Any]:
         "url": f"https://github.com/o/r/pull/{number}",
         "headRefName": pr["headRefName"],
         "headRefOid": pr.get("headRefOid") or remote_tip(pr["headRefName"]),
+        "reviewDecision": pr.get("reviewDecision"),
     }
 
 
