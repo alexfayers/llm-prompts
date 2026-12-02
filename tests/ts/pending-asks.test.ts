@@ -101,4 +101,18 @@ describe("pending asks", () => {
 		assert.deepEqual(ext.pi.sent, [["Answer to a1: call it  Nova", { deliverAs: "followUp" }]]);
 		assert.equal(lastWidget(), undefined);
 	});
+
+	test("/answer offers an ask's options in a choice box, with a free-text choice", async () => {
+		const { ext, ctx } = await load();
+		const shown: string[][] = [];
+		const picks = ["Nova - short and bright", "Type my own answer", undefined];
+		Object.assign(ctx.ui, { select: async (_title: string, items: string[]) => (shown.push(items), picks.shift()), input: async () => "Orion" });
+		const options = [{ title: "Nova", description: "short and bright" }, { title: "Vega" }];
+		for (const text of ["name?", "other name?", "third?"]) await ext.callTool("asks", { action: "add", text, options }, ctx);
+		for (const id of ["a1", "a2", "a3"]) await ext.runCommand("answer", id, ctx);
+		assert.deepEqual(shown[0], ["Nova - short and bright", "Vega", "Type my own answer"]);
+		assert.deepEqual(ext.pi.sent.map(([text]) => text), ["Answer to a1: Nova", "Answer to a2: Orion"]);
+		assert.deepEqual(ext.module.openAsks(ext.pi.appended.map(([customType, data]) => ({ type: "custom", customType, data }))).map((ask: any) => ask.id), ["a3"]);
+		await assert.rejects(ext.callTool("asks", { action: "resolve", id: "a3", options }, ctx), /options are only for add/);
+	});
 });

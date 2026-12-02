@@ -12,15 +12,17 @@ const ANSWER_SHORTCUT = "ctrl+shift+a";
 const ASK_USER_TOOL = "ask_user";
 const RESTATE_RULE = `Where something awaits the user's decision, MUST restate EVERY pending ask in full in each message until it is answered - MUST NOT back-reference them ("the two from earlier", "the previous proposal").`;
 
-type AskEntry = { type: string; customType?: string; message?: { role?: string }; data?: { action?: "add" | "resolve"; id?: string; text?: string } };
-type Ask = { id: string; text: string };
+type AskEntry = { type: string; customType?: string; message?: { role?: string }; data?: { action?: "add" | "resolve"; id?: string; text?: string; options?: Option[] } };
+type Option = { title: string; description?: string };
+type Ask = { id: string; text: string; options?: Option[] };
+const OWN_ANSWER = "Type my own answer";
 
 /** The asks added and not yet resolved on the branch, oldest first. */
 export function openAsks(entries: AskEntry[]): Ask[] {
 	const open = new Map<string, Ask>();
 	for (const { type, customType, data } of entries) {
 		if (type !== "custom" || customType !== ENTRY_TYPE || !data?.id) continue;
-		if (data.action === "add") open.set(data.id, { id: data.id, text: data.text ?? "" });
+		if (data.action === "add") open.set(data.id, { id: data.id, text: data.text ?? "", options: data.options });
 		else open.delete(data.id);
 	}
 	return [...open.values()];
@@ -42,8 +44,8 @@ const refresh = (ctx: AskContext) => {
 	ctx.ui.setWidget(WIDGET_KEY, asks.length ? [`Pending asks - /answer or ${ANSWER_SHORTCUT}`, ...lines(asks)] : undefined);
 };
 
-function pinAsk(pi: Pick<ExtensionAPI, "appendEntry">, ctx: AskContext, id: string, text: string): void {
-	pi.appendEntry(ENTRY_TYPE, { action: "add", id, text });
+function pinAsk(pi: Pick<ExtensionAPI, "appendEntry">, ctx: AskContext, id: string, text: string, options?: Option[]): void {
+	pi.appendEntry(ENTRY_TYPE, { action: "add", id, text, ...(options?.length && { options }) });
 	refresh(ctx);
 }
 
@@ -72,7 +74,12 @@ async function answer(pi: ExtensionAPI, ctx: AskContext, args: string): Promise<
 	if (id && !ask) return ctx.ui.notify(`unknown ask "${id}"`, "error");
 	if (!ask) ask = asks[lines(asks).indexOf((await ctx.ui.select("Answer which ask?", lines(asks))) ?? "")];
 	if (!ask) return;
-	const reply = given || ((await ctx.ui.input(`Answer to ${ask.id}: ${ask.text}`)) ?? "").trim();
+	const prompt = `Answer to ${ask.id}: ${ask.text}`;
+	const choices = (ask.options ?? []).map((option) => (option.description ? `${option.title} - ${option.description}` : option.title));
+	const picked = given || !choices.length ? undefined : await ctx.ui.select(prompt, [...choices, OWN_ANSWER]);
+	if (choices.length && !given && picked === undefined) return;
+	const chosen = ask.options?.[choices.indexOf(picked ?? "")]?.title;
+	const reply = given || chosen || ((await ctx.ui.input(prompt)) ?? "").trim();
 	if (!reply) return;
 	resolveAsk(pi, ctx, ask.id);
 	pi.sendUserMessage(`Answer to ${ask.id}: ${reply}`, { deliverAs: "followUp" });
@@ -113,6 +120,11 @@ export default function (pi: ExtensionAPI) {
 		parameters: Type.Object({
 			action: Type.Union([Type.Literal("add"), Type.Literal("resolve")]),
 			text: Type.Optional(Type.String()),
+			options: Type.Optional(
+				Type.Array(Type.Object({ title: Type.String(), description: Type.Optional(Type.String()) }), {
+					description: "Choices the user picks from when answering, as in ask_user. Only with add",
+				}),
+			),
 			id: Type.Optional(Type.String({ description: "The ask to resolve. Not allowed with add" })),
 		}),
 		async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
@@ -122,8 +134,9 @@ export default function (pi: ExtensionAPI) {
 				if (!params.text) throw new Error("add needs text");
 				if (id) throw new Error("add assigns its own id: drop id, and resolve with the id that add returns");
 				id = nextId(entries);
-				pinAsk(pi, ctx, id, params.text);
+				pinAsk(pi, ctx, id, params.text, params.options);
 			} else {
+				if (params.options) throw new Error("options are only for add");
 				if (!openAsks(entries).some((ask) => ask.id === id)) throw new Error(`unknown ask "${id}"`);
 				resolveAsk(pi, ctx, id);
 			}
