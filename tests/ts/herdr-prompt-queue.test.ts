@@ -150,6 +150,29 @@ test("a queued prompt shows a status line until it is sent", async () => {
 	assert.equal(lastStatus(), undefined);
 });
 
+test("a prompt that arrives during compaction waits until compaction ends", async () => {
+	await start();
+	await ext.fire("session_before_compact", { reason: "threshold" });
+	key(paste("from herdr"));
+	key("\r");
+	assert.deepEqual(ext.pi.sent, []);
+	assert.match(lastStatus() ?? "", /herdr prompt queued/);
+	await ext.fire("session_compact", { reason: "threshold" });
+	await flush();
+	assert.deepEqual(ext.pi.sent, [["from herdr", { deliverAs: "followUp" }]]);
+});
+
+test("a failed compaction also sends the waiting prompt", async () => {
+	await start();
+	await ext.fire("session_before_compact", { reason: "manual" });
+	key(paste("from herdr"));
+	key("\r");
+	assert.deepEqual(ext.pi.sent, []);
+	await ext.fire("session_compact_failed", { reason: "manual" });
+	await flush();
+	assert.deepEqual(ext.pi.sent, [["from herdr", { deliverAs: "followUp" }]]);
+});
+
 test("shutdown puts a queued prompt back into the editor and names it in a notice", async () => {
 	await queueWhileIdle();
 	await ext.fire("session_shutdown");

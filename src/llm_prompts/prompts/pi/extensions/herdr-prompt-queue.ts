@@ -11,6 +11,7 @@ export default function (pi: ExtensionAPI) {
 	let unsubscribe: (() => void) | undefined;
 	let held: { text: string; draft: string; at: number } | undefined;
 	let queued: string[] = [];
+	let compacting = false;
 
 	const showStatus = (ctx: ExtensionContext) =>
 		ctx.ui.setStatus(STATUS_KEY, queued.length > 0 ? `herdr prompt queued (${queued.length}), sent after your next submit` : undefined);
@@ -20,7 +21,7 @@ export default function (pi: ExtensionAPI) {
 		showStatus(ctx);
 	};
 	const sendWhenRunning = (ctx: ExtensionContext) => {
-		if (queued.length > 0 && !ctx.isIdle()) send(ctx);
+		if (queued.length > 0 && !compacting && !ctx.isIdle()) send(ctx);
 	};
 
 	pi.on("session_start", (_event, ctx) => {
@@ -46,13 +47,22 @@ export default function (pi: ExtensionAPI) {
 			if (text !== undefined && draft !== "") held = { text, draft, at: Date.now() };
 			else if (queued.length > 0 && !ENTER.test(data))
 				setImmediate(() => {
-					if (unsubscribe && queued.length > 0 && ctx.isIdle() && ctx.ui.getEditorText() === "") send(ctx);
+					if (unsubscribe && queued.length > 0 && !compacting && ctx.isIdle() && ctx.ui.getEditorText() === "") send(ctx);
 				});
 		});
 	});
 	pi.on("agent_start", (_event, ctx) => {
-		if (queued.length > 0) send(ctx);
+		if (queued.length > 0 && !compacting) send(ctx);
 	});
+	pi.on("session_before_compact", () => {
+		compacting = true;
+	});
+	const compacted = (_event: unknown, ctx: ExtensionContext) => {
+		compacting = false;
+		setImmediate(() => unsubscribe && sendWhenRunning(ctx));
+	};
+	pi.on("session_compact", compacted);
+	pi.on("session_compact_failed", compacted);
 	pi.on("session_shutdown", (_event, ctx) => {
 		unsubscribe?.();
 		unsubscribe = undefined;
