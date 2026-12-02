@@ -215,6 +215,191 @@ class TestExtractRetries:
         )
         assert mod.extract_retries(session) == []
 
+    def test_records_error_text_for_each_failed_call(self, mod: ModuleType) -> None:
+        session = _session(
+            [
+                _assistant("a", "Bash", "uv run pytest"),
+                _result(
+                    "a", error=True, text="Exit code 1\nFAILED test_a\nassert 1 == 2"
+                ),
+                _assistant("b", "Bash", "uv run pytest"),
+                _result(
+                    "b",
+                    error=True,
+                    text="PreToolUse:Bash hook error: use the git-usage skill",
+                ),
+                _assistant("c", "Bash", "uv run pytest"),
+                _result("c", error=False),
+            ]
+        )
+        retries = mod.extract_retries(session)
+        assert retries[0]["error_texts"] == [
+            "Exit code 1\nFAILED test_a\nassert 1 == 2",
+            "PreToolUse:Bash hook error: use the git-usage skill",
+        ]
+
+    def test_error_text_keeps_last_three_non_blank_lines(self, mod: ModuleType) -> None:
+        session = _session(
+            [
+                _assistant("a", "Bash", "make"),
+                _result(
+                    "a",
+                    error=True,
+                    text=f"{'x' * 400}\n\nsecond\nthird\nfourth",
+                ),
+                _assistant("b", "Bash", "make"),
+                _result("b", error=True, text="boom"),
+            ]
+        )
+        retries = mod.extract_retries(session)
+        assert retries[0]["error_texts"][0] == "second\nthird\nfourth"
+        assert retries[0]["error_texts"][1] == "boom"
+
+    def test_error_text_keeps_the_start_of_long_lines(self, mod: ModuleType) -> None:
+        session = _session(
+            [
+                _assistant("a", "Bash", "make"),
+                _result("a", error=True, text=f"first\n{'x' * 400}"),
+                _assistant("b", "Bash", "make"),
+                _result("b", error=True, text="boom"),
+            ]
+        )
+        retries = mod.extract_retries(session)
+        assert retries[0]["error_texts"][0] == f"first\n{'x' * 294}"
+
+    def test_error_text_drops_hook_boilerplate_lines(self, mod: ModuleType) -> None:
+        session = _session(
+            [
+                _assistant("a", "Bash", "make"),
+                _result(
+                    "a",
+                    error=True,
+                    text=(
+                        "make: *** [all] Error 1\n"
+                        "A tool just failed. Where the failure was your own "
+                        "mistake, MUST persist it to memory.\n"
+                        "MEMORY UPDATE REQUIRED: record any lasting fact.\n"
+                        "MEMORY CHECK: search first.\n"
+                        "REMINDER: use the skill.\n"
+                        "Stop hook feedback: cite your lookups."
+                    ),
+                ),
+                _assistant("b", "Bash", "make"),
+                _result("b", error=True, text="boom"),
+            ]
+        )
+        retries = mod.extract_retries(session)
+        assert retries[0]["error_texts"][0] == "make: *** [all] Error 1"
+
+    def test_error_texts_are_distinct_and_capped(self, mod: ModuleType) -> None:
+        session = _session(
+            [
+                item
+                for i in range(12)
+                for item in (
+                    _assistant(str(i), "Bash", "make"),
+                    _result(str(i), error=True, text=f"error {i % 7}"),
+                )
+            ]
+        )
+        retries = mod.extract_retries(session)
+        assert retries[0]["attempts"] == 12
+        assert retries[0]["error_texts"] == [f"error {i}" for i in range(5)]
+
+
+class TestExtractCorrections:
+    """Tests for user corrections, excluding hook-generated feedback."""
+
+    def test_keeps_a_real_correction(self, mod: ModuleType) -> None:
+        session = _session(
+            [
+                _assistant("a", "Bash", "ls"),
+                _result("a", error=False),
+                {
+                    "type": "user",
+                    "message": {"content": "no, use uv instead"},
+                },
+            ]
+        )
+        corrections = mod.extract_corrections(session)
+        assert [c["user_said"] for c in corrections] == ["no, use uv instead"]
+
+    def test_keeps_a_correction_mentioning_hook_feedback_later(
+        self, mod: ModuleType
+    ) -> None:
+        session = _session(
+            [
+                {
+                    "type": "user",
+                    "message": {
+                        "content": (
+                            "no, the Stop hook blocking error text belongs in the log"
+                        )
+                    },
+                },
+            ]
+        )
+        corrections = mod.extract_corrections(session)
+        assert len(corrections) == 1
+
+    def test_drops_stop_hook_feedback(self, mod: ModuleType) -> None:
+        session = _session(
+            [
+                {
+                    "type": "user",
+                    "message": {
+                        "content": (
+                            "<task-notification>\n<summary>Stop hook feedback"
+                            "</summary></task-notification>\n<system-reminder>\n"
+                            'Stop hook blocking error from command "PostToolUse:mcp__'
+                            'human__request_human": Human task x is now done.\n'
+                            "</system-reminder>"
+                        )
+                    },
+                },
+            ]
+        )
+        assert mod.extract_corrections(session) == []
+
+    def test_drops_user_prompt_submit_hook_feedback(self, mod: ModuleType) -> None:
+        session = _session(
+            [
+                {
+                    "type": "user",
+                    "message": {
+                        "content": (
+                            "<user-prompt-submit-hook>\nno, Stop hook feedback: "
+                            "do not forget the tests</user-prompt-submit-hook>"
+                        )
+                    },
+                },
+            ]
+        )
+        assert mod.extract_corrections(session) == []
+
+    def test_drops_pi_hook_feedback_text(self, mod: ModuleType) -> None:
+        session = _session(
+            [
+                {
+                    "type": "user",
+                    "message": {
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": (
+                                    "Stop hook blocking error from command "
+                                    '"PostToolUse:mcp__plugin_human-mcp_human__'
+                                    'reply_to_human": Human task y is now '
+                                    "needs_info."
+                                ),
+                            }
+                        ]
+                    },
+                },
+            ]
+        )
+        assert mod.extract_corrections(session) == []
+
 
 def _write_jsonl(path: Path, entries: list[dict[str, Any]]) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -446,5 +631,36 @@ def test_failures_recurring_across_sessions(
             "sessions": 2,
             "failures": 2,
             "first_command": "cd /repo && make lint",
+            "error_texts": ["boom"],
         }
+    ]
+
+
+def test_recurring_failures_do_not_repeat_first_session_errors(
+    mod: ModuleType, homes: tuple[Path, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    _, pi = homes
+    for name, text in (("a", "first failure"), ("b", "second failure")):
+        entries = [
+            _pi_start(name),
+            _pi_turn(f"{name}1", 1, call=(f"{name}c", "make lint")),
+            {
+                "type": "message",
+                "id": f"{name}2",
+                "message": {
+                    "role": "toolResult",
+                    "toolCallId": f"{name}c",
+                    "toolName": "bash",
+                    "isError": True,
+                    "content": [{"type": "text", "text": text}],
+                },
+            },
+        ]
+        _write_jsonl(pi / "r" / f"{name}.jsonl", entries)
+
+    recurring = _run(mod, capsys)["recurring_failures"]
+
+    assert sorted(recurring[0]["error_texts"]) == [
+        "first failure",
+        "second failure",
     ]
