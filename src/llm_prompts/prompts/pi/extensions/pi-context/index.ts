@@ -4,7 +4,7 @@
 // Config: llmPrompts.inlineGuard in pi settings ({limit, commands, mcp}: the top-level session's work calls allowed since the last fork or checkpoint, default 3, the shell command prefixes and MCP tool globs it does not count, default git push, gh pr, llm-prompts contribute and mcp__memory__*)
 // Env: PI_CONTEXT_CHILD (path of the handshake JSON `{role, worktree?, bridge?}`; set only in a delegated session), PI_CONTEXT_ROLE (`team` in a coordinator, the only delegate that forks)
 import { getAgentDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { Background, registerBackgroundHooks, renderResults, RESULTS_TYPE, useBoardCapacity } from "./background.ts";
+import { Background, registerBackgroundHooks, renderResults, RESULTS_TYPE } from "./background.ts";
 import { readBridgeConfig, registerChildBridge, trackPrefix, useCacheKey, useLeadPrefix, useServersSection, useStubPrefix } from "./bridge.ts";
 import { maxLive, registerFork, sweepFinished } from "./fork.ts";
 import { registerGhostCommand } from "./ghost/command.ts";
@@ -41,7 +41,7 @@ export default function (pi: ExtensionAPI) {
 		registerGhostCommand(pi, recorder);
 		trackPrefix(pi);
 		registerBackgroundHooks(pi, background);
-		useBoardCapacity(pi, background, () => maxLive());
+		background.capacity = { limit: () => maxLive() };
 		registerOrchestrator(pi);
 		registerInlineGuard(pi);
 		pi.on("session_start", () => {

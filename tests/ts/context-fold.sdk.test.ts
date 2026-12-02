@@ -1,31 +1,15 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
-import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
-import { after, mock, test } from "node:test";
+import { mock, test } from "node:test";
 import { fauxAssistantMessage, fauxProvider, fauxText, fauxThinking, fauxToolCall, type FauxResponseStep } from "@earendil-works/pi-ai";
 import { createAgentSession, DefaultResourceLoader, type ExtensionAPI, type ExtensionFactory, ModelRuntime, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import contextFold from "../../src/llm_prompts/prompts/pi/extensions/context-fold.ts";
-import towerDoSlim from "../../src/llm_prompts/prompts/pi/extensions/tower-do-slim.ts";
 import { useEnv } from "./helpers.ts";
 
 const AGENT_DIR = "/agent";
-const BOARD = "TowerDo shared board \u2014 you are main (revision 1; 1 task(s), 1 open, 0 blocked, 0 unread message(s) for you).\n- [pending] a: subject a";
-const towerUrl = (file: string) => pathToFileURL(join(AGENT_DIR, "npm", "node_modules", "tower-do", file)).href;
-const towerSources: Record<string, string> = {
-	[towerUrl("state.ts")]: "export const MAX_TOWER_DO_OPEN_TASKS = 50; export const formatTakeoverWindow = () => '6h'; export const TASK_KEY_PATTERN = /^[a-z0-9][a-z0-9._-]{0,39}$/;",
-	[towerUrl("index.ts")]: `export default function (pi) {
-		pi.on("context", (event) => ({ messages: [...event.messages, { role: "custom", customType: "pi-tower-do-reminder", content: ${JSON.stringify(BOARD)}, display: false, timestamp: Date.now() }] }));
-	}`,
-};
-const hooks = registerHooks({
-	resolve: (specifier, context, next) => (specifier in towerSources ? { url: specifier, format: "module", shortCircuit: true } : next(specifier, context)),
-	load: (url, context, next) => (url in towerSources ? { format: "module", source: towerSources[url], shortCircuit: true } : next(url, context)),
-});
-after(() => hooks.deregister());
 
 useEnv({ PI_CODING_AGENT_DIR: AGENT_DIR, CONTEXT_FOLD: "run-end", CONTEXT_FOLD_PENDING_TOKENS: "100", CONTEXT_FOLD_KEEP_TOKENS: "1200", PI_CONTEXT_CHILD: undefined, CONTEXT_FOLD_IDLE: undefined, CONTEXT_FOLD_IDLE_MIN_TOKENS: "100", PI_CACHE_RETENTION: undefined });
 
@@ -119,15 +103,4 @@ test("a rejected idle fold is not saved and folding stops", async () => {
 
 	assert.equal(sessionManager.getEntries().filter((entry: any) => entry.type === "custom" && entry.customType === "context-fold").length, 0);
 	assert.equal(JSON.stringify(requests.at(-1).messages).split(BIG).length - 1, 2);
-});
-
-test("a board note folded by an idle fold is not restated for the same revision", async () => {
-	const { session, sessionManager, requests, expireCache, finish } = await idleStart([fauxAssistantMessage(fauxToolCall("big", {})), () => fauxAssistantMessage("third")], [towerDoSlim]);
-	await session.prompt("go");
-	expireCache();
-	await session.prompt("again?");
-	finish();
-
-	assert.deepEqual(sessionManager.getEntries().filter((entry: any) => entry.type === "custom" && entry.customType === "context-fold").map((entry: any) => entry.data.trigger), ["idle"]);
-	assert.ok(!JSON.stringify(requests.at(-1).messages).includes("Open tasks: a"));
 });

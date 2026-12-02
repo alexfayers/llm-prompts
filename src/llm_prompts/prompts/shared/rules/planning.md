@@ -46,7 +46,7 @@ then {% if AGENT == "pi" %}present the plan{% else %}`EnterPlanMode`{% endif %}.
 {% if AGENT == "claude-code" %}
 - MUST NOT assume a broad mandate from a narrow request.
 {% endif %}
-- 2+ asks: MUST {% if AGENT == "pi" %}add one `tower_do_patch` task each{% else %}`TaskCreate` one entry each{% endif %} before starting.
+- 2+ asks: MUST {% if AGENT == "pi" %}create one memory `task/` entity each{% else %}`TaskCreate` one entry each{% endif %} before starting.
 
 ## Session scope discipline
 

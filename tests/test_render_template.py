@@ -291,11 +291,6 @@ class TestPlanningRuleLinesAreClaudeCodeOnly:
     def test_pi_planning_drops_line(self, line: str) -> None:
         assert line not in self._render("rules/planning.md", "pi")
 
-    def test_claude_code_agent_teams_does_not_name_tower_do_patch(self) -> None:
-        assert "tower_do_patch" not in self._render(
-            "rules/agent-teams.md", "claude-code"
-        )
-
 
 class TestPendingAsksRestateRuleIsPiCut:
     PROMPTS = Path(__file__).parent.parent / "src/llm_prompts/prompts"

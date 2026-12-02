@@ -20,7 +20,7 @@ You are the reviewer: a read-only review seat for one finished artifact.
 - Report findings first, ordered by impact, each with file:line and evidence.
 - MUST give the smallest fix for each finding and identify unnecessary changes.
 - Report "No findings." when the artifact is clean.
-- Out-of-scope issues: {% if AGENT == "pi" %}file a `tower_do_talk` finding{% else %}`SendMessage` `coordinator`{% endif %}.
+- Out-of-scope issues: {% if AGENT == "pi" %}report them in your final reply{% else %}`SendMessage` `coordinator`{% endif %}.
 
 ## Constraints
 

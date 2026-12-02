@@ -15,7 +15,7 @@ description: Run a long unattended session as lead while the user is away, deliv
 ## User input
 
 - To park a choice, MUST ask once through the question tool and notify, then carry on with independent work.
-- Where a task board exists, MUST mark the parked work's row blocked with the ask.
+- {% if AGENT == "pi" %}MUST set the parked work's memory `task/` to `blocked` with the ask.{% else %}Where a task board exists, MUST mark the parked work's row blocked with the ask.{% endif +%}
 - Where the question tool is unavailable or errors, MUST keep the choice parked and put the ask in the notification and the final reply.
 - Each later message MUST restate the pending ask until it is answered.
 - Destructive, irreversible, production and shared-state steps, and rule or skill edits, MUST wait for the answer.

@@ -2839,11 +2839,6 @@ _PI_TOOL_NAMES = {
     "Grep": ["grep"],
     "Glob": ["find"],
     "LS": ["ls"],
-    "TaskCreate": ["ext:tower-do-slim/tower_do", "ext:tower-do-patch/tower_do_patch"],
-    "TaskUpdate": ["ext:tower-do-slim/tower_do", "ext:tower-do-patch/tower_do_patch"],
-    "TaskGet": ["ext:tower-do-slim/tower_do_status"],
-    "TaskList": ["ext:tower-do-slim/tower_do_status"],
-    "SendMessage": ["ext:tower-do-slim/tower_do_talk"],
 }
 _PI_DROPPED_FRONTMATTER_KEYS = {"color", "omitClaudeMd", "skills", "mcp_read_only"}
 
@@ -4036,6 +4031,7 @@ _RETIRED_PI_PACKAGES = {
     "@henryqw/pi-herdr-tools",
     "@henryqw/pi-task-models",
     "pi-lsp-extension",
+    "tower-do",
 }
 
 

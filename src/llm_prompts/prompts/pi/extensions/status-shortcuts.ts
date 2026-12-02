@@ -1,11 +1,7 @@
-// Answers /board and the bare words status, board and asks from git, the task board and the pinned asks without a model call.
-// Commands: /board
+// Answers the bare words status and asks from git and the pinned asks without a model call.
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { listAsks, openAsks } from "./pending-asks.ts";
 import { forkRegistry } from "./pi-context/registry.ts";
-import { foldBoard } from "./tower-do-patch.ts";
-
-type Task = { key: string; subject?: string; status: string; owner?: string };
 
 const UNAVAILABLE = "unavailable";
 const liveForks = () => forkRegistry()?.live() ?? [];
@@ -18,17 +14,9 @@ function formatGit(porcelain: string | undefined): string {
 	return `${branch ?? header}${tracking ? ` [${tracking}]` : ""}, ${changes.length} dirty`;
 }
 
-function formatStatus(porcelain: string | undefined, tasks: Task[] | undefined, asks: number, forks: { name: string; state: string }[] = []): string {
-	const inStatus = (status: string) => tasks?.filter((task) => task.status === status).length ?? 0;
-	const board = tasks ? `${inStatus("in_progress")} in progress, ${inStatus("blocked")} blocked` : UNAVAILABLE;
+function formatStatus(porcelain: string | undefined, asks: number, forks: { name: string; state: string }[] = []): string {
 	const live = forks.length ? [`forks: ${forks.map(({ name, state }) => `${name} ${state}`).join(", ")}`] : [];
-	return [`git: ${formatGit(porcelain)}`, `board: ${board}`, `asks: ${count(asks, "pending ask")}`, ...live].join("\n");
-}
-
-function formatBoard(tasks: Task[] | undefined): string {
-	if (!tasks) return `board: ${UNAVAILABLE}`;
-	const open = tasks.filter((task) => task.status === "in_progress" || task.status === "blocked");
-	return open.map((task) => `[${task.status}] ${task.key}: ${task.subject ?? ""} @${task.owner ?? "-"}`).join("\n") || "no in-progress or blocked tasks";
+	return [`git: ${formatGit(porcelain)}`, `asks: ${count(asks, "pending ask")}`, ...live].join("\n");
 }
 
 async function readGit(pi: ExtensionAPI): Promise<string | undefined> {
@@ -40,26 +28,15 @@ async function readGit(pi: ExtensionAPI): Promise<string | undefined> {
 	}
 }
 
-async function readBoard(cwd: string): Promise<Task[] | undefined> {
-	try {
-		return (await foldBoard(cwd)).tasks;
-	} catch {
-		return undefined;
-	}
-}
-
 export default function (pi: ExtensionAPI) {
 	const branch = (ctx: ExtensionContext) => ctx.sessionManager.getBranch() as never;
 	const views: Record<string, (ctx: ExtensionContext) => Promise<string>> = {
-		status: async (ctx) => formatStatus(await readGit(pi), await readBoard(ctx.cwd), openAsks(branch(ctx)).length, liveForks()),
-		board: async (ctx) => formatBoard(await readBoard(ctx.cwd)),
+		status: async (ctx) => formatStatus(await readGit(pi), openAsks(branch(ctx)).length, liveForks()),
 		asks: async (ctx) => listAsks(branch(ctx)),
 	};
 
-	pi.registerCommand("board", { description: "List the in-progress and blocked board tasks without a model call", handler: async (_args, ctx) => ctx.ui.notify(await views.board(ctx), "info") });
-
 	pi.on("input", async (event, ctx) => {
-		const name = /^(status|board|asks)\??$/i.exec(event.text.trim())?.[1].toLowerCase();
+		const name = /^(status|asks)\??$/i.exec(event.text.trim())?.[1].toLowerCase();
 		if (!name || event.source === "extension" || !ctx.hasUI) return undefined;
 		ctx.ui.notify(await views[name](ctx), "info");
 		return { action: "handled" as const };

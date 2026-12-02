@@ -80,8 +80,8 @@ Then include, in order:
 - MUST NOT dump diffs or narrate play-by-play. Link the commit, summarise intent, use bullets.
 - Point to the plan file, if any.
 - MUST point the resuming session at the workspace's governing rules file (if any) and the effort's authoritative memory entity, not only the doc.
-- For multi-step work, MUST tell the resuming session to track steps with the harness task tools
-  ({% if AGENT == "pi" %}`tower_do`/`tower_do_status`{% else %}TaskCreate/TaskUpdate/TaskList{% endif %}) and update status as it goes.
+- For multi-step work, MUST tell the resuming session to track steps {% if AGENT == "pi" %}as memory `task/` entities{% else %}with the harness task tools
+  (TaskCreate/TaskUpdate/TaskList){% endif %} and update status as it goes.
 - For multi-phase work, MUST carry context or references (file:line, gate) for EVERY remaining phase.
 {% if AGENT == "pi" %}
 - Unless the doc went to `compact_now`, after writing the doc, run `session-end` except its step 4 task review.

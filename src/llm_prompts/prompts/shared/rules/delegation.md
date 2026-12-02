@@ -50,7 +50,7 @@ targets: claude-code, pi
 ## Spawn prompt contract
 
 State the change concisely.
-State derivable mechanics only if risky or ambiguous.{% if AGENT != "pi" %} {% if AGENT == "pi" %}`{{TOOL_STEER}}` and `tower_do_talk` follow{% else %}`SendMessage` follows{% endif %} this plus
+State derivable mechanics only if risky or ambiguous.{% if AGENT != "pi" %} `SendMessage` follows this plus
 `anti-yap.md`: ask/answer only.{% endif +%}
 
 - MUST NOT ask a read-only role to write files - artifacts go to a `{% if AGENT == "pi" %}writer{% else %}worker{% endif %}`. Scratch notes stay in the report unless asked for a file.
