@@ -108,6 +108,25 @@ class CallLog:
 
 
 @dataclass
+class FirstText:
+    """Assistant text of the lead agent before its first tool call."""
+
+    call_type: str
+    text: str = ""
+    done: bool = False
+
+    def add(self, blocks: object) -> None:
+        """Add the text blocks of one assistant message that come before a tool call block."""
+        for block in blocks if isinstance(blocks, list) else []:
+            if self.done or not isinstance(block, dict):
+                continue
+            if block.get("type") == self.call_type:
+                self.done = True
+            elif block.get("type") == "text":
+                self.text += str(block.get("text", ""))
+
+
+@dataclass
 class ContextMeter:
     """Context size of the first and the largest model call."""
 

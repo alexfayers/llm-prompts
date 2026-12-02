@@ -1,11 +1,17 @@
 import json
+import subprocess
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import pytest
 
+from benchmark.test_bench_checks import claude_reply
 from llm_prompts.benchmark.agents.claude import ClaudeAdapter
 from llm_prompts.benchmark.agents.pi import PiAdapter
+from llm_prompts.benchmark.scenarios.checks import evaluate
+from llm_prompts.benchmark.scenarios.checks.context import CheckContext
+from llm_prompts.benchmark.types import CheckSpec
 
 Lines = list[tuple[float, str]]
 
@@ -57,6 +63,63 @@ def test_failed_memory_calls_are_kept_and_successful_ones_dropped(
     assert runner.tool_started(lines[0][1]) == ["memory.create_entities"]
     assert runner.tool_started(lines[1][1]) == []
     assert runner.tool_started(lines[-1][1]) == []
+
+
+def _claude_turn(*blocks: dict[str, Any]) -> list[dict[str, Any]]:
+    return [{"type": "assistant", "message": {"content": list(blocks)}}]
+
+
+def _pi_turn(*blocks: dict[str, Any]) -> list[dict[str, Any]]:
+    message = {"role": "assistant", "content": list(blocks)}
+    calls = [b for b in blocks if b["type"] == "toolCall"]
+    return [{"type": "message_end", "message": message}] + [
+        e for b in calls for e in _pi(b["id"], "bash")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("runner", "turn", "call"),
+    [
+        (
+            ClaudeAdapter(),
+            _claude_turn,
+            {"type": "tool_use", "id": "1", "name": "Bash"},
+        ),
+        (PiAdapter(), _pi_turn, {"type": "toolCall", "id": "1", "name": "bash"}),
+    ],
+    ids=["claude", "pi"],
+)
+def test_a_judge_with_first_text_sees_only_the_text_before_the_first_tool_call(
+    runner: ClaudeAdapter | PiAdapter,
+    turn: Callable[..., list[dict[str, Any]]],
+    call: dict[str, Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def text(value: str) -> dict[str, Any]:
+        return {"type": "text", "text": value}
+
+    stream = [
+        *turn(text("It is 4. ")),
+        *turn(text("Checking."), call, text("after call")),
+        *turn(text("done")),
+    ]
+    trace = runner.parse(_lines(stream), wall_s=0.0)
+    inputs: list[str] = []
+
+    def fake(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        inputs.append(kwargs["input"])
+        return subprocess.CompletedProcess(argv, 0, claude_reply("PASS"), "")
+
+    monkeypatch.setattr(subprocess, "run", fake)
+    spec = CheckSpec("judge", {"rubric": "r", "first_text": True})
+
+    (outcome,) = evaluate([spec], CheckContext(trace, tmp_path, (), (), judge="claude"))
+
+    assert outcome.passed
+    assert "Text before the first tool call:\nIt is 4. Checking.\n" in inputs[0]
+    assert "after call" not in inputs[0]
+    assert "done" not in inputs[0]
 
 
 def test_pi_adds_the_cache_warming_requests_to_tokens_and_cost() -> None:
