@@ -53,7 +53,11 @@ def view(number: str, pr: dict[str, Any]) -> dict[str, Any]:
 def main(argv: list[str]) -> int:
     state = load()
     state["calls"].append(argv)
-    if argv[:2] == ["api", "graphql"]:
+    if argv[:3] == ["api", "graphql", "--paginate"]:
+        for pr in state["prs"].values():
+            if pr["state"] == "OPEN" and pr.get("queued"):
+                print(1)
+    elif argv[:2] == ["api", "graphql"]:
         query = next(arg for arg in argv if arg.startswith("query="))
         aliases = {}
         for number in re.findall(r"pr(\d+): pullRequest", query):
