@@ -36,11 +36,11 @@ afterEach(() => {
 
 const HOUR = 60 * 60 * 1000;
 
-async function decide(statuses: string[], { idleHours = 0, owner = "session-id" } = {}) {
+async function decide(statuses: string[], { idleHours = 0, owner = "session-id", idle = true } = {}) {
 	mock.timers.enable({ apis: ["Date"], now: 0 });
 	board.tasks = statuses.map((status) => ({ status, owner }));
 	const ext = await loadExtension("cache-warming", { agentDir: AGENT_DIR });
-	const ctx = ext.makeCtx();
+	const ctx = ext.makeCtx({ isIdle: () => idle });
 	await ext.fire("session_start", {}, ctx);
 	mock.timers.setTime(idleHours * HOUR);
 	return ext.fire("cache_warming_decision", { action: "stop" }, ctx);
@@ -53,6 +53,12 @@ describe("cache warming", () => {
 
 	test("stops when no task of this session is in progress", async () => {
 		assert.deepEqual(await decide(["completed", "in_progress"], { owner: "other-session" }), { action: "stop" });
+	});
+
+	test("keeps pi's decision mid-run, but stops when idle, with no fork or task", async () => {
+		assert.equal(await decide([], { idle: false }), undefined);
+		mock.timers.reset();
+		assert.deepEqual(await decide([]), { action: "stop" });
 	});
 
 	test("stops 2 hours after the last request even with a task in progress", async () => {
@@ -73,7 +79,7 @@ describe("cache warming", () => {
 			writeFileSync(board.file, "a\n");
 			const decide = async () => {
 				const ext = await loadExtension("cache-warming", { agentDir: AGENT_DIR });
-				return ext.fire("cache_warming_decision", { action: "stop" }, ext.makeCtx());
+				return ext.fire("cache_warming_decision", { action: "stop" }, ext.makeCtx({ isIdle: () => true }));
 			};
 			await decide();
 			await decide();
