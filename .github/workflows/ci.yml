@@ -174,17 +174,3 @@ jobs:
           path: |
             size-report.md
             pr-number
-
-  posthog-release:
-    if: github.event_name == 'push'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: PostHog/resolve-release@v2
-        continue-on-error: true
-        timeout-minutes: 5
-        with:
-          api-key: ${{ secrets.POSTHOG_CLI_API_KEY }}
-          project-id: 314035
-          host: https://eu.posthog.com

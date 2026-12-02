@@ -14,3 +14,16 @@ jobs:
       APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
       CI_BOT_CLIENT_ID: ${{ secrets.CI_BOT_CLIENT_ID }}
       CI_BOT_PRIVATE_KEY: ${{ secrets.CI_BOT_PRIVATE_KEY }}
+
+  posthog-release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: PostHog/resolve-release@v2
+        continue-on-error: true
+        timeout-minutes: 5
+        with:
+          api-key: ${{ secrets.POSTHOG_CLI_API_KEY }}
+          project-id: 314035
+          host: https://eu.posthog.com
