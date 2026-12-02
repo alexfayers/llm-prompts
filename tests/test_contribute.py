@@ -730,6 +730,7 @@ class TestPrStatesWithoutGh:
             "title": "t",
             "body": None,
             "headRefName": "feat/a",
+            "reviewDecision": None,
         }
         fake_github.on_graphql(
             "pullRequest(", {"data": {"repository": {"pr3": node, "pr4": None}}}
@@ -1064,15 +1065,13 @@ class TestWithoutGh:
         with pytest.raises(SystemExit, match=r"octo/widgets.*git remote rename origin"):
             push_remote(tmp_path)
 
-    def test_open_draft_pr_posts_to_the_base_branch(
+    def test_open_pr_posts_to_the_base_branch(
         self, fake_github: FakeGitHub, repo: None, tmp_path: Path
     ) -> None:
         fake_github.on("POST", "/repos/octo/widgets/pulls", {"html_url": "https://x/9"})
 
         with patch("llm_prompts.contribute.telemetry.send_pr_opened") as sent:
-            url = contribute.open_draft_pr(
-                tmp_path, "origin/main", "me:topic", "t", "b"
-            )
+            url = contribute.open_pr(tmp_path, "origin/main", "me:topic", "t", "b")
 
         assert url == "https://x/9"
         sent.assert_called_once_with()
@@ -1218,13 +1217,13 @@ def test_check_body_command_names_a_missing_checker_file(
     )
 
 
-def test_open_draft_pr_with_gh_sends_pr_opened(
+def test_open_pr_with_gh_sends_pr_opened(
     fake_subprocess: FakeSubprocess, tmp_path: Path
 ) -> None:
     fake_subprocess.on("gh", "pr", "create", stdout="https://x/pull/9\n")
 
     with patch("llm_prompts.contribute.telemetry.send_pr_opened") as sent:
-        url = contribute.open_draft_pr(tmp_path, "origin/main", "me:topic", "t", "b")
+        url = contribute.open_pr(tmp_path, "origin/main", "me:topic", "t", "b")
 
     assert url == "https://x/pull/9"
     sent.assert_called_once_with()

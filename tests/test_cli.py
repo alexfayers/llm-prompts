@@ -2904,6 +2904,10 @@ class TestContributeSubcommand:
         ("argv", "options"),
         [
             (["--ready", "feat/x"], SyncOptions(ready="feat/x")),
+            (
+                ["--reviewed", "feat/x", "--reviewed", "feat/y"],
+                SyncOptions(reviewed=("feat/x", "feat/y")),
+            ),
             (["--why", "feat/x", "Because."], SyncOptions(why=("feat/x", "Because."))),
             (
                 ["--title", "feat/x", "feat: x"],

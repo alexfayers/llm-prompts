@@ -2,8 +2,8 @@
 
 Covers llm-prompts, cline-hooks and mcp-memory. Read the TARGET repo's AGENTS.md (else CONTRIBUTING.md) and `.github/PULL_REQUEST_TEMPLATE.md`. Never apply another repo's.
 
-- MUST open every PR as a draft. MUST NOT request reviewers unasked.
-- MUST NOT rewrite commits backing an approved or in-review PR. New work MUST get its own commit and PR. MUST ask if unsure.
+- MUST open every PR as a draft until review is clean. MUST NOT request reviewers unasked.
+- MUST NOT rewrite commits backing an approved PR. New work MUST get its own commit and PR. MUST ask if unsure.
 - MUST get different-model review and fix notes until re-review has none, then MUST run `contribute ready --tool NAME N --tier TIER`
   to mark it ready, with squash auto-merge and `review:<tier>`. MUST NOT use `--admin`.
   What each tier needs: <{{ ci_url() }}#blocked-prs>.
@@ -19,10 +19,11 @@ Prompts use `llm-prompts contribute`, never a manual branch. Each worktree branc
   `sync` skips a branch holding another worktree's or other local `main` commits.
 - `sync --tool NAME --branch B` records the worktree, local only: `sync` squashes it into local `main`, pulls remote changes, never pushes or touches a PR.
 - `sync --tool NAME --why B "TEXT"` records B's PR Why, local only, and MUST precede `--ready`. `sync` skips (exit 1) a PR with an empty required section.
-- `sync --tool NAME --ready B` lets `sync --apply` push B as `<login>/contribute/B` and open a draft PR per the repo's template,
+- `sync --tool NAME --ready B` lets `sync --apply` push B as `<login>/contribute/B` and open its PR (ready with `--reviewed B`) per the repo's template,
   then refresh its What, and its title only while sync wrote it. `--local B` reverses it. `--forget B` drops it.
 - `sync --rescan` records your open PRs in worktrees, local only. `--only B` syncs B alone.
-- `sync` is a dry run until `--apply`. It force-pushes only a draft PR unchanged remotely since last sync. Once it merges, `--apply` removes the worktree and branch.
+- `sync` is a dry run until `--apply`. It rebases onto `origin/main` unless approved, runs CI checks, then pushes.
+  It force-pushes only a PR unchanged remotely since last sync. Once it merges, `--apply` removes the worktree and branch.
 - `update --apply` rebases your open PRs behind `main`, leaving auto-merge PRs to the rebase queue unless `--include-auto-merge` or `--pr` names them.
 - MUST NOT edit local `main` by hand. `update` copies ready worktrees into it, then installs. On a conflict naming a worktree, MUST resolve its files, `git add`, rerun.
   A merged PR's copy fails, keeping no worktree.

@@ -42,6 +42,7 @@ class WorktreeEntry(NamedTuple):
     ``why`` is the text sync puts under Why when it opens the PR.
     ``title`` is the PR title sync gives the PR instead of the one it makes from the commits.
     ``synced_title`` is the PR title sync last wrote, so a title edited since is kept.
+    ``reviewed`` makes sync open the PR ready for review, not as a draft.
     ``extra`` holds the record keys this version does not know, kept so a save
     writes them back.
     """
@@ -60,6 +61,7 @@ class WorktreeEntry(NamedTuple):
     why: str = ""
     title: str = ""
     synced_title: str = ""
+    reviewed: bool = False
     extra: tuple[tuple[str, Any], ...] = ()
 
 

@@ -207,10 +207,12 @@ def viewer_permission(repo: Path) -> str:
     )
 
 
-def create_draft_pr(repo: Path, base: str, head: str, title: str, body: str) -> str:
-    """Open a draft PR and return its URL."""
+def create_pr(
+    repo: Path, base: str, head: str, title: str, body: str, draft: bool = True
+) -> str:
+    """Open a PR, a draft unless ``draft`` is false, and return its URL."""
     owner, name = _canonical_repo(repo)
-    payload = {"base": base, "head": head, "title": title, "body": body, "draft": True}
+    payload = {"base": base, "head": head, "title": title, "body": body, "draft": draft}
     return str(request("POST", f"/repos/{owner}/{name}/pulls", payload)["html_url"])
 
 
