@@ -23,6 +23,7 @@ from cline_hooks.handlers.commands import (
 from cline_hooks.handlers.search_scope import effective_cwd
 
 from .. import home
+from ..main_sync import saved_conflicts
 from .gate import guards_active
 from .receipts import (
     REVIEW_SCOPED,
@@ -1080,6 +1081,21 @@ def _is_primary(directory: str) -> Path | None:
     return toplevel
 
 
+def _reapply_commands(toplevel: Path) -> set[tuple[str, ...]]:
+    """Return the git calls of each command llm-prompts printed to reapply what a sync set aside in the checkout."""
+    commands = {
+        (cmd.name, *words)
+        for line in saved_conflicts(toplevel)
+        for cmd in _parse(line.partition("reapply them with: ")[2]) or []
+        for words in (cmd.words, [word for word in cmd.words if word != "--index"])
+    }
+    if any(command[:2] == ("git", "rebase") for command in commands):
+        commands |= {
+            ("git", "rebase", f"--{step}") for step in ("continue", "skip", "abort")
+        }
+    return commands
+
+
 class PrimaryCheckoutGuard(HooksPlugin):
     """Blocks agent changes to a repo's primary checkout, so work happens in worktrees; the exact same command again proceeds."""
 
@@ -1096,7 +1112,9 @@ class PrimaryCheckoutGuard(HooksPlugin):
             if _primary_verb(cmd) is None:
                 continue
             toplevel = _is_primary(_git_directory(commands, index, roots))
-            if toplevel is None:
+            if toplevel is None or (cmd.name, *cmd.words) in _reapply_commands(
+                toplevel
+            ):
                 continue
             if not _blocked_once("primary-blocks.json", toplevel, command):
                 return None

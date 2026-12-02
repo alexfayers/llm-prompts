@@ -30,6 +30,8 @@ _RESOLUTION_FILE = "llm-prompts-resolution"
 _RESOLVE_STEPS = "resolve the files there, git add them, then rerun"
 _RERERE = ("-c", "rerere.enabled=true", "-c", "rerere.autoUpdate=true")
 UPSTREAM = "refs/llm-prompts/upstream"
+CONFLICT_BRANCH_PREFIX = "llm-prompts/conflict-"
+KEPT_STASH = "llm-prompts: edits from before a sync"
 _EARLIER_MAINS_IDENTITY = {
     f"GIT_{role}_{field}": value
     for role in ("AUTHOR", "COMMITTER")
@@ -49,7 +51,9 @@ _NETWORK_COMMANDS = frozenset({"fetch", "pull", "ls-remote"})
 class SyncResult(NamedTuple):
     """How a diverged local main was brought onto its upstream."""
 
-    mode: Literal["reset", "rebased", "squash-synced", "rebuilt", "stopped", "failed"]
+    mode: Literal[
+        "reset", "rebased", "squash-synced", "saved", "rebuilt", "stopped", "failed"
+    ]
     replayed: int = 0
     detail: str = ""
     copied: tuple[str, ...] = ()
@@ -190,6 +194,59 @@ def sync_diverged(repo: Path, upstream: str = "@{u}") -> SyncResult:
         ):
             detail += f"; the state before the last sync is saved as {PRE_SYNC_REF}"
         return SyncResult("failed", detail=detail)
+    created = ""
+    if run_git(repo, "status", "--porcelain").stdout.strip():
+        before = _stash_tip(repo)
+        stash = run_git(
+            repo,
+            "stash",
+            "push",
+            "--include-untracked",
+            "--quiet",
+            "--message",
+            KEPT_STASH,
+        )
+        if stash.returncode != 0:
+            return SyncResult("failed", detail=stash.stderr.strip())
+        created = _stash_tip(repo)
+        created = "" if created == before else created
+    try:
+        return _sync_clean(repo, upstream)
+    finally:
+        if (
+            created
+            and _operation_in_progress(repo) is None
+            and _stash_tip(repo) == created
+            and run_git(
+                repo,
+                "merge-tree",
+                "--write-tree",
+                f"--merge-base={created}^",
+                "HEAD",
+                created,
+            ).returncode
+            == 0
+            and not _untracked_collisions(repo, created)
+        ):
+            run_git(repo, "stash", "pop", "--index", "--quiet", "stash@{0}")
+
+
+def _untracked_collisions(repo: Path, stash: str) -> str:
+    untracked = run_git(repo, "ls-tree", "-r", "--name-only", f"{stash}^3").stdout
+    if not untracked:
+        return ""
+    return run_git(
+        repo, "ls-tree", "--name-only", "HEAD", "--", *untracked.splitlines()
+    ).stdout
+
+
+def _stash_tip(repo: Path) -> str:
+    return run_git(
+        repo, "rev-parse", "--verify", "--quiet", "refs/stash"
+    ).stdout.strip()
+
+
+def _sync_clean(repo: Path, upstream: str) -> SyncResult:
     identical = run_git(repo, "diff", "--quiet", "HEAD", upstream).returncode == 0
     try:
         saved = _save_refs(repo, _earlier_main(repo, "HEAD"))
@@ -219,6 +276,45 @@ def sync_diverged(repo: Path, upstream: str = "@{u}") -> SyncResult:
         return _failed(repo, abort.stderr.strip())
     synced = _squash_sync(repo, upstream)
     return _failed(repo, synced.detail) if synced.mode == "failed" else synced
+
+
+def saved_conflicts(repo: Path) -> list[str]:
+    """Describe each conflict branch and kept stash in ``repo`` with the command that reapplies it."""
+    cd = f"cd {shlex.quote(str(repo))} && "
+    current = cache(
+        lambda: run_git(repo, "symbolic-ref", "--short", "-q", "HEAD").stdout.strip()
+    )
+    lines = []
+    for line in run_git(
+        repo,
+        "for-each-ref",
+        "--format=%(refname:short)%09%(upstream:short)",
+        f"refs/heads/{CONFLICT_BRANCH_PREFIX}*",
+    ).stdout.splitlines():
+        branch, _, main = line.partition("\t")
+        main = main or current()
+        onto, land = (
+            (main, f"git switch {main} && git merge --ff-only")
+            if main
+            else (
+                run_git(repo, "rev-parse", "HEAD").stdout.strip(),
+                "git switch --detach",
+            )
+        )
+        lines.append(
+            f"local commits that a sync set aside are saved on branch {branch};"
+            f" reapply them with: {cd}git rebase {onto} {branch}"
+            f" && {land} {branch} && git branch -d {branch}"
+        )
+    stashes = run_git(repo, "stash", "list", "--format=%gd%x09%s").stdout
+    return lines + [
+        f"uncommitted edits that a sync set aside are kept in {ref};"
+        f" reapply them with: {cd}git stash apply --index {ref} && git stash drop {ref}"
+        for ref, _, subject in (
+            line.partition("\t") for line in reversed(stashes.splitlines())
+        )
+        if subject.endswith(KEPT_STASH)
+    ]
 
 
 class _Bail(Exception):
@@ -888,20 +984,42 @@ def _build_sync(repo: Path, upstream: str) -> SyncResult:
         if squash_pr_number(subject) is not None:
             merged_squashes.setdefault(_SQUASH_SUFFIX.sub("", subject), []).append(sha)
     kept = 0
+    conflicted = False
     for commit in replayed:
-        new_tip = _replay_or_open_pr_version(
-            repo,
-            tip,
-            commit,
-            open_pr_commits if commit.sha in local_shas else dict,
-            merged_squashes,
-        )
+        try:
+            new_tip = _replay_or_open_pr_version(
+                repo,
+                tip,
+                commit,
+                open_pr_commits if commit.sha in local_shas else dict,
+                merged_squashes,
+            )
+        except _ReplayConflict:
+            conflicted = True
+            continue
         kept += new_tip != tip
         tip = new_tip
+    branch = created = ""
+    if conflicted:
+        head = _read(repo, "rev-parse", "HEAD").strip()
+        branch = f"{CONFLICT_BRANCH_PREFIX}{head[:12]}"
+        existing = run_git(
+            repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"
+        ).stdout.strip()
+        if existing != head:
+            main = run_git(repo, "symbolic-ref", "--short", "-q", "HEAD").stdout.strip()
+            start = ["--track", branch, main] if main else [branch, head]
+            if (saved := run_git(repo, "branch", *start)).returncode != 0:
+                return SyncResult("failed", detail=saved.stderr.strip())
+            created = branch
     reset = run_git(repo, "reset", "--keep", tip)
     if reset.returncode != 0:
+        if created:
+            run_git(repo, "branch", "--delete", "--force", created)
         return SyncResult("failed", detail=reset.stderr.strip())
-    return SyncResult("squash-synced", replayed=kept)
+    return SyncResult(
+        "saved" if branch else "squash-synced", replayed=kept, detail=branch
+    )
 
 
 def _squash_sync(repo: Path, upstream: str) -> SyncResult:

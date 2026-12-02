@@ -428,12 +428,15 @@ class TestPullLocalSources:
             "symbolic-ref",
             "merge --ff-only",
             "rev-parse --git-path",
+            "status",
             "diff --quiet",
             "rev-parse --verify",
             "commit-tree",
             "update-ref",
             "status --porcelain",
             "rebase --quiet",
+            "for-each-ref",
+            "stash list",
             "log --format=%s",
             "cherry",
             "log --no-merges",
@@ -631,6 +634,7 @@ class TestPullLocalSources:
             "symbolic-ref",
             "merge --ff-only",
             "rev-parse --git-path",
+            "status",
             "diff --quiet",
             "rev-parse --verify",
             "commit-tree",
@@ -642,6 +646,8 @@ class TestPullLocalSources:
             "merge-base",
             "rev-parse HEAD",
             "rev-parse --git-path",
+            "for-each-ref",
+            "stash list",
         )
         assert "[core] 1 new commit(s) available but sync failed" in (
             capsys.readouterr().out

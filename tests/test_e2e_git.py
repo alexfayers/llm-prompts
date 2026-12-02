@@ -285,36 +285,228 @@ class TestPullLocalSourceE2E:
         assert result.mode in {"rebased", "reset"}
         git(clone, "merge-base", "--is-ancestor", head, main_sync.EARLIER_MAINS_REF)
 
-    def test_e2e_a_diverged_clone_with_local_edits_is_held_untouched(
-        self, clone: Path, other: Path
-    ) -> None:
-        commit_file(clone, "local.txt", "local\n", "local change")
-        push_commit(other, "upstream change", "up\n")
-        git(clone, "fetch", "-q")
-        git(clone, "config", "rebase.autoStash", "true")
-        (clone / "local.txt").write_text("edited\n")
-        head = git(clone, "rev-parse", "HEAD")
-
-        result = main_sync.sync_diverged(clone)
-
-        assert result == main_sync.SyncResult(
-            "failed", detail="local edits; commit or stash them, then rerun"
-        )
-        assert git(clone, "rev-parse", "HEAD") == head
-        assert git(clone, "status", "--porcelain") == "M local.txt"
-
-    def test_e2e_conflicting_rebase_is_aborted_leaving_clean_tree(
+    def test_e2e_conflicting_local_commit_is_saved_on_a_branch_and_main_moves(
         self, clone: Path, other: Path
     ) -> None:
         commit_file(clone, "shared.txt", "local\n", "local change")
+        local = git(clone, "rev-parse", "HEAD")
+        push_commit(other, "upstream change", "up\n")
+
+        outcome = cli._pull_one_local_source("core", str(clone))
+
+        branch = f"llm-prompts/conflict-{local[:12]}"
+        saved = (
+            f"[core] local commits that a sync set aside are saved on branch"
+            f" {branch}; reapply them with: cd {clone} && git rebase main {branch}"
+            f" && git switch main && git merge --ff-only {branch}"
+            f" && git branch -d {branch}"
+        )
+        assert outcome.failed is None
+        assert outcome.messages == ["[core] moved main to 1 new commit(s)", saved]
+        assert cli._waiting_conflict_messages("core", str(clone)) == [saved]
+        assert git(clone, "rev-parse", branch) == local
+        assert git(clone, "status", "--porcelain") == ""
+        assert subjects(clone) == ["upstream change", "base"]
+
+    def test_e2e_only_conflicting_local_commits_stay_off_main(
+        self, clone: Path, other: Path
+    ) -> None:
+        commit_file(clone, "local.txt", "local\n", "clean change")
+        commit_file(clone, "shared.txt", "local\n", "conflicting change")
+        local = git(clone, "rev-parse", "HEAD")
+        push_commit(other, "upstream change", "up\n")
+        git(clone, "fetch", "-q")
+
+        result = main_sync.sync_diverged(clone)
+
+        branch = f"llm-prompts/conflict-{local[:12]}"
+        assert result == main_sync.SyncResult("saved", replayed=1, detail=branch)
+        assert subjects(clone) == ["clean change", "upstream change", "base"]
+        assert git(clone, "rev-parse", branch) == local
+
+    def test_e2e_an_existing_conflict_branch_at_the_same_commit_is_kept(
+        self, clone: Path, other: Path
+    ) -> None:
+        commit_file(clone, "shared.txt", "local\n", "local change")
+        local = git(clone, "rev-parse", "HEAD")
+        branch = f"llm-prompts/conflict-{local[:12]}"
+        git(clone, "branch", branch)
+        push_commit(other, "upstream change", "up\n")
+        git(clone, "fetch", "-q")
+
+        result = main_sync.sync_diverged(clone)
+
+        assert result == main_sync.SyncResult("saved", detail=branch)
+        assert git(clone, "rev-parse", branch) == local
+
+    def test_e2e_the_reapply_command_on_a_detached_head_lands_the_commits(
+        self, clone: Path, other: Path
+    ) -> None:
+        commit_file(clone, "local.txt", "local\n", "local change")
+        local = git(clone, "rev-parse", "HEAD")
+        git(clone, "branch", f"llm-prompts/conflict-{local[:12]}")
+        git(clone, "reset", "-q", "--hard", "HEAD^")
+        git(clone, "switch", "-q", "--detach")
+
+        [line] = main_sync.saved_conflicts(clone)
+        subprocess.run(line.partition("reapply them with: ")[2], shell=True, check=True)
+
+        assert git(clone, "rev-parse", "HEAD") == local
+        assert main_sync.saved_conflicts(clone) == []
+
+    def test_e2e_the_reapply_command_targets_the_synced_branch(
+        self, clone: Path, other: Path
+    ) -> None:
+        commit_file(clone, "shared.txt", "local\n", "local change")
+        branch = f"llm-prompts/conflict-{git(clone, 'rev-parse', 'HEAD')[:12]}"
+        push_commit(other, "upstream change", "up\n")
+        git(clone, "fetch", "-q")
+        main_sync.sync_diverged(clone)
+        git(clone, "switch", "-q", "-c", "feature")
+
+        [line] = main_sync.saved_conflicts(clone)
+
+        assert line.endswith(
+            f"git rebase main {branch} && git switch main"
+            f" && git merge --ff-only {branch} && git branch -d {branch}"
+        )
+
+    def test_e2e_edits_are_restored_when_the_sync_raises(
+        self, clone: Path, other: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        commit_file(clone, "local.txt", "local\n", "local change")
+        (clone / "local.txt").write_text("edited\n")
+        push_commit(other, "upstream change", "up\n")
+
+        def fail(repo: Path, upstream: str) -> main_sync.SyncResult:
+            raise RuntimeError("boom")
+
+        monkeypatch.setattr(main_sync, "_sync_clean", fail)
+
+        with pytest.raises(RuntimeError):
+            main_sync.sync_diverged(clone, "origin/main")
+
+        assert (clone / "local.txt").read_text() == "edited\n"
+        assert git(clone, "stash", "list") == ""
+
+    def test_e2e_only_the_stash_entry_of_this_sync_is_popped(
+        self, clone: Path, other: Path
+    ) -> None:
+        (clone / "other.txt").write_text("older\n")
+        git(clone, "add", "other.txt")
+        git(clone, "stash", "push", "-q", "-m", "older work")
+        commit_file(clone, "local.txt", "local\n", "local change")
+        (clone / "local.txt").write_text("edited\n")
+        push_commit(other, "upstream change", "up\n")
+        git(clone, "fetch", "-q")
+
+        main_sync.sync_diverged(clone, "origin/main")
+
+        assert (clone / "local.txt").read_text() == "edited\n"
+        assert not (clone / "other.txt").exists()
+        assert git(clone, "stash", "list", "--format=%s").endswith("older work")
+
+    def test_e2e_uncommitted_edits_are_kept_across_the_sync(
+        self, clone: Path, other: Path
+    ) -> None:
+        commit_file(clone, "local.txt", "local\n", "local change")
+        (clone / "local.txt").write_text("edited\n")
+        git(clone, "add", "local.txt")
+        (clone / "local.txt").write_text("edited again\n")
         push_commit(other, "upstream change", "up\n")
 
         messages = sync(clone)
 
-        assert messages[0] == "[core] 1 new commit(s) available but sync failed"
-        assert list((clone / ".git").glob("rebase-*")) == []
+        assert messages[0] == "[core] rebased local commits onto 1 new commit(s)"
+        assert not any("stash" in message for message in messages)
+        assert (clone / "local.txt").read_text() == "edited again\n"
+        assert git(clone, "show", ":local.txt") == "edited"
+        assert subjects(clone) == ["local change", "upstream change", "base"]
+        assert git(clone, "stash", "list") == ""
+
+    def test_e2e_conflicting_uncommitted_edits_are_kept_in_the_stash(
+        self, clone: Path, other: Path
+    ) -> None:
+        commit_file(clone, "local.txt", "local\n", "local change")
+        (clone / "shared.txt").write_text("edited\n")
+        push_commit(other, "upstream change", "up\n")
+
+        outcome = cli._pull_one_local_source("core", str(clone))
+
+        kept = (
+            "[core] uncommitted edits that a sync set aside are kept in"
+            f" stash@{{0}}; reapply them with: cd {clone}"
+            " && git stash apply --index stash@{0} && git stash drop stash@{0}"
+        )
+        assert outcome.failed is None
+        assert outcome.messages[:2] == [
+            "[core] rebased local commits onto 1 new commit(s)",
+            kept,
+        ]
+        assert cli._waiting_conflict_messages("core", str(clone)) == [kept]
         assert git(clone, "status", "--porcelain") == ""
-        assert subjects(clone) == ["local change", "base"]
+        assert (clone / "shared.txt").read_text() == "up\n"
+        assert git(clone, "show", "stash@{0}:shared.txt") == "edited"
+
+    def test_e2e_kept_stashes_are_listed_highest_first_so_each_command_holds(
+        self, clone: Path, other: Path
+    ) -> None:
+        for content in ("first\n", "second\n"):
+            (clone / "local.txt").write_text(content)
+            git(clone, "stash", "push", "-q", "-u", "-m", main_sync.KEPT_STASH)
+        (clone / "own.txt").write_text("own\n")
+        git(clone, "stash", "push", "-q", "-u", "-m", "own work")
+
+        first, second = main_sync.saved_conflicts(clone)
+        subprocess.run(
+            first.partition("reapply them with: ")[2], shell=True, check=True
+        )
+        git(clone, "reset", "-q", "--hard")
+        git(clone, "clean", "-qfd")
+        subprocess.run(
+            second.partition("reapply them with: ")[2], shell=True, check=True
+        )
+
+        assert (clone / "local.txt").read_text() == "second\n"
+        assert git(clone, "stash", "list", "--format=%s").endswith("own work")
+
+    def test_e2e_untracked_files_are_set_aside_while_upstream_adds_them(
+        self, clone: Path, other: Path
+    ) -> None:
+        (clone / "new.txt").write_text("mine\n")
+        commit_file(clone, "local.txt", "local\n", "local change")
+        (clone / "local.txt").write_text("edited\n")
+        commit_file(other, "new.txt", "theirs\n", "upstream adds new.txt")
+        git(other, "push", "-q", "origin", "main")
+
+        outcome = cli._pull_one_local_source("core", str(clone))
+
+        assert outcome.failed is None
+        assert (clone / "new.txt").read_text() == "theirs\n"
+        assert git(clone, "status", "--porcelain") == ""
+        assert git(clone, "show", "stash@{0}^3:new.txt") == "mine"
+        assert git(clone, "show", "stash@{0}:local.txt") == "edited"
+
+    def test_e2e_edits_made_during_the_sync_are_never_overwritten(
+        self, clone: Path, other: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        commit_file(clone, "local.txt", "local\n", "local change")
+        (clone / "local.txt").write_text("edited\n")
+        push_commit(other, "upstream change", "up\n")
+        git(clone, "fetch", "-q")
+        sync_clean = main_sync._sync_clean
+
+        def sync_then_write(repo: Path, upstream: str) -> main_sync.SyncResult:
+            synced = sync_clean(repo, upstream)
+            (clone / "local.txt").write_text("written during the sync\n")
+            return synced
+
+        monkeypatch.setattr(main_sync, "_sync_clean", sync_then_write)
+
+        main_sync.sync_diverged(clone)
+
+        assert (clone / "local.txt").read_text() == "written during the sync\n"
+        assert git(clone, "show", "stash@{0}:local.txt") == "edited"
 
 
 class TestSquashedWorktreeCopyE2E:
@@ -404,7 +596,7 @@ class TestMergedCopyE2E:
         ]
         assert git(clone, "diff", "origin/main", "main", "--", "shared.txt") == ""
 
-    def test_e2e_a_copy_with_an_extra_edit_stops_the_sync(
+    def test_e2e_a_copy_with_an_extra_edit_is_saved_on_a_branch(
         self, clone: Path, other: Path
     ) -> None:
         self._merge_pr_then_change_it(clone, other, local_extra=True)
@@ -412,9 +604,12 @@ class TestMergedCopyE2E:
 
         result = main_sync.sync_diverged(clone)
 
-        assert result.mode == "failed", result
-        assert "feat: clash" in result.detail
-        assert git(clone, "rev-parse", "HEAD") == head
+        assert result.mode == "saved", result
+        assert git(clone, "rev-parse", result.detail) == head
+        assert git(clone, "log", "--format=%s", "origin/main..main").splitlines() == [
+            "chore: marker",
+            "feat: keep",
+        ]
 
     def test_e2e_a_copy_is_dropped_when_an_older_pr_shares_its_subject(
         self, clone: Path, other: Path
