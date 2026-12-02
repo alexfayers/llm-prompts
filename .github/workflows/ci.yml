@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.1
         with:
           enable-cache: true
       - uses: fayers-ai/ci/.github/actions/setup-just@main
@@ -31,7 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.1
         with:
           enable-cache: true
       - uses: fayers-ai/ci/.github/actions/setup-just@main
@@ -52,7 +52,7 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.1
         with:
           enable-cache: true
       - uses: fayers-ai/ci/.github/actions/setup-just@main
@@ -88,7 +88,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.1
         with:
           enable-cache: true
       - uses: fayers-ai/ci/.github/actions/setup-just@main
@@ -137,7 +137,7 @@ jobs:
             echo "run=true" >> "$GITHUB_OUTPUT"
           fi
       - if: steps.changed.outputs.run == 'true'
-        uses: astral-sh/setup-uv@v10.4.0
+        uses: astral-sh/setup-uv@v10.4.1
         with:
           enable-cache: true
       - if: steps.changed.outputs.run == 'true'
@@ -160,7 +160,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.base.sha }}
           path: .size-base
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.1
         with:
           enable-cache: true
       - run: uv sync --locked
