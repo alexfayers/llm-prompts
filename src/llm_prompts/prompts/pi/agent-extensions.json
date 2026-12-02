@@ -14,5 +14,6 @@
   "tower-do-patch",
   "usage-ledger",
   "session-telemetry",
+  "long-links",
   "@gotgenes/pi-permission-system"
 ]
