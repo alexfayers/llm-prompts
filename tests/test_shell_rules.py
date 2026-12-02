@@ -9,7 +9,10 @@ import pytest
 from cline_hooks.core.plugin import HookResult
 from cline_hooks.handlers.commands import check_rules, extract_commands
 
-from llm_prompts.guards.shell_rules import ShellRules
+from llm_prompts.guards.shell_rules import _ERREXIT_NOTE, _PI_VARS, ShellRules
+from llm_prompts.render_template import load_vars
+
+ASK_TOOL = load_vars(_PI_VARS)["TOOL_ASK_QUESTION"]
 
 
 @pytest.fixture
@@ -164,3 +167,37 @@ class TestShellRules:
     ) -> None:
         monkeypatch.delenv("CLINE_HOOKS_FRONTEND")
         assert corrected("set -e") is None
+
+
+@pytest.mark.usefixtures("guards_on")
+@pytest.mark.parametrize(
+    ("command", "replacement"),
+    [
+        ("set -o errexit", "|| exit 1"),
+        ("fuser -k 8080/tcp", "kill <pid>"),
+        ("kill $(lsof -ti:8080)", "kill <pid>"),
+        ("lsof -ti :8080 | xargs kill", "lsof -i :<port>"),
+        ("docker volume rm data", ASK_TOOL),
+        ("docker compose down -v", "DELETE FROM"),
+    ],
+)
+def test_rule_blocks_name_the_replacement(command: str, replacement: str) -> None:
+    commands = extract_commands(bashlex.parse(command))
+    assert replacement in str(check_rules(commands, ShellRules().command_rules()))
+
+
+@pytest.mark.usefixtures("guards_on")
+@pytest.mark.parametrize(
+    ("command", "replacement"),
+    [
+        ("python3 -c 'import json; json.loads(s)'", "| jq '<filter>'"),
+        ("set -e $x", "set -u"),
+    ],
+)
+def test_hook_blocks_name_the_replacement(command: str, replacement: str) -> None:
+    result = corrected(command)
+    assert result is not None and replacement in str(result.block)
+
+
+def test_errexit_note_names_the_replacement() -> None:
+    assert "|| exit 1" in _ERREXIT_NOTE

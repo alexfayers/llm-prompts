@@ -39,6 +39,7 @@ Reason = Literal[
     "agent_config_missing",
     "invalid_size_declarations",
     "invalid_plugins",
+    "partial_update",
     "other",
 ]
 REASONS: tuple[str, ...] = get_args(Reason)
@@ -50,12 +51,15 @@ STOPPED_REASONS: frozenset[str] = frozenset(
 class ExitReason(SystemExit):
     """A non-zero exit that names why the command stopped."""
 
-    def __init__(self, reason: Reason, message: str | None = None) -> None:
-        """Exit 1, or with `message` printed to stderr when given.
+    def __init__(
+        self, reason: Reason, message: str | None = None, code: int = 1
+    ) -> None:
+        """Exit with `code`, or exit 1 with `message` printed to stderr when given.
 
         Args:
             reason: The fixed code telemetry reports.
             message: Optional text shown to the user, never sent.
+            code: The exit status when no message is given.
         """
-        super().__init__(message or 1)
+        super().__init__(message or code)
         self.reason = reason

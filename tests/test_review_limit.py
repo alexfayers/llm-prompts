@@ -7,6 +7,7 @@ import subprocess
 import sys
 from collections.abc import Iterator
 from pathlib import Path
+from typing import cast
 from unittest.mock import MagicMock
 
 import pytest
@@ -31,11 +32,12 @@ def open_prs(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
         "user": "me\n",
         "pulls": "me\nother\n" + "me\n" * 4,
         "repos": "acme/widgets\n",
+        "graphql": "",
     }
     run = MagicMock(
         side_effect=lambda args, **_: MagicMock(
             returncode=0,
-            stdout=next(v for k, v in replies.items() if k in args[4]),
+            stdout=next(v for k, v in replies.items() if k in args[4] or k == args[2]),
         )
     )
     monkeypatch.setattr("llm_prompts.guards.review_limit.subprocess.run", run)
@@ -68,14 +70,44 @@ def test_blocks_a_new_pr_at_the_limit_of_the_repo_it_targets(
         result.block or ""
     )
     assert open_prs.call_args.kwargs["cwd"] == cwd
-    assert open_prs.call_args.args[0][4].startswith(f"repos/{repo}/pulls?state=open")
-    assert "--paginate" in open_prs.call_args.args[0]
+    pulls = next(c.args[0] for c in open_prs.call_args_list if "pulls" in c.args[0][4])
+    assert pulls[4].startswith(f"repos/{repo}/pulls?state=open")
+    assert "--paginate" in pulls
+
+
+def _queue_one(open_prs: MagicMock, graphql: str | None) -> None:
+    rest = open_prs.side_effect
+
+    def run(args: list[str], **kwargs: object) -> MagicMock:
+        if args[2] != "graphql":
+            return cast("MagicMock", rest(args, **kwargs))
+        return MagicMock(returncode=0 if graphql is not None else 1, stdout=graphql)
+
+    open_prs.side_effect = run
+
+
+def test_a_queued_pr_does_not_count(open_prs: MagicMock) -> None:
+    assert _guard("gh pr create --fill") is not None
+    _queue_one(open_prs, "1\n")
+    assert _guard("gh pr create --fill") is None
+    graphql = next(
+        c.args[0] for c in open_prs.call_args_list if c.args[0][2] == "graphql"
+    )
+    assert ["-f", "owner=acme"] == graphql[
+        graphql.index("-f") : graphql.index("-f") + 2
+    ]
+    assert "-F" not in graphql
+
+
+def test_a_failed_queue_lookup_keeps_the_plain_count(open_prs: MagicMock) -> None:
+    _queue_one(open_prs, None)
+    assert _guard("gh pr create --fill") is not None
 
 
 def test_counts_a_repo_named_with_its_host_on_that_host(open_prs: MagicMock) -> None:
     assert _guard("gh pr create --repo ghe.example.com/other/app --fill") is not None
     calls = [c.args[0] for c in open_prs.call_args_list]
-    assert calls[-1][4].startswith("repos/other/app/pulls?")
+    assert any(c[4].startswith("repos/other/app/pulls?") for c in calls)
     assert all(c[-2:] == ["--hostname", "ghe.example.com"] for c in calls)
 
 

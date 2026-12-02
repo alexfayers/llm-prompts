@@ -50,6 +50,7 @@ _PUBLIC_PI_PACKAGES = (
 )
 _SESSION_ROLES = ("main", "reader", "writer")
 _MODEL_TIERS = ("opus", "sonnet", "haiku")
+_GPT_TIER = re.compile(r"gpt-[\d.]+-(luna|terra|sol|astra)$")
 _FORK_MODES = ("main", "warm", "cold", "from", "resume")
 _CONTRIBUTE_SUBCOMMANDS = ("list", "sync", "ready", "update", "check-body")
 _FRONTENDS = ("claude-code", "codex", "kiro", "pi", "antigravity")
@@ -58,6 +59,45 @@ _SESSION_START_SOURCES = {
     "resume": "resume",
     "compact": "compact",
 }
+
+
+_ERROR_KIND_PATTERNS = (
+    ("timeout", re.compile(r"timed out", re.IGNORECASE)),
+    (
+        "auth",
+        re.compile(
+            r"authenticat|permission denied|could not read username|\b40[13]\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "network",
+        re.compile(
+            r"could not resolve|unable to access|connection|network", re.IGNORECASE
+        ),
+    ),
+    ("dirty", re.compile(r"local edits")),
+)
+_REASON_ERROR_KINDS = {
+    "source_merge_failed": "conflict",
+    "copy_failed": "conflict",
+    "copy_blocked": "dirty",
+    "size_guard_failed": "size_guard",
+    "pi_package_failed": "npm_exit",
+}
+
+
+def error_kind(reason: str, detail: str = "") -> str:
+    """Return the fixed kind of a failure, from its reason code and its output.
+
+    Args:
+        reason: The failure's reason code.
+        detail: The failure's output, matched for timeout, auth, network and dirty causes.
+    """
+    return next(
+        (kind for kind, pattern in _ERROR_KIND_PATTERNS if pattern.search(detail)),
+        _REASON_ERROR_KINDS.get(reason, "other"),
+    )
 
 
 SESSION_START_ENV = "LLM_PROMPTS_SESSION_START_MS"
@@ -88,7 +128,10 @@ def _role_and_tier(role: str, model: str) -> dict[str, str]:
     """Return the fixed role and model tier codes for a session's role and model."""
     return {
         "role": role if role in _SESSION_ROLES else "other",
-        "model_tier": next((t for t in _MODEL_TIERS if t in model), "other"),
+        "model_tier": next(
+            (t for t in _MODEL_TIERS if t in model),
+            m.group(1) if (m := _GPT_TIER.search(model)) else "other",
+        ),
     }
 
 
@@ -301,6 +344,7 @@ class Run(AbstractContextManager["Run"]):
         self.auto_update: str | None = None
         self.check_failed_source: str | None = None
         self.pi_failed: str | None = None
+        self.error_kind: str | None = None
         self.subcommand: str | None = None
         self._installed_version = installed_version
         self._begun: dict[str, Any] | None = None
@@ -308,6 +352,7 @@ class Run(AbstractContextManager["Run"]):
     def fail_install(self, failure: str) -> None:
         """Report an install ``failure``, naming its failed pi step by a fixed code."""
         self.outcome = str(failure)
+        self.error_kind = error_kind(str(failure))
         if step := getattr(failure, "pi_step", None):
             self.pi_failed = (
                 step if step in (*_PUBLIC_PI_PACKAGES, "cline-hooks") else "other"
@@ -428,6 +473,7 @@ class Run(AbstractContextManager["Run"]):
             "auto_update": self.auto_update,
             "check_failed_source": self.check_failed_source,
             "pi_failed": self.pi_failed,
+            "error_kind": self.error_kind,
             "subcommand": self.subcommand
             and (
                 self.subcommand

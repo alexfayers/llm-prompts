@@ -71,6 +71,9 @@ _PARTIAL_ADD_OPTIONS = frozenset(
     | {"ignore-removal", "no-all", "pathspec-from-file"}
 )
 _INDEX_EDITING_ADD_OPTIONS = frozenset({"interactive", "edit"})
+_UNSAFE_STEP_KINDS = frozenset(
+    {"assignment", "commandsubstitution", "processsubstitution"}
+)
 
 
 class _Match(TypedDict):
@@ -598,7 +601,7 @@ _COMMIT_OPTIONS = _OptionSpec(
 
 
 def _and_chain(command: str, count: int) -> list[Any] | None:
-    """Return the bashlex nodes of the line's ``count`` simple commands, or None unless `&&` alone joins them."""
+    """Return the bashlex nodes of the line's first ``count`` simple commands, or None unless `&&` alone joins them."""
     import bashlex
     import bashlex.errors
 
@@ -609,14 +612,29 @@ def _and_chain(command: str, count: int) -> list[Any] | None:
     if len(nodes) != 1:
         return None
     parts = nodes[0].parts if nodes[0].kind == "list" else [nodes[0]]
-    commands = parts[::2]
+    leading = parts[: 2 * count - 1]
+    commands = leading[::2]
     return (
         commands
         if len(commands) == count
         and all(part.kind == "command" for part in commands)
-        and all(part.kind == "operator" and part.op == "&&" for part in parts[1::2])
+        and all(part.kind == "operator" and part.op == "&&" for part in leading[1::2])
         else None
     )
+
+
+def _kinds(node: Any) -> set[str]:
+    """Return the kinds of the bashlex node and of every node inside it."""
+    import bashlex.ast  # type: ignore[import-untyped]
+
+    kinds: set[str] = set()
+
+    class Collect(bashlex.ast.nodevisitor):  # type: ignore[misc]
+        def visitnode(self, n: Any) -> None:
+            kinds.add(n.kind)
+
+    Collect().visit(node)
+    return kinds
 
 
 def _ls_files(directory: str, *args: str) -> set[str]:
@@ -669,15 +687,18 @@ def _added_earlier(
 ) -> set[str]:
     """Return the repo-relative names of the tracked, changed files that the `git add` steps right before the command at ``index`` stage in full.
 
-    Only `git add` and `cd` steps may sit between such an add and the command, in a line of simple commands joined by `&&`.
-    An add with an environment assignment, or that edits the index by hand, counts for none.
+    Only `git add` and `cd` steps may sit between such an add and the command, in a line of simple commands joined to it by `&&`.
+    An add that edits the index by hand counts for none.
+    Neither does any add before a step, or the command itself, with an assignment or a substitution.
     """
     added: set[str] = set()
-    steps = _and_chain(command, len(commands))
-    if steps is None:
+    steps = _and_chain(command, index + 1)
+    if steps is None or _kinds(steps[index]) & _UNSAFE_STEP_KINDS:
         return added
     for earlier in reversed(range(index)):
         cmd = commands[earlier]
+        if _kinds(steps[earlier]) & _UNSAFE_STEP_KINDS:
+            break
         if cmd.name == "cd":
             continue
         words = cmd.words[_subcommand_at(cmd.words) :]
@@ -688,8 +709,7 @@ def _added_earlier(
         parsed = _ADD_OPTIONS.parse(words[1:])
         if not parsed or parsed[0] & _INDEX_EDITING_ADD_OPTIONS:
             break
-        assigned = any(part.kind == "assignment" for part in steps[earlier].parts)
-        if not repo or repo[0] != toplevel or assigned:
+        if not repo or repo[0] != toplevel:
             continue
         options, pathspecs = parsed
         if options & _PARTIAL_ADD_OPTIONS or not (
@@ -861,13 +881,17 @@ class CommitGuard(HooksPlugin):
                     )
                 )
                 pathspecs = [f":(literal){name}" for name in sorted(unadded)]
-                if (
-                    pathspecs
-                    and _git_diff(repo[0], "--quiet", "--", *pathspecs).returncode
-                ):
-                    return HookResult(
-                        block=f"MUST stage the fixes the test run made to {_named(unadded)} before git {verb}."
+                if pathspecs:
+                    diff = _git_diff(repo[0], "--name-only", "-z", "--", *pathspecs)
+                    unstaged = (
+                        unadded
+                        if diff.returncode
+                        else {n for n in os.fsdecode(diff.stdout).split("\0") if n}
                     )
+                    if unstaged:
+                        return HookResult(
+                            block=f"MUST stage the fixes the test run made to {_named(unstaged)} before git {verb}."
+                        )
                 left_out = verb == "commit" and _left_out(directory, words, set(fixes))
                 if left_out:
                     return HookResult(

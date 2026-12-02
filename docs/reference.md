@@ -2,6 +2,7 @@
 
 `llm-prompts --help` lists every command, and `llm-prompts <command> --help` lists its flags and defaults.
 
+- `install` sets up a new agent. `update` applies changes to installed agents.
 - `install` runs `setup` first. `--no-update` skips it.
 - `watch` exits 0 on a match, 124 on `--timeout` and 1 on an error.
 - `watch --json` prints each match and timeout as one JSON object per line: `{"source", "condition", "fields"}`. `fields` holds every field the source read on that poll, and a timeout's `condition` is `timeout`.
@@ -44,12 +45,13 @@ test = "just test"  # optional, local checkouts: run after update rebases local 
 - `setup` and `update` clone a `git+` source without a `ref` into `~/.llm-prompts/<name>` and point `source` at the clone.
 - A local path is installed as a copy. `update` keeps its local commits on top of the newest release.
 - `setup` and `update` stop while an installed copy has edits a reinstall would lose.
+- When a source, a plugin or the tool env cannot update, `update` keeps it at its installed version and updates the rest. It then prints `Updated except:` with each cause and exits 3.
 - `test` runs after `update` changes a local main. A failure or a timeout only prints a warning with how to undo it.
 - `llm-prompts settings --check` prints every key with its default and the telemetry install id.
 
 ### Automatic updates
 
-At session start, llm-prompts runs `llm-prompts update` in the background when updates exist, and logs to `auto-update.log` in the data dir. It skips while a session uses a local checkout or that checkout has unpublished commits or edits. A source whose update check failed stays at its installed version, and the others still update. A held tool reinstalls at its installed commit. A run that would fetch a held git dependency, or a held tool with no installed commit, stops instead. Reload the session when it finishes. Turn it off with:
+At session start, llm-prompts runs `llm-prompts update` in the background when updates exist, and logs to `auto-update.log` in the data dir. It skips while a session uses a local checkout or that checkout has unpublished commits or edits. A source whose update check failed stays at its installed version, and the others still update. A held tool reinstalls at its installed commit. A run that would fetch a held git dependency, or a held tool with no installed commit, keeps the tool env at its installed version. Reload the session when it finishes. Turn it off with:
 
 ```toml
 [update]
@@ -58,7 +60,7 @@ auto = false
 
 ### Review limit
 
-`gh pr create` is blocked once you have this many open PRs in a repo:
+`gh pr create` is blocked once you have this many open PRs in a repo. PRs in the merge queue do not count:
 
 ```toml
 [reviews]
@@ -130,4 +132,4 @@ This adds the steering files and skills. When cline-hooks and mcp-memory are ins
 
 ## Development
 
-Point `config.toml` at local checkouts, such as `source = "~/llm-prompts"`. `install` picks up prompt edits at once. See [CONTRIBUTING.md](../CONTRIBUTING.md).
+Point `config.toml` at local checkouts, such as `source = "~/llm-prompts"`. `update` picks up prompt edits at once. See [CONTRIBUTING.md](../CONTRIBUTING.md).

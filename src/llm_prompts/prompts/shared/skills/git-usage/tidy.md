@@ -24,7 +24,7 @@
 3. **Execute via a non-interactive scripted rebase** - MUST NOT hand-edit the interactive todo list live:
    - **Fold one commit into another only (fixup/squash/reword), no reordering**: use `--autosquash` - simpler than `rewrite_range.py`,
      and works on non-adjacent commits by finding the `fixup!`/`squash!`/`amend!`-prefixed commit anywhere in the range.
-     - **Fixup** (discard new commit's message): `git commit --fixup=<target-SHA>`, then `GIT_SEQUENCE_EDITOR=: git rebase -i --autosquash <base>` (`--root` if the range includes the first commit).
+     - **Fixup** (discard new commit's message): `git commit --fixup=<target-SHA>`, then `git -c sequence.editor=: rebase -i --autosquash <base>` (`--root` if the range includes the first commit).
      - **Squash** (combine both messages, opens editor): `git commit --squash=<target-SHA>`, then the same `--autosquash` rebase.
      - **Reword** (message only, no content change): `git commit --fixup=reword:<target-SHA>` opens `$GIT_EDITOR` pre-filled with `amend! <original subject>` plus the original body -
        MUST preserve the `amend! <subject>` title line (see Anti-patterns), then the same `--autosquash` rebase.

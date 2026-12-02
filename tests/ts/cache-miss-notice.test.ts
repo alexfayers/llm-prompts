@@ -34,12 +34,14 @@ describe("cache miss notice", () => {
 		});
 	}
 
-	test("drops a miss no tool result took before the turn ends", async () => {
+	test("tells the model at the next run start about a miss on a turn with no tool call", async () => {
 		const branch: unknown[] = [{ type: "message", message: assistant(100_000, 40_000, 0) }, { type: "thinking_level_change", thinkingLevel: "high" }];
 		const ext = await loadExtension("cache-miss-notice");
 		ext.ctx.sessionManager.getBranch = () => branch as never;
 		await ext.fire("message_end", { message: assistant(1_000, 140_000, 60_000) });
 		await ext.fire("turn_end", {});
+		const out = await ext.fire("before_agent_start", { messageType: "user", prompt: "next" });
+		assert.match(out.message.content, /^\[cache\] miss: 139k re-written .* after a thinking level change to high\. /);
 		assert.equal(await ext.fire("tool_result", result), undefined);
 	});
 });

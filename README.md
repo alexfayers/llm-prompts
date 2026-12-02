@@ -13,8 +13,8 @@ This installs [uv](https://docs.astral.sh/uv/) if needed, then `llm-prompts` and
 ## Quick start
 
 ```bash
-llm-prompts install <agent>    # kiro, claude-code, codex, antigravity, opencode, pi, or all
-llm-prompts update             # pull new versions and reinstall
+llm-prompts install <agent>    # set up a new agent: kiro, claude-code, codex, antigravity, opencode, pi, or all
+llm-prompts update             # pull new versions and apply changes
 llm-prompts uninstall <agent>  # remove installed files
 llm-prompts --help             # all commands and flags
 ```

@@ -18,6 +18,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from conftest import FakeSubprocess, run_capturing_exit
 
+from llm_prompts.cli import PARTIAL_UPDATE_EXIT
 from llm_prompts.console import log
 from llm_prompts.home import config_dir, set_root
 from llm_prompts.install import (
@@ -2739,7 +2740,7 @@ class TestSkipFailingPrompt:
         dest = state["dest"]
 
         assert dest["claude_agent"].read_text(encoding="utf-8") == "old agent"
-        assert state["exit_code"] == 1
+        assert state["exit_code"] == PARTIAL_UPDATE_EXIT
 
     def test_bringing_the_prompt_under_the_limit_updates_it_on_the_next_run(
         self, tmp_path: Path

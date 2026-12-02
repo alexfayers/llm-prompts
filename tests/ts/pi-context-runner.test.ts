@@ -90,6 +90,12 @@ describe("RpcChild.prompt", { timeout: 10_000 }, () => {
 		assert.match(turn.error ?? "", /ENOENT/);
 	});
 
+	test("waits through the aborted settle of a compact_now compaction for the follow-up turn", async () => {
+		const turn = await start().prompt("compact");
+		assert.equal(turn.error, undefined);
+		assert.equal(turn.text, "echo: after compaction");
+	});
+
 	test("does not wait for a prompt the child handled itself", async () => {
 		const turn = await start().prompt("handled");
 		assert.equal(turn.text, "");

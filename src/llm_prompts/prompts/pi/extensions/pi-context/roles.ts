@@ -26,7 +26,7 @@ export type ReadMcp = { tool: string; argsMatch?: Record<string, string> };
 const WARM_OPENING = "You are the delegate that the conversation above asked to fork, so do not call fork.";
 const COLD_OPENING = "You are a delegate given one self-contained task, so do not call fork.";
 const OUTCOME = "Mark before each detour (a test run, a debug loop, a large log or diff) and checkpoint rewind it once acted on. End by calling `reply` with your outcome, ref and report. Put any question only the user can answer in its `asks` and do not ask the user directly.";
-const READ_TOOLS = ["checkpoint", "read", "grep", "find", "ls", "bash", "codemode", "web_search", "fetch_content", "get_search_content", "result_fetch", "result_query", "transcript", "tower_do_status", "reply"];
+const READ_TOOLS = ["checkpoint", "read", "grep", "find", "ls", "bash", "codemode", "web_search", "fetch_content", "get_search_content", "result_fetch", "result_query", "transcript", "tower_do_status", "reply", "compact_now", "consult"];
 const FORK_TOOLS = ["fork", "fork_resume", "fork_cancel", "fork_steer"];
 const READ_MCP = [
 	"mcp__semble__*",
@@ -165,18 +165,18 @@ export const mayUse = (role: Role, toolName: string): boolean => toolName.starts
 const toolOf = (name: string) => name.split("__").slice(2).join("__");
 /** Whether a glob of `role.mcp` allows the tool. A role without `writes` never gets a tool with "write" in its name this way. */
 const mayUseMcpByGlob = (role: Role, toolName: string) => matches(role.mcp, toolName) && (role.writes || !/write/i.test(toolOf(toolName)));
-const STATE_WORDS = ["mark", "set", "write", "create", "delete", "update", "add", "remove", "send", "post", "put", "move", "archive", "clear", "reset", "toggle", "save", "upsert", "patch", "modify", "submit"];
+const STATE_WORDS = ["mark", "set", "write", "create", "delete", "update", "add", "remove", "send", "post", "put", "move", "archive", "clear", "reset", "toggle", "save", "upsert", "patch", "modify", "submit", "start", "stop", "approve", "merge", "execute", "invoke", "apply", "accept", "reply", "edit", "rotate", "cancel", "revise", "request", "upload", "confirm", "rate", "install", "deploy", "trigger"];
+const READ_WORDS = ["get", "list", "search", "describe", "read"];
 const wordsOf = (tool: string) => tool.split(/[_.-]|(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/).map((word) => word.toLowerCase());
-/** Whether the tool's name reads as read-only: it has the word "read" and no word that changes state, or follows the read-only naming of `READ_MCP`. */
+/** Whether the tool's name reads as read-only: it has a word of `READ_WORDS`, does not start with "run", and has no word of `STATE_WORDS`, a best-effort deny list of state-changing verbs. */
 const readNamed = (tool: string) => {
 	const words = wordsOf(tool);
-	return (words.includes("read") && !words.some((word) => STATE_WORDS.includes(word))) || matches(READ_NAMES, tool);
+	return words[0] !== "run" && words.some((word) => READ_WORDS.includes(word)) && !words.some((word) => STATE_WORDS.includes(word));
 };
 
 export const withReadMcp = (role: Role, readMcp: ReadMcp[] = []): Role => ({ ...role, readMcp });
 
 const serverOf = (name: string) => name.split("__")[1] ?? "";
-const READ_NAMES = READ_MCP.map((glob) => glob.split("__")[2]).filter((name) => name !== "*");
 
 /** The `readMcp` entries for read-only tools of MCP servers that no MCP glob of `role` names: those without "write" in their name whose `readOnlyHint` is true or, without one, whose name reads as read-only. */
 export function readOnlyMcp(role: Role, tools: { name: string; annotations?: { readOnlyHint?: boolean } }[]): ReadMcp[] {

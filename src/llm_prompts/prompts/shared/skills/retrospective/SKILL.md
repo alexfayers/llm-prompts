@@ -10,16 +10,15 @@ Analyse recent Claude Code and pi sessions to surface patterns, corrections, pai
 ## 1. Pick the scope
 
 - Counter mode (default): the sessions since the last retrospective.
-  Read the `cline-hook` session counter and pass it to the script (clamp to a minimum of 1 if the counter is missing or 0, and let an explicit `SESSIONS` override win).
+  Read the `cline-hook` session counter with `cline-hook retro-count --get`.
+  Pass the count to the script as a literal: 1 if it printed 0, and the `SESSIONS` environment variable instead where it is set.
 - Window mode: where the user asks about a period, or about speed, tokens, cost, cache misses or recurring issues, MUST pass `--since <ISO date>`, plus `--until <ISO date>` to close the window.
   To compare two periods, run the script once per window.
 
 ## 2. Extract signals
 
 ```bash
-count=$(cline-hook retro-count --get 2>/dev/null || echo 0)
-sessions=${SESSIONS:-$(( count > 0 ? count : 1 ))}
-python3 "{{SKILL_DIR}}/extract_signals.py" --sessions "$sessions"
+python3 "{{SKILL_DIR}}/extract_signals.py" --sessions <count>
 ```
 
 Window mode: `python3 "{{SKILL_DIR}}/extract_signals.py" --since <date> [--until <date>]`.
