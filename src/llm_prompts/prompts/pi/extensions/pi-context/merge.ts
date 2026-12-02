@@ -81,13 +81,23 @@ async function addBranchWorktree(repo: string, dir: string, branch: string, from
 	await gitOut(repo, "config", `branch.${branch}.merge`, `refs/heads/${branch}`);
 }
 
-/** Makes a worktree on `fork/<name>` from the branch of the repository at `cwd`: the worktree provider's, or else a git worktree under `root`. With `own`, the worktree is on the new branch `own.branch` from the ref `own.base`, and lands only by a push of that branch. */
+/** `name`, or `<name>-<n>` when a kept fork already holds the branch `fork/<name>`, which every worktree of the repository shares, or the directory under `dirs`. */
+async function freeForkName(repo: string, dirs: string, name: string): Promise<string> {
+	for (let n = 1; ; n++) {
+		const free = n === 1 ? name : `${name}-${n}`;
+		if (!fs.existsSync(path.join(dirs, free)) && (await git(repo, "rev-parse", "--verify", "--quiet", `refs/heads/fork/${free}`)).code) return free;
+	}
+}
+
+/** Makes a worktree on a free `fork/<name>` branch from the branch of the repository at `cwd`: the worktree provider's, or else a git worktree under `root`. With `own`, the worktree is on the new branch `own.branch` from the ref `own.base`, and lands only by a push of that branch. */
 export async function createWorktree(cwd: string, root: string, name: string, own?: { base?: string; branch?: string }): Promise<Worktree> {
 	if (own?.base && !own.branch) throw new Error("base needs a branch name for the new branch");
 	const repo = await gitOut(cwd, "rev-parse", "--show-toplevel");
 	if (fs.realpathSync(repo) !== fs.realpathSync(cwd)) throw new Error(`Writers need the repository root as the directory, not ${cwd}.`);
 	const base = own?.base ?? (await gitOut(repo, "symbolic-ref", "--short", "HEAD"));
-	const branch = own?.branch ?? `fork/${name}`;
+	const dirs = path.join(root, repoKey(repo));
+	const free = own?.branch ? name : await freeForkName(repo, dirs, name);
+	const branch = own?.branch ?? `fork/${free}`;
 	if (own?.branch) await gitOut(repo, "check-ref-format", "--branch", branch);
 	if (own?.branch) {
 		await git(repo, "fetch", "-q", PUSH_REMOTE);
@@ -97,7 +107,7 @@ export async function createWorktree(cwd: string, root: string, name: string, ow
 	const start = await gitOut(repo, "rev-parse", base);
 	const provided = await provider()?.create(repo, branch, base);
 	if (provided) return { repo, path: provided.path, checkout: await gitOut(provided.gitDir ?? provided.path, "rev-parse", "--show-toplevel"), provided: true, branch, base, snapshot, ...(own?.branch && { own: true }), start };
-	const dir = path.join(root, repoKey(repo), name);
+	const dir = path.join(dirs, free);
 	await addBranchWorktree(repo, dir, branch, base, Boolean(own?.branch));
 	return { repo, path: dir, branch, base, snapshot, ...(own?.branch && { own: true }), start };
 }

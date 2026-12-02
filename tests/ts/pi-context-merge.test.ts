@@ -514,6 +514,18 @@ describe("landing", () => {
 		const tree = await writer(repo, "failed");
 		assert.equal((await land({ tree, first: { type: "fork-failed", reason: "boom" } })).reason, "fork failed: boom");
 	});
+
+	test("a writer forked from a team's worktree gets its own branch when another fork of the same name kept fork/<name>", async () => {
+		const repo = newRepo();
+		const kept = await writer(repo, "member");
+		const team = await writer(repo, "team");
+		const member = await writer(team.path, "member");
+		assert.notEqual(member.branch, kept.branch);
+		assert.equal(git(member.path, "symbolic-ref", "--short", "HEAD"), member.branch);
+		assert.equal(git(kept.path, "symbolic-ref", "--short", "HEAD"), kept.branch);
+		const again = await writer(repo, "member");
+		assert.equal(new Set([kept.path, member.path, again.path, kept.branch, member.branch, again.branch]).size, 6);
+	});
 });
 
 describe("worktree provider", () => {
