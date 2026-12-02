@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import net from "node:net";
 import path from "node:path";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import { decide, isProxied, mayUse, type Role } from "./roles.ts";
 
 export type BridgeResult = { content: { type: string; text?: string }[]; details?: unknown; structuredContent?: unknown; isError: boolean };
@@ -122,7 +122,7 @@ export async function connectBridge(socketPath: string): Promise<BridgeClient> {
 	};
 }
 
-export type ProxyTool = { name: string; description: string; parameters: unknown; exposure: string; namespace?: unknown; annotations?: unknown };
+export type ProxyTool = { name: string; description: string; parameters: unknown; exposure: string; namespace?: unknown; annotations?: unknown; outputSchema?: unknown };
 /** What a delegate needs to declare the same tools and MCP servers section as main. */
 export type MainDescription = { activeTools: string[]; tools: ProxyTool[]; section?: string };
 export type BridgeConfig = MainDescription & { socket: string };
@@ -130,13 +130,14 @@ export type BridgeConfig = MainDescription & { socket: string };
 const SERVERS_SECTION = "mcp_servers";
 const SECTION_PATTERN = new RegExp(`<${SERVERS_SECTION}>\\n([\\s\\S]*?)\\n</${SERVERS_SECTION}>`);
 
-/** Describes main's tools and servers section, cut to the tools `role` may use when given. */
-export function describeMain(pi: ExtensionAPI, ctx: ExtensionContext, role?: Role): MainDescription {
+/** Describes main's tools and servers section, cut to the tools `role` may use when given. Output schemas come from `ctx.tools`, else from `earlier`, as a context outside a tool call has no `tools`. */
+export function describeMain(pi: ExtensionAPI, ctx: Pick<ExtensionToolContext, "getSystemPrompt"> & Partial<Pick<ExtensionToolContext, "tools">>, role?: Role, earlier: { name: string; outputSchema?: unknown }[] = []): MainDescription {
+	const schemas: readonly { name: string; outputSchema?: unknown }[] = ctx.tools ?? earlier;
 	const allowed = (name: string) => !role || mayUse(role, name);
 	const tools = pi.getAllTools().filter(({ name }) => isProxied(name) && allowed(name));
 	return {
 		activeTools: [...new Set([...pi.getActiveTools(), ...(role?.tools ?? []).filter((name) => pi.getAllTools().some((tool) => tool.name === name))])].filter(allowed),
-		tools: tools.map(({ name, description, parameters, exposure, namespace, annotations }) => ({ name, description, parameters, exposure, namespace, annotations })),
+		tools: tools.map(({ name, description, parameters, exposure, namespace, annotations }) => ({ name, description, parameters, exposure, namespace, annotations, outputSchema: schemas.find((tool) => tool.name === name)?.outputSchema })),
 		section: SECTION_PATTERN.exec(ctx.getSystemPrompt())?.[1],
 	};
 }
@@ -259,7 +260,7 @@ export function registerChildBridge(pi: ExtensionAPI, config: BridgeConfig): voi
 			connection = undefined;
 			throw error;
 		}));
-	for (const { name, description, parameters, exposure, namespace, annotations } of config.tools) {
+	for (const { name, description, parameters, exposure, namespace, annotations, outputSchema } of config.tools) {
 		pi.registerTool({
 			name,
 			label: name,
@@ -268,6 +269,7 @@ export function registerChildBridge(pi: ExtensionAPI, config: BridgeConfig): voi
 			exposure: exposure as never,
 			namespace: namespace as never,
 			annotations: annotations as never,
+			outputSchema: outputSchema as never,
 			async execute(_id, params) {
 				const { content, details, structuredContent, isError } = await (await connected()).call(name, params);
 				if (isError) throw new Error(content.map((block) => block.text ?? "").join("\n"));
