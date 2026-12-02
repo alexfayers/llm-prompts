@@ -50,6 +50,7 @@ from llm_prompts.benchmark.types import (
     Scenario,
     Variant,
 )
+from llm_prompts.main_sync import latest_release_tag
 
 DEFAULT_JOBS = 4
 EXIT_CODES = {"ok": 0, "regressed": 1, "all errored": 2, "incomplete": 2, "aborted": 2}
@@ -102,6 +103,11 @@ def _features(names: Sequence[str] | None) -> tuple[str, ...]:
             f"unknown feature: {', '.join(sorted(unknown))} (one of {', '.join(FEATURES)})"
         )
     return tuple(dict.fromkeys(names or ()))
+
+
+def default_a(features: Sequence[str], b_drop: Sequence[str] | None) -> str | None:
+    """Return the newest release tag, or None for ablations, which compare against ``origin/main``."""
+    return None if features or b_drop else latest_release_tag(Path.cwd())
 
 
 @dataclass(frozen=True)
@@ -178,7 +184,7 @@ class RunOptions:
         if unknown := set(args.overlay or ()) - set(available):
             raise ValueError(f"unknown overlay: {', '.join(sorted(unknown))}")
         return cls(
-            a=args.a or defaults.a,
+            a=args.a or default_a(features, args.b_drop) or defaults.a,
             b=args.b or defaults.b,
             level=cast(Level, level),
             agents=chosen,

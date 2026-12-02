@@ -1595,7 +1595,11 @@ def _run_command(
         help="Run agents through scenarios on two llm-prompts refs and compare the results.",
     )
     add = benchmark_parser.add_argument
-    add("--a", metavar="REF", help="First ref to run (default: origin/main).")
+    add(
+        "--a",
+        metavar="REF",
+        help="First ref to run (default: the newest vX.Y.Z release tag, else origin/main. With --feature or --b-drop: origin/main).",
+    )
     add(
         "--b",
         metavar="REF",

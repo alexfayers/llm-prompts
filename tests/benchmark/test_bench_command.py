@@ -476,9 +476,12 @@ def test_missing_judge_harness_stops_the_run_before_building(
     assert builds.labels == []
 
 
-def cli(*argv: str, returns: int = 0) -> tuple[int | str | None, list[RunOptions]]:
+def cli(
+    *argv: str, returns: int = 0, tag: str | None = None
+) -> tuple[int | str | None, list[RunOptions]]:
     with (
         patch("sys.argv", ["llm-prompts", "benchmark", *argv]),
+        patch("llm_prompts.benchmark.command.latest_release_tag", return_value=tag),
         patch("llm_prompts.benchmark.command.run", return_value=returns) as mock,
     ):
         return run_capturing_exit(main), [c.args[0] for c in mock.call_args_list]
@@ -966,3 +969,20 @@ def test_a_removed_feature_is_not_measurable() -> None:
 
 def test_side_b_defaults_to_the_committed_tree_not_the_dirty_worktree() -> None:
     assert cli()[1][0].b == "HEAD"
+
+
+def test_side_a_defaults_to_the_newest_release_tag() -> None:
+    assert cli(tag="v1.10.0")[1][0].a == "v1.10.0"
+
+
+def test_side_a_falls_back_to_origin_main_without_a_release_tag() -> None:
+    assert cli()[1][0].a == "origin/main"
+
+
+def test_ablations_keep_side_a_at_origin_main() -> None:
+    assert cli("--feature", "warm-fork", tag="v1.10.0")[1][0].a == "origin/main"
+    assert cli("--b-drop", "x", tag="v1.10.0")[1][0].a == "origin/main"
+
+
+def test_an_explicit_side_a_wins_over_the_release_tag() -> None:
+    assert cli("--a", "v0.1.0", tag="v1.10.0")[1][0].a == "v0.1.0"
