@@ -1,5 +1,5 @@
 // Adds the checkpoint tool: mark a point, then rewind to replace the work since a mark or an earlier tool call with a summary or the raw tool results.
-// Also appends a short checkpoint reminder to a tool result each time another threshold of tool-result tokens builds up since the last user message, until the model calls checkpoint. Only the first reminder after a reset carries the advice.
+// Also appends a short checkpoint reminder to a tool result each time another threshold of tool-result tokens builds up since the last checkpoint call, across user messages. Only the first reminder after a checkpoint call carries the advice.
 // Once per run it also names the mark or tool call to rewind to, when the run's tokens cost more to carry than a rewind costs.
 // Config: settings.json llmPrompts.checkpoint.shape (set to "result" to carry the fold in the rewind tool result instead of a separate message)
 // Config: settings.json llmPrompts.checkpoint.nudgeTokens (tool-result tokens per nudge, default 10000)
@@ -150,13 +150,16 @@ function nudge(pi: ExtensionAPI) {
 	let markName: string | undefined;
 	let suggested = false;
 	let results = new Map<string, number>();
-	const reset = () => void ((calls = tokens = nudgedAt = 0), (markName = undefined), (suggested = false), (results = new Map()));
-	pi.on("agent_start", reset);
-	pi.on("input", reset);
+	const resetRun = () => void ((markName = undefined), (suggested = false), (results = new Map()));
+	const resetCounts = () => void ((calls = tokens = nudgedAt = 0), resetRun());
+	pi.on("session_compact", resetCounts);
+	pi.on("session_tree", resetCounts);
+	pi.on("agent_start", resetRun);
+	pi.on("input", resetRun);
 	pi.on("tool_result", async (event, ctx) => {
 		if (event.parentToolCallId) return;
 		if (event.toolName === "checkpoint") {
-			reset();
+			resetCounts();
 			return void (markName = (event.details as Details | undefined)?.action === "mark" ? (event.details as Details).name : undefined);
 		}
 		calls++;
@@ -167,10 +170,10 @@ function nudge(pi: ExtensionAPI) {
 		if (tokens - nudgedAt >= (readSettings(pi)?.nudgeTokens || DEFAULT_NUDGE_TOKENS)) {
 			const advice = nudgedAt === 0 ? " If a detour is finished, checkpoint rewind to the call before it, or to a mark set before it, with a summary before replying." : "";
 			nudgedAt = tokens;
-			lines.push(`[checkpoint] ${calls} calls, ~${Math.round(tokens / 1000)}K tokens since the last user message.${advice}`);
+			lines.push(`[checkpoint] ${calls} calls, ~${Math.round(tokens / 1000)}K tokens since the last checkpoint.${advice}`);
 		}
 		const model = ctx.model as Model<Api> | undefined;
-		const plan = !suggested && model && calls >= MIN_RUN_CALLS ? rewindPlan(ctx.sessionManager.buildSessionProjection().entries as unknown as Projected[], markName, results) : undefined;
+		const plan = !suggested && model && results.size >= MIN_RUN_CALLS ? rewindPlan(ctx.sessionManager.buildSessionProjection().entries as unknown as Projected[], markName, results) : undefined;
 		const longRetention = process.env.PI_CACHE_RETENTION === "long";
 		const forceCache = model && plan && plan.calls >= MIN_RUN_CALLS && longRetention && model.api === "bedrock-converse-stream" && (await bedrockForcesCache(ctx, model));
 		const contextTokens = ctx.getContextUsage?.()?.tokens ?? 0;

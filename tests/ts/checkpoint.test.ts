@@ -219,21 +219,24 @@ const nudged = (out: any) => out?.content?.some((block: { text?: string }) => bl
 describe("checkpoint nudge", () => {
 	useEnv({ PI_CONTEXT_CHILD: undefined, PI_HERDSMAN_MAILBOX: undefined });
 
-	test("nudges each time another threshold of result tokens builds up since the user message, keeps the result, gives the advice only in the first nudge, and resets on a checkpoint call or a new run", async () => {
+	test("nudges each time another threshold of result tokens builds up since the last checkpoint call, keeps the result, gives the advice only in the first nudge, and keeps counting across user messages", async () => {
 		const ext = await loadExtension("checkpoint", { pi: { getSettings: () => ({ llmPrompts: { checkpoint: { nudgeTokens: 1000 } } }) } });
 		await ext.fire("agent_start");
 		const outs = [];
 		for (let i = 0; i < 8; i++) outs.push(await ext.fire("tool_result", sized(300)));
 		assert.deepEqual(outs.map(nudged), [false, false, false, true, false, false, false, true]);
 		assert.equal(outs[3].content[0].text.length, 1200);
-		assert.match(outs[3].content[1].text, /4 calls, ~1K tokens since the last user message.*checkpoint rewind to the call before it, or to a mark set before it, with a summary/);
-		assert.equal(outs[7].content[1].text, "[checkpoint] 8 calls, ~2K tokens since the last user message.");
+		assert.match(outs[3].content[1].text, /4 calls, ~1K tokens since the last checkpoint.*checkpoint rewind to the call before it, or to a mark set before it, with a summary/);
+		assert.equal(outs[7].content[1].text, "[checkpoint] 8 calls, ~2K tokens since the last checkpoint.");
 
 		await ext.fire("tool_result", sized(0, "checkpoint"));
-		assert.equal(nudged(await ext.fire("tool_result", sized(900))), false);
+		assert.equal(nudged(await ext.fire("tool_result", sized(600))), false);
+		await ext.fire("input");
 		await ext.fire("agent_start");
-		assert.equal(nudged(await ext.fire("tool_result", sized(900))), false);
-		assert.match((await ext.fire("tool_result", sized(100))).content[1].text, /checkpoint rewind to the call before it/);
+		assert.match((await ext.fire("tool_result", sized(400))).content[1].text, /2 calls, ~1K tokens.*checkpoint rewind to the call before it/);
+		await ext.fire("session_compact");
+		assert.equal(nudged(await ext.fire("tool_result", sized(600))), false);
+		assert.match((await ext.fire("tool_result", sized(500))).content[1].text, /2 calls, ~1K tokens.*checkpoint rewind to the call before it/);
 	});
 });
 
