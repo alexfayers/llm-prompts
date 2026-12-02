@@ -52,23 +52,33 @@ then {% if AGENT == "pi" %}present the plan{% else %}`EnterPlanMode`{% endif %}.
 
 - Keep a session to one coherent change.
 - Once unrelated changes have accumulated, SHOULD commit what is done, record the rest as TODOs, and {% if AGENT == "pi" %}compact with `compact_now`{% else %}suggest a new session{% endif %}.
-- MUST NOT start a new large task late in a long or high-context session. Park it, and proceed only on the user's explicit override, not a one-line aside.
-- This gates {% if AGENT == "pi" %}presenting a plan{% else %}calling `EnterPlanMode`{% endif %} however trivial, before any research or plan-writing spend.
-  A context-usage notice stays live until {% if AGENT == "pi" %}compaction{% else %}a new session{% endif %}.
-- Once the user approves continuing past a context-usage notice, the approval stands for the session. MUST NOT re-ask, except on a worse notice tier not yet seen
-  or a task the approval wouldn't cover.
 {% if AGENT == "pi" %}
+- Late in a long or high-context session, MUST compact with `compact_now` before any research or plan-writing for a new large task, however small it seems.
 - Past the context threshold, MUST first `checkpoint rewind` finished detours, then compact with `compact_now` and an `instructions` summary naming the open tasks, asks,
   unanswered fork `ASK:` lines and decisions, with each PR, issue, CI or merge state timed or left out, only if that isn't enough.
+- MUST NOT offer or suggest a handoff to a fresh session.
 - At a clean point (work small, committed, verified, nothing mid-flight), SHOULD run `compact_now` or persist the plan and TODOs as memory `task/` entities rather than asking the user to pick.
 {% else %}
+- MUST NOT start a new large task late in a long or high-context session. Park it, and proceed only on the user's explicit override, not a one-line aside.
+- This gates calling `EnterPlanMode` however trivial, before any research or plan-writing spend.
+  A context-usage notice stays live until a new session.
+- Once the user approves continuing past a context-usage notice, the approval stands for the session. MUST NOT re-ask, except on a worse notice tier not yet seen
+  or a task the approval wouldn't cover.
 - At a clean handoff point (work small, committed, verified, nothing mid-flight), SHOULD run `handoff` or persist the plan and TODOs as memory `task/` entities rather than asking the user to pick.
 {% endif %}
 - Where a request is ambiguous about how much to do now, SHOULD resolve it toward the least-costly-to-reverse reading and confirm in one line before acting.
 
+{% if AGENT == "pi" %}
+## Multi-phase plans
+
+- At a phase boundary, MUST confirm the finished phase's implementer reported back and its status is marked done,
+  persist the plan's state (plan-file status markers, memory `task/` entities), then run `compact_now` and continue.
+- In an unattended run, MUST also persist memory before any multi-agent loop (e.g. repeated `refine-plan` passes).
+{% else %}
 ## Multi-phase plans: one lead session per phase
 
 - SHOULD spin up a fresh lead session per phase.
 - A fresh lead MUST resume from the plan's persisted state (plan-file status markers, its memory `task/` entities), never from state held only in the outgoing lead's conversation.
 - Before ending a lead session at a phase boundary, MUST confirm the finished phase's implementer reported back and its status is marked done, then stop.
 - In an unattended run, MUST persist memory and write a fresh `HANDOFF.md` at each phase boundary and before any multi-agent loop (e.g. repeated `refine-plan` passes).
+{% endif %}
