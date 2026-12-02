@@ -224,6 +224,16 @@ class TestBehindPrs:
         assert behind == []
         assert fake_subprocess.commands == []
 
+    def test_keeps_prs_based_on_the_default_branch_the_base_names(
+        self, fake_subprocess: FakeSubprocess, tmp_path: Path
+    ) -> None:
+        self._ancestry(fake_subprocess, current=set())
+        prs = [_open_pr(1, "s1", "mainline"), _open_pr(2, "s2", "main")]
+
+        behind = contribute.behind_prs(tmp_path, "origin/mainline", "origin", prs)
+
+        assert [open_pr.pr.number for open_pr in behind] == [1]
+
     def test_unexpected_git_failure_propagates(
         self, fake_subprocess: FakeSubprocess, tmp_path: Path
     ) -> None:

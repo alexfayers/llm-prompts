@@ -87,6 +87,7 @@ class Project:
         git(self.repo, "remote", "add", "origin", str(self.origin))
         self.commit_base(self.repo)
         git(self.repo, "push", "-q", "-u", "origin", "main")
+        git(self.repo, "remote", "set-head", "origin", "main")
         bin_dir = root / "bin"
         bin_dir.mkdir()
         gh = bin_dir / "gh"
@@ -4353,3 +4354,49 @@ def test_only_keeps_another_merged_branchs_landed_copy(
     assert _entry(project, "feat/a") == a_entry
     assert project.main_subjects() == ["feat: b"]
     assert git(project.repo, "show", "main:feat-a-7.txt") == "feat: a"
+
+
+def test_unrecorded_check_follows_the_remote_default_branch(project: Project) -> None:
+    git(project.repo, "update-ref", "refs/remotes/origin/mainline", "origin/main")
+    git(project.repo, "update-ref", "-d", "refs/remotes/origin/main")
+    git(
+        project.repo,
+        "symbolic-ref",
+        "refs/remotes/origin/HEAD",
+        "refs/remotes/origin/mainline",
+    )
+    project.worktree("feat/a", "feat: a")
+
+    warning = contribute.unrecorded_warning(project.repo, [])
+
+    assert warning is not None
+    assert "not on origin/mainline" in warning
+
+
+def test_unrecorded_check_follows_the_tracked_branch_without_remote_head(
+    project: Project,
+) -> None:
+    git(project.repo, "update-ref", "refs/remotes/origin/mainline", "origin/main")
+    git(project.repo, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
+    git(project.repo, "update-ref", "-d", "refs/remotes/origin/main")
+    git(project.repo, "checkout", "-q", "-b", "mainline", "origin/mainline")
+    project.worktree("feat/a", "feat: a")
+
+    warning = contribute.unrecorded_warning(project.repo, [])
+
+    assert warning is not None
+    assert "not on origin/mainline" in warning
+
+
+def test_unrecorded_check_ignores_a_differently_named_tracked_branch(
+    project: Project,
+) -> None:
+    git(project.repo, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
+    git(project.repo, "update-ref", "refs/remotes/origin/foo", "origin/main")
+    git(project.repo, "checkout", "-q", "-b", "bar", "origin/foo")
+    project.worktree("feat/a", "feat: a")
+
+    warning = contribute.unrecorded_warning(project.repo, [])
+
+    assert warning is not None
+    assert "not on origin/main" in warning
