@@ -24,18 +24,32 @@ description: Run a pipeline of delegates that each own one change from request t
   2. Start a cold reviewer and run the review loop per `pr-review`'s `review-loop.md`, resuming the writer with findings, until `CLEAN`.
   3. Run any pre-push scan the rules require in its own call, then the repo's full test suite, to a pass.
   4. Push its branch and open a draft PR or review, with any agent-review label the repo uses in the create call.
+{% if AGENT == "pi" %}
+  5. Once the PR is open, mark it ready with auto-merge through the repo's own ready or merge command, else mark it ready and enable auto-merge.
+     MUST NOT start a watch, even where another skill says to watch CI.
+{% else %}
   5. Wait with one foreground watch on its PR until CI ends, per the watch command and interval the rules name, with a timeout.
      On a pass, mark it ready with auto-merge through the repo's own ready or merge command, else mark it ready and enable auto-merge.
-     Add an owner-review label first where the repo needs one.
-  6. Re-arm that watch until it merges.
-     CI failures, review comments and conflicts -> MUST have the writer fix or rebase, back to step 2, until it merges.
+     Re-arm that watch until it merges.
+{% endif %}
+     Before marking it ready, add an owner-review label where the repo needs one.
+  6. CI failures, review comments and conflicts -> MUST have the writer fix or rebase, back to step 2, until it merges.
      MUST NOT rebase by hand where the repo's automation rebases auto-merge PRs. Otherwise rebase it on the base.
-  7. Reply with one line: the PR and its merge state. Where only a person can act (an approval), MUST reply blocked with that ask.
+{% if AGENT == "pi" %}
+  7. Reply with one line: the PR number and its merge state.
+     The lead resumes this owner on each CI failure, review comment or conflict, for step 6.
+{% else %}
+  7. Reply with one line: the PR and its merge state.
+{% endif %}
+     Where only a person can act (an approval), MUST reply blocked with that ask.
 
 ## Watching
 
 - MUST run one background watch over all the user's open PRs or reviews across the repos, with the watch command the rules name, in follow mode.
 - The lead MUST NOT start one watch per change, nor poll in the foreground.
+{% if AGENT == "pi" %}
+- On a CI failure, review comment or conflict, MUST resume that PR's owner with it (`fork_resume` with a task), until it merges.
+{% endif %}
 - On each merge, MUST record it in memory and resolve its task.
 - MUST restart the watch after a reload.
 
