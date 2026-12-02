@@ -2,6 +2,7 @@
 
 `llm-prompts --help` lists every command, and `llm-prompts <command> --help` lists its flags and defaults.
 
+- `install` sets up a new agent. `update` applies changes to installed agents.
 - `install` runs `setup` first. `--no-update` skips it.
 - `watch` exits 0 on a match, 124 on `--timeout` and 1 on an error.
 - `watch --json` prints each match and timeout as one JSON object per line: `{"source", "condition", "fields"}`. `fields` holds every field the source read on that poll, and a timeout's `condition` is `timeout`.
@@ -130,4 +131,4 @@ This adds the steering files and skills. When cline-hooks and mcp-memory are ins
 
 ## Development
 
-Point `config.toml` at local checkouts, such as `source = "~/llm-prompts"`. `install` picks up prompt edits at once. See [CONTRIBUTING.md](../CONTRIBUTING.md).
+Point `config.toml` at local checkouts, such as `source = "~/llm-prompts"`. `update` picks up prompt edits at once. See [CONTRIBUTING.md](../CONTRIBUTING.md).
