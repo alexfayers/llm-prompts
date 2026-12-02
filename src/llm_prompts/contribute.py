@@ -2036,6 +2036,7 @@ class _RepoSync:
         self.login = login
         self.entries = list(entries)
         self.status = 0
+        self.branch_gone = False
         self.base = base_ref(repo)
         self.main_base = (
             main_sync.UPSTREAM if main_sync.UPSTREAM in _refs(repo) else self.base
@@ -2364,11 +2365,11 @@ class _RepoSync:
                 elif not self.merged(entry) and not _branch_exists(
                     self.repo, entry.branch
                 ):
-                    self.restore_branch(entry)
+                    self.branch_gone |= not self.restore_branch(entry)
         return self.status == 0
 
-    def restore_branch(self, entry: WorktreeEntry) -> None:
-        """Recreate the gone branch of an entry with an open PR at its copied tip or PR head, else fail naming the recovery step."""
+    def restore_branch(self, entry: WorktreeEntry) -> bool:
+        """Recreate the gone branch of an entry with an open PR at its copied tip or PR head, else fail naming the recovery step, and return whether the branch is back."""
         pr = self.prs.get(entry.pr) if entry.pr is not None else None
         head = pr.head_sha if pr else ""
         tip = next(
@@ -2395,7 +2396,7 @@ class _RepoSync:
             self.fail(
                 entry, f"the branch is gone. {step}, or drop the entry with {forget}"
             )
-            return
+            return False
         try:
             _git("branch", entry.branch, tip, repo=self.repo)
         except subprocess.CalledProcessError as error:
@@ -2404,7 +2405,7 @@ class _RepoSync:
                 f"the branch is gone and was not recreated at {tip[:12]} "
                 f"({first_stderr_line(error)})",
             )
-            return
+            return False
         finally:
             _refs_moved()
         self.say(
@@ -2412,6 +2413,7 @@ class _RepoSync:
             f"the branch was gone, so it was recreated at {tip[:12]}. It has no "
             "worktree, so a later sync may forget the entry",
         )
+        return True
 
     def refresh_upstream(self) -> None:
         """Point ``UPSTREAM`` at the latest release, or at the configured ``ref``, when config lists this repo as a local source or ``UPSTREAM`` is already set."""
@@ -2842,14 +2844,16 @@ def _sync_repo(
 
 def copy_recorded(
     repo: Path, entries: list[WorktreeEntry], others: Sequence[WorktreeEntry], tool: str
-) -> tuple[int, list[WorktreeEntry]]:
-    """Copy one repo's ready worktrees into its local main and return the status and the updated entries.
+) -> tuple[int, list[WorktreeEntry], bool]:
+    """Copy one repo's ready worktrees into its local main and return the status, the updated entries and whether a recorded branch is gone.
 
     Every line it prints starts with ``[tool]``. A conflict waiting for its hand resolution leaves main as it is and the status 0.
     """
-    return _RepoSync(
+    sync = _RepoSync(
         repo, entries, True, "", others, tool, label=f"[{tool}] ", ready_only=True
-    ).copy_only()
+    )
+    status, updated = sync.copy_only()
+    return status, updated, sync.branch_gone
 
 
 def rescan_record(repo: Path, entries: list[WorktreeEntry], login: str) -> list[str]:
