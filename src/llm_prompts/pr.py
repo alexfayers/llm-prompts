@@ -16,6 +16,7 @@ from .benchmark.agents.adapter import ModelNotSet
 from .benchmark.scenarios.checks.judge import JudgeMissing, judge_harness, require_judge
 from .benchmark.types import Agent
 from .contribute import checkouts, first_stderr_line, run_ready, run_update
+from .guards.receipts import add_review, review_key
 from .install import prompts_dir
 from .network import run_with_retries
 from .render_template import render_template
@@ -225,6 +226,8 @@ def review_and_fix(
         rounds += 1
         if not after_fix():
             break
+    if clean:
+        add_review(path, review_key(path))
     if clean and rounds:
         _push(path, branch)
     elif rounds:

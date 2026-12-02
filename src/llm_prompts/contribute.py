@@ -1812,6 +1812,15 @@ def _review_limit_block(repo: Path, branch: str) -> str | None:
     return block if block and _open_pr_number(repo, branch) is None else None
 
 
+def _review_block(repo: Path, branch: str) -> str | None:
+    """Return why ``branch`` may not be pushed from a pi session while its diff has no clean review."""
+    from .guards.gate import guards_active
+    from .guards.receipts import review_block, reviewed
+
+    unreviewed = guards_active() and not reviewed(repo, branch)
+    return review_block("the push") if unreviewed else None
+
+
 def _open_pr(
     repo: Path,
     base: str,
@@ -2425,6 +2434,10 @@ class _RepoSync:
             action = "push"
         else:
             action = ""
+        unreviewed = action and _review_block(self.repo, entry.branch)
+        if unreviewed:
+            self.fail(entry, f"not pushed, {unreviewed}")
+            return
         if not self.apply:
             if action:
                 self.say(entry, f"would {action}")
