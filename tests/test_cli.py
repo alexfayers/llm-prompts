@@ -437,6 +437,9 @@ class TestPullLocalSources:
             "cherry",
             "log --no-merges",
             "remote",
+            "symbolic-ref",
+            "rev-parse --abbrev-ref",
+            "branch --show-current",
             "for-each-ref --no-merged",
         )
         assert (

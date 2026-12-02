@@ -12,8 +12,8 @@ _LOG_FORMAT = "%H%x00%P%x00%at%x00%s"
 _REF_PATTERNS = (
     "refs/heads",
     "refs/llm-prompts",
-    "refs/remotes/origin/main",
-    "refs/remotes/upstream/main",
+    "refs/remotes/origin",
+    "refs/remotes/upstream",
 )
 _FULL_SHA = re.compile(r"[0-9a-f]{40}")
 _HEADER = re.compile(rb"[0-9a-f]{40}")
@@ -41,7 +41,7 @@ class SnapshotCommit(NamedTuple):
 
 
 def read_refs(repo: Path) -> dict[str, str]:
-    """Return the sha of every local branch, ``llm-prompts`` ref and main of origin and upstream, by full ref name."""
+    """Return the sha of every local branch, ``llm-prompts`` ref and remote-tracking branch of origin and upstream, by full ref name."""
     rows = subprocess.run(
         [
             "git",

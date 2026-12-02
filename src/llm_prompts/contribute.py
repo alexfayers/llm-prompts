@@ -279,15 +279,34 @@ def _pr_view(repo: Path, number: int, fields: str) -> Any:
     return with_retries(partial(github_api.pr_view, repo, number, fields.split(",")))
 
 
+def _default_branch(repo: Path, remote: str) -> str:
+    """Return the branch ``remote`` points its HEAD at, else the checked-out branch's same-named upstream there, else ``main``."""
+    try:
+        head = _git("symbolic-ref", "--short", f"refs/remotes/{remote}/HEAD", repo=repo)
+        if head.startswith(f"{remote}/"):
+            return head.removeprefix(f"{remote}/")
+    except subprocess.CalledProcessError:
+        pass
+    try:
+        tracked = _git("rev-parse", "--abbrev-ref", "@{u}", repo=repo)
+        if tracked == f"{remote}/{_git('branch', '--show-current', repo=repo)}":
+            return tracked.removeprefix(f"{remote}/")
+    except subprocess.CalledProcessError:
+        pass
+    return "main"
+
+
 def fetch_base(repo: Path, remote: str) -> None:
-    """Fetch ``main`` from ``remote`` so the base ref is up to date."""
-    _git_network("fetch", "--quiet", remote, "main", repo=repo)
+    """Fetch the default branch from ``remote`` so the base ref is up to date."""
+    _git_network("fetch", "--quiet", remote, _default_branch(repo, remote), repo=repo)
 
 
 def base_ref(repo: Path) -> str:
-    """Return the base ref to diff against: ``upstream/main`` post-fork, else ``origin/main``."""
-    remotes = _git("remote", repo=repo).splitlines()
-    return "upstream/main" if "upstream" in remotes else "origin/main"
+    """Return the base ref to diff against: the default branch of ``upstream`` post-fork, else of ``origin``."""
+    remote = (
+        "upstream" if "upstream" in _git("remote", repo=repo).splitlines() else "origin"
+    )
+    return f"{remote}/{_default_branch(repo, remote)}"
 
 
 def stale_main_warning(repo: Path, base: str) -> str | None:
