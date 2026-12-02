@@ -94,5 +94,5 @@ A node's only tests - write no others. Each criterion:
   (`probeOnly` before wave 1).
 - Build steps go in `<dir>/build.sh`, overriding the script's `HOOKS`.
 - MUST fix each escalation (asking the user what only they decide), then `resume: true`.
-- MUST check running waves every 5 min and hand off to a new lead every 3-4 waves or before 300k context.
+- MUST check running waves every 5 min and {% if AGENT == "pi" %}run `compact_now`{% else %}hand off to a new lead{% endif %} every 3-4 waves or before 300k context.
 - Last, agents MUST run Constraints' post-build steps, `tidy-code` new source and tests, then review and fix the diff (max 2 rounds, rest to user).
