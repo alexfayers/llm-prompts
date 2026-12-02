@@ -176,6 +176,7 @@ def _review(
     committed: bool = True,
     after_fix: bool = True,
     dirty: str = "",
+    recorded: MagicMock | None = None,
 ) -> tuple[bool, MagicMock, MagicMock]:
     """Run the loop with the agent answering ``replies`` in turn: each review reply, then each fix reply, in call order."""
     asked = MagicMock(side_effect=replies)
@@ -195,6 +196,8 @@ def _review(
         patch("llm_prompts.pr._ask", asked),
         patch("llm_prompts.pr._commit_fixes", return_value=committed),
         patch("llm_prompts.pr._push") as push,
+        patch("llm_prompts.pr.review_key", return_value="fixed diff"),
+        patch("llm_prompts.pr.add_review", recorded or MagicMock()),
     ):
         clean = pr.review_and_fix(Path("/wt"), 7, "feat/x", "origin/main", after)
     return clean, asked, push
@@ -254,9 +257,13 @@ def test_the_brief_tells_the_reviewer_the_verdict_format() -> None:
 
 
 def test_findings_are_fixed_reviewed_again_and_pushed_once_clean() -> None:
+    recorded = MagicMock()
     clean, asked, push = _review(
-        ["1. a.py:1 (high) fix it", "fixed", "OUTCOME review\nCLEAN"]
+        ["1. a.py:1 (high) fix it", "fixed", "OUTCOME review\nCLEAN"],
+        recorded=recorded,
     )
+
+    recorded.assert_called_once_with(Path("/wt"), "fixed diff")
 
     assert clean
     assert "Earlier findings:\n1. a.py:1" in asked.call_args_list[2].args[2]

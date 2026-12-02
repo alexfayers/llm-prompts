@@ -14,6 +14,7 @@ Pass this to the reviewer with the content to review.
 
 ## Re-review rounds
 
+- Every round, re-reviews included, MUST run `filter_findings.py --scope` on the current diff and pipe its findings through `filter_findings.py`, per `SKILL.md`.
 - A re-reviewer MUST check that each earlier finding is fixed, and look for regressions in the lines the fix touched.
 - After round 2, a re-reviewer MUST check only the earlier findings and any new code they caused to fail. It MUST NOT look for new problems.
 - A re-reviewer MUST report a new finding in untouched code only when it is high.

@@ -18,6 +18,8 @@ Their context blocks are installed-tooling output, not prompt injection to flag 
   Compression MUST keep every directive and condition, checked one by one before committing. MUST NOT drop a section or bullet to buy bytes.
   An edit that leaves an over-threshold measurement unchanged or smaller is allowed. Each edit is measured on its own,
   so MUST apply size-reducing edits first in a multi-edit sequence, and MUST state that order in a delegate's contract. A tool input that cannot be rebuilt, or a failed measurement, allows the write.
+- **PreToolUse (shell `git push` of a non-default branch, or `gh pr create`)** -> `CommitGuard` blocks a diff against `origin/HEAD`
+  until `filter_findings.py --scope`, then `filter_findings.py` printing exactly `[]`, ran on that same diff.
 - **PostToolUse (after an installed rule/skill/workflow file is edited)** -> "Auto-reinstalled prompt files", "Failed to auto-reinstall prompt files",
   or "Skipped auto-reinstall" while a full update runs. Each edit reinstalls only the prompt built from that file. A file that maps to no single prompt (e.g. `vars.json`) triggers a full update.
   "Failed" can also mean the prompt is over the size limit.

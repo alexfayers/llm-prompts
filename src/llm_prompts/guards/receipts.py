@@ -9,12 +9,16 @@ import os
 import subprocess
 import uuid
 from collections.abc import Callable, Iterable
+from functools import partial
 from pathlib import Path
 
 from .. import home
 from ..jsonfile import write_json_atomic
 
 PROBE_TIMEOUT_SECONDS = 5
+REVIEWED = "\0reviewed"
+REVIEW_SCOPED = "\0review scoped"
+_REVIEWS_KEPT = 64
 
 
 def _git(toplevel: Path, *args: str) -> str | None:
@@ -79,6 +83,73 @@ def tree_fingerprint(toplevel: Path, tools: Iterable[str] = ()) -> str:
             continue
         digest.update(os.fsencode(name) + b"\0" + hashlib.sha256(content).digest())
     return digest.hexdigest()
+
+
+def review_key(toplevel: Path, rev: str = "HEAD") -> str:
+    """Return the stable patch-id of the diff from the merge-base of `origin/HEAD` and the revision to it, "" for an empty diff, or a random value where git fails."""
+    base = _git(toplevel, "merge-base", "origin/HEAD", rev)
+    diff = base and subprocess.run(
+        ["git", "-C", str(toplevel), "diff", base.strip(), rev],
+        capture_output=True,
+        check=False,
+    )
+    if not diff or diff.returncode:
+        return uuid.uuid4().hex
+    if not diff.stdout:
+        return ""
+    patch = subprocess.run(
+        ["git", "-C", str(toplevel), "patch-id", "--stable"],
+        input=diff.stdout,
+        capture_output=True,
+        check=False,
+    )
+    ids = os.fsdecode(patch.stdout).split()
+    return ids[0] if patch.returncode == 0 and ids else uuid.uuid4().hex
+
+
+def review_store(toplevel: Path) -> Path:
+    """Return the git common dir of the repo, which keys its reviews so its worktrees share them."""
+    common = _git(toplevel, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    return Path(common.strip()) if common else toplevel
+
+
+def _add_id(key: str, old: str | None) -> str:
+    """Return the stored list of review keys with ``key`` added last, keeping the latest ones."""
+    ids = [id_ for id_ in json.loads(old or "[]") if id_ != key]
+    return json.dumps([*ids, key][-_REVIEWS_KEPT:])
+
+
+def _drop_id(key: str, old: str | None) -> str:
+    """Return the stored list of review keys without ``key``."""
+    return json.dumps([id_ for id_ in json.loads(old or "[]") if id_ != key])
+
+
+def add_review(toplevel: Path, key: str, command: str = REVIEWED) -> None:
+    """Store the review key under the command for the repo and its worktrees."""
+    ReceiptStore().update(review_store(toplevel), command, partial(_add_id, key))
+
+
+def take_review(toplevel: Path, key: str, command: str) -> bool:
+    """Remove the review key stored under the command for the repo, and report whether it was there."""
+    old = ReceiptStore().update(review_store(toplevel), command, partial(_drop_id, key))
+    return key in json.loads(old or "[]")
+
+
+def reviewed(toplevel: Path, rev: str = "HEAD") -> bool:
+    """Report whether the revision's diff against `origin/HEAD` is empty or had a clean review.
+
+    shortcut: a repo without `origin/HEAD` counts as reviewed, upgrade when such a repo pushes PRs unreviewed.
+    """
+    if _git(toplevel, "rev-parse", "--verify", "-q", "origin/HEAD") is None:
+        return True
+    key = review_key(toplevel, rev)
+    stored = ReceiptStore().stored(review_store(toplevel), REVIEWED)
+    return not key or key in json.loads(stored or "[]")
+
+
+def review_block(action: str) -> str:
+    """Return the block for an action on a diff without a clean review."""
+    return f"MUST run the pr-review skill and see filter_findings.py print [] on this diff before {action}. Ask the user if the loop stopped without CLEAN."
 
 
 def _key(toplevel: Path, command: str) -> str:

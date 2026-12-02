@@ -31,6 +31,7 @@ from llm_prompts.contribute import (
     pr_title,
 )
 from llm_prompts.exit_reason import Reason
+from llm_prompts.guards.receipts import add_review, review_key
 from llm_prompts.worktrees import Link, WorktreeEntry, load_entries
 
 pytestmark = pytest.mark.real_io
@@ -1952,6 +1953,34 @@ def test_sync_adopts_an_existing_pr_at_the_review_limit(
 
     assert project.gh_calls("pr", "create") == []
     assert [e.pr for e in project.entries()] == [7]
+
+
+def test_sync_in_a_pi_session_pushes_only_a_reviewed_diff(
+    project: Project,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("CLINE_HOOKS_FRONTEND", "pi")
+    git(
+        project.repo,
+        "symbolic-ref",
+        "refs/remotes/origin/HEAD",
+        "refs/remotes/origin/main",
+    )
+    project.worktree("feat/a", "feat: a")
+    project.run(branch="feat/a")
+    project.run(ready="feat/a")
+    capsys.readouterr()
+
+    assert project.run(apply=True) != 0
+
+    assert project.remote_branches() == []
+    assert "MUST run the pr-review skill" in capsys.readouterr().out
+    add_review(project.repo, review_key(project.repo, "feat/a"))
+
+    assert project.run(apply=True) == 0
+
+    assert project.remote_branches() == [_remote("feat/a")]
 
 
 def test_a_recorded_why_fills_the_pr_body_sync_opens(project: Project) -> None:
