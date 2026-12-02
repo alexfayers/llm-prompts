@@ -111,7 +111,7 @@
 | src/llm\_prompts/watch/core/store.py                                     |       61 |        1 |     98% |        43 |
 | src/llm\_prompts/watch/sources/\_\_init\_\_.py                           |        0 |        0 |    100% |           |
 | src/llm\_prompts/watch/sources/command.py                                |       36 |        1 |     97% |        55 |
-| src/llm\_prompts/watch/sources/github\_pr.py                             |      222 |        9 |     96% |72, 119, 140, 234-238, 243 |
+| src/llm\_prompts/watch/sources/github\_pr.py                             |      241 |        5 |     98% |77, 124, 145, 245, 247 |
 | src/llm\_prompts/watch/sources/github\_triage.py                         |      107 |        6 |     94% |136, 164, 241, 252-253, 255 |
 | src/llm\_prompts/watch/sources/rest.py                                   |       20 |        2 |     90% |     27-28 |
 | src/llm\_prompts/worktrees.py                                            |       90 |        3 |     97% |121, 150-151 |
@@ -147,7 +147,7 @@
 | tests/benchmark/test\_bench\_types.py                                    |       21 |        0 |    100% |           |
 | tests/benchmark/test\_bench\_variant.py                                  |      301 |        1 |     99% |       541 |
 | tests/benchmark/traces.py                                                |        3 |        0 |    100% |           |
-| tests/conftest.py                                                        |      509 |       26 |     95% |178, 320-321, 324, 327, 330, 335, 391, 474-485, 490-492, 510-511, 525, 602-606, 698, 907, 947, 957, 1144, 1152 |
+| tests/conftest.py                                                        |      513 |       26 |     95% |180, 322-323, 326, 329, 332, 343, 399, 482-493, 498-500, 518-519, 533, 610-614, 706, 915, 955, 965, 1152, 1160 |
 | tests/test\_auto\_update.py                                              |      232 |        0 |    100% |           |
 | tests/test\_build\_wave.py                                               |      282 |        1 |     99% |       112 |
 | tests/test\_check\_reduction\_script.py                                  |       61 |        0 |    100% |           |
@@ -215,12 +215,12 @@
 | tests/test\_uninstall.py                                                 |      186 |        0 |    100% |           |
 | tests/test\_worker\_share.py                                             |       74 |        0 |    100% |           |
 | tests/test\_worktrees.py                                                 |       82 |        0 |    100% |           |
-| tests/watch/sources/test\_github\_pr.py                                  |      361 |        0 |    100% |           |
+| tests/watch/sources/test\_github\_pr.py                                  |      394 |        0 |    100% |           |
 | tests/watch/sources/test\_github\_triage.py                              |       92 |        0 |    100% |           |
 | tests/watch/test\_runner.py                                              |      120 |        0 |    100% |           |
-| tests/watch/test\_watch\_cli.py                                          |       59 |        0 |    100% |           |
+| tests/watch/test\_watch\_cli.py                                          |       54 |        0 |    100% |           |
 | tests/worker\_share.py                                                   |       54 |        1 |     98% |        21 |
-| **TOTAL**                                                                | **42102** |  **804** | **98%** |           |
+| **TOTAL**                                                                | **42153** |  **800** | **98%** |           |
 
 
 ## Setup coverage badge
