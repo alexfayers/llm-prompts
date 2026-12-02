@@ -46,6 +46,12 @@ _AUTO_UPDATE_STARTED = (
     "llm-prompts is updating in the background. "
     "Reload once it finishes to use the new version."
 )
+_AUTO_UPDATE_SKIPPED = {
+    "session": "a live agent session holds its checkout. "
+    "Run `llm-prompts update` once that session ends.",
+    "local-changes": "its checkout has local edits or commits. Run `llm-prompts update`.",
+    "check-failed": "its update check failed. Run `llm-prompts update`.",
+}
 _HEADLESS_ENTRYPOINTS = frozenset({"sdk-cli", "sdk-ts", "sdk-py"})
 _REFRESH = (
     "import sys; from llm_prompts.hooks import refresh_update_check; "
@@ -388,15 +394,25 @@ def refresh_update_check(stamp: str) -> None:
             ]
             if failures:
                 run.check_failed_source = _reported_source(failures[0].source)
+            blocked_source = ""
             if failures and (not updates or not all(f.source for f in failures)):
                 run.auto_update = "check-failed"
-            else:
+                names = {next(iter(f.source), "") for f in failures}
+                blocked_source = names.pop() if len(names) == 1 else ""
+            elif messages:
                 held = sorted({_hold_name(f.source) for f in failures})
-                run.auto_update = (
-                    _start_auto_update(fingerprint, held) if messages else "no-update"
+                run.auto_update, blocked_source = _start_auto_update(fingerprint, held)
+            else:
+                run.auto_update = "no-update"
+            if run.auto_update == "started":
+                messages = [*messages, _AUTO_UPDATE_STARTED]
+            elif reason := _AUTO_UPDATE_SKIPPED.get(run.auto_update):
+                note = (
+                    f"[{blocked_source}] auto-update skipped: {reason}"
+                    if blocked_source
+                    else f"Auto-update skipped: {reason}"
                 )
-                if run.auto_update == "started":
-                    messages = [*messages, _AUTO_UPDATE_STARTED]
+                messages = [*messages, note]
             debouncer.store_notice(messages, fingerprint)
 
 
@@ -414,10 +430,10 @@ def _reported_source(identity: list[str]) -> str:
     return identity[0] if identity and identity[0] in TRACKED else "overlay"
 
 
-def _start_auto_update(fingerprint: str, held: list[str]) -> str:
+def _start_auto_update(fingerprint: str, held: list[str]) -> tuple[str, str]:
     """Start the automatic update, holding the ``held`` sources at their installed versions.
 
-    Returns ``started`` or what blocked it, logging instead of raising.
+    Returns ``started`` or what blocked it, with the source it names, logging instead of raising.
     """
     from . import auto_update
 
@@ -425,7 +441,7 @@ def _start_auto_update(fingerprint: str, held: list[str]) -> str:
         return auto_update.start(fingerprint, held)
     except (Exception, SystemExit):
         logger.warning("Failed to start the automatic llm-prompts update")
-        return "error"
+        return "error", ""
 
 
 def _auto_update_failure(fingerprint: str) -> str | None:

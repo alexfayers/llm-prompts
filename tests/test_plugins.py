@@ -566,7 +566,9 @@ class TestPluginSourceMessages:
 
         messages = plugins.plugin_source_messages(plugin)
         assert len(messages) == 1
-        assert messages[0] == ("[p] update available:\n- second commit subject")
+        assert messages[0] == (
+            "[p] update available (aaaaaaa -> bbbbbbb, 1 commit):\n- second commit subject"
+        )
         (log,) = fake_subprocess.matching("log")
         assert "aaaaaaa..bbbbbbb" in log
 
@@ -625,7 +627,9 @@ class TestPluginSourceMessages:
 
         messages = plugins.plugin_source_messages(plugin, fetch=False)
 
-        assert messages == ["[p] update available:\n- second commit subject"]
+        assert messages == [
+            "[p] update available (aaaaaaa -> bbbbbbb, 1 commit):\n- second commit subject"
+        ]
         assert fake_subprocess.matching("ls-remote") == []
         assert fake_subprocess.matching("fetch") == []
         (log,) = fake_subprocess.matching("log")

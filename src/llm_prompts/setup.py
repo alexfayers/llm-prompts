@@ -115,8 +115,8 @@ def _format_update_message(
         subjects: Commit messages newer than the local commit, each a subject
             optionally followed by body lines, or ``None`` when the commit list
             could not be determined.
-        local: The local commit label, used only for the bare fallback message.
-        remote: The remote commit label, used only for the bare fallback message.
+        local: The local commit label, shown in the header with the commit count.
+        remote: The remote commit label, shown in the header with the commit count.
         cap: Maximum number of commits to list before truncating.
         release: The installed and available versions, shown in the header.
         changelog: The changelog URL, shown under the header.
@@ -129,14 +129,16 @@ def _format_update_message(
     """
     if release:
         local, remote = release
-    versions = f" ({local} -> {remote})" if local and remote else ""
-    links = [f"{_CHANGELOG_PREFIX}{changelog}"] if changelog else []
     entries = sections or subjects
+    count = len(entries or [])
+    commits = f", {count} commit{'s' * (count != 1)}" if count and not release else ""
+    versions = f" ({local} -> {remote}{commits})" if local and remote else ""
+    links = [f"{_CHANGELOG_PREFIX}{changelog}"] if changelog else []
     if not entries:
         return ["\n".join([f"[{name}] update available{versions}", *links])]
 
     shown = sections or entries[:cap]
-    lines = [f"[{name}] update available{versions if release else ''}:", *links]
+    lines = [f"[{name}] update available{versions}:", *links]
     lines.extend("- " + subject.replace("\n", "\n  ") for subject in shown)
     if len(entries) > len(shown):
         lines.append(f"... and {len(entries) - len(shown)} more")

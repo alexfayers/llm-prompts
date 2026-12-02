@@ -194,7 +194,9 @@ class TestRemoteSourceMessages:
             patch("llm_prompts.cli._remote_changes", return_value=(["Add X"], "")),
         ):
             result = _remote_source_messages("pkg", "git+https://x.io/r.git", "main")
-        assert result == ["[pkg] update available:\n- Add X"]
+        assert result == [
+            "[pkg] update available (abc123aa -> def456bb, 1 commit):\n- Add X"
+        ]
         head.assert_called_once_with("https://x.io/r.git", "main")
 
     def test_new_release_tag_lists_versions_and_commit_subjects(
@@ -280,7 +282,12 @@ class TestRemoteSourceMessages:
             result = _remote_source_messages(
                 "pkg", "git+https://github.com/user/repo.git"
             )
-            assert result == [("[pkg] update available:\n- Add X\n- Fix Y")]
+            assert result == [
+                (
+                    "[pkg] update available (abc123aa -> def456bb, 2 commits):\n"
+                    "- Add X\n- Fix Y"
+                )
+            ]
 
     def test_update_available_falls_back_to_shas_when_clone_fails(self) -> None:
         with (
@@ -332,9 +339,13 @@ class TestLocalSourceMessages:
             "--pretty=format:%s%n%b%x1e",
             stdout=fake_subprocess.log_lines("Add A\n\n* Add A2", "Fix B", "Tweak C"),
         )
+        fake_subprocess.on("rev-parse", "--short=8", stdout="abc123aa\ndef456bb\n")
         result = _local_source_messages("core", str(tmp_path))
         assert result == [
-            ("[core] update available:\n- Add A\n  * Add A2\n- Fix B\n- Tweak C")
+            (
+                "[core] update available (abc123aa -> def456bb, 3 commits):\n"
+                "- Add A\n  * Add A2\n- Fix B\n- Tweak C"
+            )
         ]
 
     def test_new_release_lists_its_changelog_sections_under_a_github_link(
