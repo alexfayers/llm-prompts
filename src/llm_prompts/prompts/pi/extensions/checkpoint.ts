@@ -3,6 +3,7 @@
 // Once per run it also names the mark or tool call to rewind to, when the run's tokens cost more to carry than a rewind costs.
 // Config: settings.json llmPrompts.checkpoint.shape (set to "result" to carry the fold in the rewind tool result instead of a separate message)
 // Config: settings.json llmPrompts.checkpoint.nudgeTokens (tool-result tokens per nudge, default 10000)
+// Config: settings.json llmPrompts.checkpoint.ceilingTokens (context tokens at which a main session is told once to rewind, then compact, default 120000)
 // Env: PI_CONTEXT_CHECKPOINT_NUDGE (off stops the reminders in delegates, which PI_CONTEXT_CHILD marks), PI_CACHE_RETENTION (long prices cache writes at the one hour rate), AWS_BEDROCK_FORCE_CACHE (1 gives Bedrock models with no Claude name cache points)
 import { calculateCost, type Api, type Model, type Usage } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -76,11 +77,12 @@ function rawResults(messages: Message[]): string {
 }
 
 export const DEFAULT_NUDGE_TOKENS = 10_000;
+export const DEFAULT_CEILING_TOKENS = 120_000;
 
 const textTokens = (content: { type: string; text?: string }[]) =>
 	Math.ceil(content.reduce((sum, block) => sum + (block.type === "text" ? (block.text?.length ?? 0) : 0), 0) / 4);
 
-type Settings = { shape?: string; nudgeTokens?: number };
+type Settings = { shape?: string; nudgeTokens?: number; ceilingTokens?: number };
 const readSettings = (pi: ExtensionAPI): Settings | undefined => (pi.getSettings() as { llmPrompts?: { checkpoint?: Settings } }).llmPrompts?.checkpoint;
 
 /**
@@ -144,6 +146,7 @@ function nudge(pi: ExtensionAPI) {
 	let calls = 0;
 	let tokens = 0;
 	let nudgedAt = 0;
+	let ceilingNudged = false;
 	let markName: string | undefined;
 	let suggested = false;
 	let results = new Map<string, number>();
@@ -170,9 +173,16 @@ function nudge(pi: ExtensionAPI) {
 		const plan = !suggested && model && calls >= MIN_RUN_CALLS ? rewindPlan(ctx.sessionManager.buildSessionProjection().entries as unknown as Projected[], markName, results) : undefined;
 		const longRetention = process.env.PI_CACHE_RETENTION === "long";
 		const forceCache = model && plan && plan.calls >= MIN_RUN_CALLS && longRetention && model.api === "bedrock-converse-stream" && (await bedrockForcesCache(ctx, model));
-		if (model && plan && plan.calls >= MIN_RUN_CALLS && rewindPays(model, plan.tokens, ctx.getContextUsage?.()?.tokens ?? 0, longRetention, forceCache === true)) {
+		const contextTokens = ctx.getContextUsage?.()?.tokens ?? 0;
+		const rewindNudge = model && plan && plan.calls >= MIN_RUN_CALLS && rewindPays(model, plan.tokens, contextTokens, longRetention, forceCache === true);
+		if (rewindNudge) {
 			suggested = true;
 			lines.push(`[checkpoint] rewind to ${JSON.stringify(plan.target)}: ${plan.calls} calls, ~${Math.round(plan.tokens / 1000)}K tokens that every later request would carry. checkpoint rewind with a summary costs less.`);
+		}
+		if (contextTokens < (readSettings(pi)?.ceilingTokens || DEFAULT_CEILING_TOKENS)) ceilingNudged = false;
+		else if (!ceilingNudged && !rewindNudge && !process.env.PI_CONTEXT_CHILD) {
+			ceilingNudged = true;
+			lines.push("[checkpoint] The context is past its ceiling. checkpoint rewind finished detours, then compact_now at the next task boundary.");
 		}
 		if (lines.length) return { content: [...event.content, ...lines.map((text) => ({ type: "text" as const, text }))], structuredContent: event.structuredContent };
 	});
