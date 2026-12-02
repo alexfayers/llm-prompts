@@ -20,6 +20,7 @@ const LOW_CACHE = 0.8;
 const CALL_CHARS = 40;
 
 const WIDGET_KEY = "pi-context-forks";
+const COLLAPSE_SHORTCUT = "ctrl+shift+b";
 const SNIPPET = 60;
 const WATCH_COMMAND = /\bllm-prompts watch\b/;
 const showsUi = (ctx: Pick<ExtensionContext, "hasUI">): boolean => ctx.hasUI && !process.env.PI_CONTEXT_CHILD;
@@ -120,6 +121,8 @@ export class LiveView {
 
 	private registry: Registry;
 	private modelRegistry: ExtensionContext["modelRegistry"] | undefined;
+	/** Whether the widget shows one summary line in place of the fork rows. */
+	collapsed = false;
 	/** The context window shown against each fork's context size, for a run sharing main's model. */
 	window: number | undefined;
 
@@ -160,8 +163,17 @@ export class LiveView {
 		const parentOf = (run: Run): Run | undefined => (run.from && sourceOf(run)) || pool.find((other) => other.id === run.owner);
 		const shown = new Set<Run>([...live, ...members.filter(isLive)]);
 		for (const run of shown) for (let parent = parentOf(run); parent && !shown.has(parent); parent = parentOf(parent)) shown.add(parent);
-		const frame = SPINNER[Math.floor(now / CLOCK_MS) % SPINNER.length];
 		const fit = (line: string) => (Number.isFinite(width) ? truncateToWidth(line, width) : line);
+		if (this.collapsed) {
+			const running = [...shown].filter(isLive);
+			const roles = [...new Set(running.map((run) => run.role))].map((role) => {
+				const count = running.filter((run) => run.role === role).length;
+				return `${count} ${role}${count === 1 ? "" : "s"}`;
+			});
+			const parts = [running.length ? `${running.length} fork${running.length === 1 ? "" : "s"} running: ${roles.join(", ")}` : "", unread.length ? summaryRow(unread, now, paint) : "", paint.fg("dim", `${COLLAPSE_SHORTCUT} expands`)];
+			return [fit(parts.filter(Boolean).join(paint.fg("dim", " · ")))];
+		}
+		const frame = SPINNER[Math.floor(now / CLOCK_MS) % SPINNER.length];
 		const row = (run: Run, prefix: string): string => {
 			if (!isLive(run)) return fit(paint.fg("dim", `${prefix}${FINISH_GLYPH[run.state] ?? "\u2717"} ${run.name} ${roleTag(run, PLAIN)} ${run.state}`));
 			const activity = this.activity.get(run.id);
@@ -261,4 +273,11 @@ export function registerLiveView(pi: ExtensionAPI, view: LiveView) {
 	pi.on("session_start", (_event, ctx) => view.bind(ctx));
 	pi.on("turn_end", () => view.refresh());
 	pi.on("session_shutdown", () => view.release());
+	pi.registerShortcut(COLLAPSE_SHORTCUT, {
+		description: "Collapse or expand the background fork list",
+		handler: () => {
+			view.collapsed = !view.collapsed;
+			view.refresh();
+		},
+	});
 }
