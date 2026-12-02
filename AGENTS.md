@@ -8,7 +8,7 @@ Rules shared by every repo, such as commits, PRs and Copilot review, are in [.gi
 - `uv sync` installs the dev environment, with cline-hooks from GitHub (`[tool.uv.sources]` in `pyproject.toml`).
 - `just` runs the lint, type checks and tests that the `justfile` lists. It needs just 1.47.1 or newer.
 - Run `just` before every commit. CI runs the same checks on every push and PR.
-- A fix for a user-facing problem MUST add a test that fails without the fix.
+- A code fix for a user-facing problem MUST add a test that fails without the fix. Wording changes in `src/llm_prompts/prompts/` need no test.
 
 ## Prompt sources
 
