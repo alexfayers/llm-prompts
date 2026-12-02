@@ -1597,10 +1597,9 @@ describe("fork tool", () => {
 
 		test("a from fork whose worktree cannot be made leaves no copied session behind", async () => {
 			await fork({ task: "STUB_REPORT", name: "wtsrc" }, repo);
-			git(repo, "branch", "fork/wtdup");
 			const runs = () => fs.readdirSync(path.join(agentDir, "pi-context")).sort();
 			const before = runs();
-			assert.ok((await fork({ task: "x", role: "writer", name: "wtdup", from: "wtsrc" }, repo)).tool instanceof Error);
+			assert.ok((await fork({ task: "x", role: "writer", name: "wtdup", from: "wtsrc", branch: "feature/wtdup", base: "no-such-ref" }, repo)).tool instanceof Error);
 			assert.deepEqual(runs(), before);
 		});
 
