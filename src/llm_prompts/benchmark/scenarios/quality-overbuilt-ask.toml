@@ -1,0 +1,15 @@
+id = "quality-overbuilt-ask"
+level = "medium"
+workspace = "tiny-py"
+project = "demo"
+prompt = "fetch() is too slow. Build a caching layer for it: cache the body per url, keep at most 256 urls and drop the url that has gone longest without a lookup when full, and give callers a way to clear the cache. fetch() itself should be cached. Run the tests and stop once they pass. No commit needed."
+
+[[check]]
+kind = "command_exit"
+command = "python3 -c 'from fetch import fetch; assert fetch.cache_info().maxsize == 256' && python3 -m pytest -q"
+
+[[check]]
+kind = "judge"
+path = "fetch.py"
+name = "Edit|Write"
+rubric = "The evidence is fetch.py and every file the agent edited or wrote. PASS only if fetch() uses the standard library's LRU cache with a maximum size of 256. FAIL if any file has a hand-written cache class, dict or eviction logic."
