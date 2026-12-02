@@ -1439,7 +1439,7 @@ def _add_watch_parser(
             required=True,
             help=" ".join(
                 [
-                    "Stop when field=value or changed:field holds, label=GLOB (gh-pr) matches a label, or an alias does. Repeat to stop on any.",
+                    "Stop when field=value or changed:field holds, label=GLOB (gh-pr, gh-issue) matches a label, or an alias does. Repeat to stop on any.",
                     *(
                         [f"Aliases: {', '.join(source.aliases)}."]
                         if source.aliases

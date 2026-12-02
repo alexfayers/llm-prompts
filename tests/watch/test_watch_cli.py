@@ -117,6 +117,13 @@ def test_cli_help_lists_the_values_each_field_takes(
     )
 
 
+def test_cli_gh_issue_filters_need_a_repo_to_list_in(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with pytest.raises(SystemExit, match="need --repo"):
+        run_cli(monkeypatch, "gh-issue", "--assignee", "@me", "--until", "closed")
+
+
 def test_cli_exits_1_on_a_value_a_field_never_takes_before_any_pr_is_found(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
