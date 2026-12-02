@@ -261,6 +261,33 @@ describe("checkpoint nudge switched off in the main session", () => {
 	test("PI_CONTEXT_CHECKPOINT_NUDGE=off keeps the main session's nudge", async () => assert.equal(await nudgedOnce(), true));
 });
 
+const ceilingLine = (out: any) => out?.content?.some((block: { text?: string }) => block.text?.includes("compact_now")) ?? false;
+async function ceilingRun(usages: number[]) {
+	const ext = await loadExtension("checkpoint", { pi: { getSettings: () => ({}) } });
+	let tokens = 0;
+	const ctx = ext.makeCtx({ getContextUsage: () => ({ tokens }) } as any);
+	const outs = [];
+	for (const usage of usages) {
+		tokens = usage;
+		outs.push(ceilingLine(await ext.fire("tool_result", sized(0), ctx)));
+	}
+	return outs;
+}
+
+describe("context ceiling nudge", () => {
+	useEnv({ PI_CONTEXT_CHILD: undefined });
+
+	test("fires once at the crossing and again only after usage drops below and crosses again", async () => {
+		assert.deepEqual(await ceilingRun([100_000, 120_000, 130_000, 110_000, 125_000]), [false, true, false, false, true]);
+	});
+});
+
+describe("context ceiling nudge in a delegate", () => {
+	useEnv({ PI_CONTEXT_CHILD: "/handshake.json", PI_CONTEXT_CHECKPOINT_NUDGE: undefined });
+
+	test("never fires", async () => assert.deepEqual(await ceilingRun([130_000]), [false]));
+});
+
 describe("checkpoint rewind nudge", () => {
 	useEnv({ PI_CONTEXT_CHILD: undefined, PI_HERDSMAN_MAILBOX: undefined, PI_CACHE_RETENTION: undefined, AWS_BEDROCK_FORCE_CACHE: undefined });
 
@@ -318,6 +345,21 @@ describe("checkpoint rewind nudge", () => {
 		const { ext, ctx } = await run([1], 10);
 		await ext.fire("agent_start");
 		for (let i = 0; i < 6; i++) assert.deepEqual(fired([await ext.fire("tool_result", { ...sized(5000), toolCallId: `x${i}` }, { ...ctx, model: undefined })]), []);
+	});
+
+	test("the ceiling nudge waits for the next result when the rewind nudge fires", async () => {
+		const { ext, ctx } = await run([1], 10);
+		let tokens = 0;
+		const over = { ...ctx, getContextUsage: () => ({ tokens }) };
+		await ext.fire("agent_start");
+		await ext.fire("tool_result", markResult, over);
+		const outs = [];
+		for (let i = 0; i < 6; i++) {
+			tokens = i < 4 ? 0 : 200_000;
+			outs.push(await ext.fire("tool_result", { ...sized(1000), toolCallId: `x${i}` }, over));
+		}
+		assert.deepEqual(rewindLines(outs).map(Boolean), [false, false, false, false, true, false]);
+		assert.deepEqual(outs.map(ceilingLine), [false, false, false, false, false, true]);
 	});
 
 	test("names the call before the run when no mark opened it", async () => {
