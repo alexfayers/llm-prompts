@@ -1179,6 +1179,12 @@ def _restore(env: SharedEnv, env_dir: Path, snapshot: Path) -> None:
         return
     shutil.rmtree(trash, ignore_errors=True)
     _drop_snapshot(env_dir, snapshot)
+    for path in _entrypoint_paths(env_dir):
+        script = env_dir / "bin" / path.name
+        if script.exists() and not path.exists():
+            with contextlib.suppress(OSError):
+                path.unlink(missing_ok=True)
+                path.symlink_to(script)
     if (problem := _env_problem(env, env_dir)) is None:
         print(
             f"[{env.name}] Update failed, restored the previous env.", file=sys.stderr
