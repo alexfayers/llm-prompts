@@ -3,6 +3,7 @@ name: CI
 on:
   pull_request:
     types: [opened, synchronize, reopened]
+  merge_group:
   push:
     branches:
       - main
@@ -57,7 +58,8 @@ jobs:
       - uses: fayers-ai/ci/.github/actions/setup-just@main
       - run: uv sync --locked
       - run: just test
-      - uses: py-cov-action/python-coverage-comment-action@v4.7
+      - if: github.event_name != 'merge_group'
+        uses: py-cov-action/python-coverage-comment-action@v4.7
         with:
           GITHUB_TOKEN: ${{ github.token }}
           ANNOTATE_MISSING_LINES: true
@@ -116,7 +118,7 @@ jobs:
       repo: llm-prompts
 
   pi-pins:
-    if: github.event_name == 'pull_request' && github.head_ref != 'release-please--branches--main'
+    if: github.event_name != 'push' && github.head_ref != 'release-please--branches--main'
     runs-on: ubuntu-latest
     permissions:
       contents: read
