@@ -1,4 +1,4 @@
-// Queues a Herdr agent prompt that arrives while the user has a draft, so it does not join and submit the draft. A paste into a dialog while the main editor holds a draft can land in the main editor. On shutdown, unsent prompts go back into the editor and into a notice, which a fork or quit can still discard.
+// Queues a Herdr agent prompt that arrives while the user has a draft, so it does not join and submit the draft. On shutdown, unsent prompts go back into the editor and into a notice, which a fork or quit can still discard.
 // Env: HERDR_ENV (1 when running inside Herdr)
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
@@ -9,7 +9,7 @@ const ENTER = /^(?:\r|\x1b\[13(?:;1(?::1)?)?u)$/;
 
 export default function (pi: ExtensionAPI) {
 	let unsubscribe: (() => void) | undefined;
-	let held: { text: string; timer: ReturnType<typeof setTimeout> } | undefined;
+	let held: { text: string; draft: string; at: number } | undefined;
 	let queued: string[] = [];
 
 	const showStatus = (ctx: ExtensionContext) =>
@@ -19,11 +19,8 @@ export default function (pi: ExtensionAPI) {
 		queued = [];
 		showStatus(ctx);
 	};
-	const release = (ctx: ExtensionContext) => {
-		if (!held) return;
-		clearTimeout(held.timer);
-		ctx.ui.pasteToEditor(held.text);
-		held = undefined;
+	const sendWhenRunning = (ctx: ExtensionContext) => {
+		if (queued.length > 0 && !ctx.isIdle()) send(ctx);
 	};
 
 	pi.on("session_start", (_event, ctx) => {
@@ -31,21 +28,23 @@ export default function (pi: ExtensionAPI) {
 		unsubscribe = undefined;
 		if (ctx.mode !== "tui" || process.env.HERDR_ENV !== "1") return;
 		unsubscribe = ctx.ui.onTerminalInput((data) => {
-			if (held) {
-				if (!ENTER.test(data)) return void release(ctx);
-				clearTimeout(held.timer);
-				queued.push(held.text);
-				held = undefined;
-				if (ctx.isIdle()) showStatus(ctx);
-				else send(ctx);
-				return { consume: true };
+			const paste = held;
+			held = undefined;
+			if (paste && ENTER.test(data) && Date.now() - paste.at <= PASTE_WINDOW_MS) {
+				const now = ctx.ui.getEditorText();
+				if (now !== paste.draft) {
+					// shortcut: the restore puts the cursor at the end and expands [paste #N] markers inline, upgrade when pi exposes cursor and paste-marker APIs to extensions.
+					ctx.ui.setEditorText(paste.draft);
+					queued.push(paste.text);
+					showStatus(ctx);
+					sendWhenRunning(ctx);
+					return { consume: true };
+				}
 			}
 			const text = PASTE.exec(data)?.[1];
-			if (text !== undefined && ctx.ui.getEditorText() !== "") {
-				held = { text, timer: setTimeout(() => release(ctx), PASTE_WINDOW_MS) };
-				return { consume: true };
-			}
-			if (queued.length > 0 && !ENTER.test(data))
+			const draft = ctx.ui.getEditorText();
+			if (text !== undefined && draft !== "") held = { text, draft, at: Date.now() };
+			else if (queued.length > 0 && !ENTER.test(data))
 				setImmediate(() => {
 					if (unsubscribe && queued.length > 0 && ctx.isIdle() && ctx.ui.getEditorText() === "") send(ctx);
 				});
@@ -57,7 +56,7 @@ export default function (pi: ExtensionAPI) {
 	pi.on("session_shutdown", (_event, ctx) => {
 		unsubscribe?.();
 		unsubscribe = undefined;
-		release(ctx);
+		held = undefined;
 		if (queued.length === 0) return;
 		ctx.ui.setEditorText([ctx.ui.getEditorText(), ...queued].filter(Boolean).join("\n"));
 		ctx.ui.notify(`herdr-prompt-queue: unsent herdr prompt, put back in the editor:\n${queued.join("\n")}`, "warning");
