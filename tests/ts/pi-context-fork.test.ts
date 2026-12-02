@@ -12,12 +12,23 @@ import { childGuard, COLD_CARD, ROLES } from "../../src/llm_prompts/prompts/pi/e
 import { trackPrefix } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/bridge.ts";
 import { isLive, MAIN_TOOLS_WAIT, MEMBERS_FILE, registryOf, type Run } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/registry.ts";
 import { Background } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/background.ts";
-import { briefReason, coldArgs, coldLabel, KEEP_FINISHED_MS, registerFork, startCosts, WARM_FORK_MAX_TOKENS, resolveModel, seedEntries, summarizeSession, sweepFinished, NAMED_REF_MAX_CHARS, withNamedRefs, type Summarize } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/fork.ts";
+import { briefReason, coldArgs, coldLabel, KEEP_FINISHED_MS, maxWork, registerFork, startCosts, WARM_FORK_MAX_TOKENS, resolveModel, seedEntries, summarizeSession, sweepFinished, NAMED_REF_MAX_CHARS, withNamedRefs, type Summarize } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/fork.ts";
 import { LONG_CACHE_MS } from "../../src/llm_prompts/prompts/pi/extensions/context-fold.ts";
 
 const user = (id: string) => ({ type: "message", id, message: { role: "user", content: id } });
 const assistantCalling = (id: string, ...calls: string[]) => ({ type: "message", id, message: { role: "assistant", content: calls.map((call) => ({ type: "toolCall", id: call })) } });
 const result = (id: string, call: string) => ({ type: "message", id, message: { role: "toolResult", toolCallId: call } });
+
+describe("maxWork", () => {
+	test("reads maxWork of the installed forks.json, else defaults to 3", () => {
+		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "max-work-"));
+		assert.equal(maxWork(dir), 3);
+		fs.mkdirSync(path.join(dir, "pi-context"));
+		fs.writeFileSync(path.join(dir, "pi-context", "forks.json"), JSON.stringify({ maxWork: 5 }));
+		assert.equal(maxWork(dir), 5);
+		fs.rmSync(dir, { recursive: true });
+	});
+});
 
 describe("seedEntries", () => {
 	test("a call nested in another, like one from codemode, cuts before its parent's message", () => {

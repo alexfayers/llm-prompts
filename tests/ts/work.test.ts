@@ -1,0 +1,134 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { describe, test } from "node:test";
+import { loadExtension, useEnv } from "./helpers.ts";
+
+const storedFile = (agentDir: string, sessionId: string) =>
+	path.join(agentDir, "work", fs.readdirSync(path.join(agentDir, "work"), { recursive: true }).map(String).find((name) => name.endsWith(`${sessionId}.json`))!);
+
+async function load(maxWork = 2, agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "work-agent-"))) {
+	fs.mkdirSync(path.join(agentDir, "pi-context"), { recursive: true });
+	fs.writeFileSync(path.join(agentDir, "pi-context", "forks.json"), JSON.stringify({ maxWork }));
+	const ext = await loadExtension("work", { agentDir });
+	const widgets: (string[] | undefined)[] = [];
+	const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "work-repo-"));
+	const ctxFor = (sessionId: string) => ext.makeCtx({ cwd, ui: { notify: () => {}, setWidget: (_key: string, lines?: string[]) => widgets.push(lines) }, sessionManager: { getSessionId: () => sessionId, getBranch: () => [] } as any });
+	const ctx = ctxFor("s1");
+	const work = async (params: object, at = ctx) => (await ext.callTool("work", params, at)).content[0].text as string;
+	return { ext, ctx, ctxFor, work, widgets, agentDir, cwd };
+}
+
+describe("work", () => {
+	useEnv({ PI_CONTEXT_CHILD: undefined });
+
+	test("add starts asks up to the cap, then queues with the cap line", async () => {
+		const { work, widgets } = await load();
+		assert.match(await work({ action: "add", key: "a", text: "fix a" }), /started a \(1\/2\)/);
+		await work({ action: "add", key: "b", text: "fix b" });
+		assert.equal(await work({ action: "add", key: "c", text: "fix c" }), "We're already working on 2 things: a, b. I've queued c and will start it when one finishes.");
+		assert.deepEqual(widgets.at(-1), ["Work 2/2 - doing: a, b | queued: c"]);
+	});
+
+	test("done frees a slot and names the next queued ask, and start claims it", async () => {
+		const { work, widgets } = await load(1);
+		await work({ action: "add", key: "a", text: "fix a" });
+		await work({ action: "add", key: "b", text: "fix b" });
+		assert.match(await work({ action: "done", key: "a" }), /done a\. Next queued: b/);
+		assert.match(await work({ action: "start", key: "b" }), /started b \(1\/1\)/);
+		await assert.rejects(work({ action: "add", key: "b", text: "again" }), /already/);
+		await work({ action: "done", key: "b" });
+		assert.equal(widgets.at(-1), undefined);
+	});
+
+	test("start of a queued ask at the cap fails, wait frees the slot, and start of a waiting ask at the cap queues it first", async () => {
+		const { work, widgets } = await load(1);
+		await work({ action: "add", key: "a", text: "fix a" });
+		await work({ action: "add", key: "b", text: "fix b" });
+		await work({ action: "add", key: "c", text: "fix c" });
+		await assert.rejects(work({ action: "start", key: "b" }), /cap/);
+		assert.match(await work({ action: "wait", key: "a" }), /waiting on the user: a\. Next queued: b/);
+		await work({ action: "start", key: "b" });
+		assert.deepEqual(widgets.at(-1), ["Work 1/1 - doing: b | queued: c | waiting: a"]);
+		assert.equal(await work({ action: "start", key: "a" }), "We're already working on 1 things: b. I've queued a and will start it when one finishes.");
+		assert.match(await work({ action: "done", key: "b" }), /done b\. Next queued: a/);
+	});
+
+	test("drop of a doing ask names the next queued ask, and done of a queued ask at the cap names none", async () => {
+		const { work } = await load(1);
+		for (const key of ["a", "b", "c"]) await work({ action: "add", key, text: `fix ${key}` });
+		assert.equal(await work({ action: "done", key: "b" }), "done b.");
+		assert.match(await work({ action: "drop", key: "a" }), /dropped a\. Next queued: c/);
+	});
+
+	test("the cap is per session", async () => {
+		const { work, ctxFor } = await load(1);
+		await work({ action: "add", key: "a", text: "fix a" });
+		assert.match(await work({ action: "add", key: "b", text: "fix b" }, ctxFor("s2")), /started b/);
+	});
+
+	test("a new session is told of the open asks of an ended session, and start adopts them", async () => {
+		const { ext, work, ctxFor, agentDir } = await load();
+		await work({ action: "add", key: "a", text: "fix a" });
+		await work({ action: "add", key: "b", text: "fix b" });
+		await work({ action: "add", key: "c", text: "fix c" });
+		const stored = storedFile(agentDir, "s1");
+		fs.writeFileSync(stored, JSON.stringify({ ...JSON.parse(fs.readFileSync(stored, "utf8")), pid: 2 ** 22 + 1 }));
+		const next = ctxFor("s2");
+		await ext.fire("session_start", { reason: "startup" }, next);
+		const message = (await ext.fire("before_agent_start", { prompt: "hi" }, next))?.message;
+		assert.match(message.content, /Open work of ended sessions: doing a, b \| queued c/);
+		assert.equal(await ext.fire("before_agent_start", { prompt: "again" }, next), undefined);
+		assert.match(await work({ action: "start", key: "a" }, next), /started a/);
+		assert.doesNotMatch(await work({ action: "list" }, next), /fix b/);
+		assert.match(await work({ action: "start", key: "c" }, next), /started c/);
+	});
+
+	test("done and drop end an ended session's asks", async () => {
+		const { ext, work, ctxFor } = await load();
+		await work({ action: "add", key: "a", text: "fix a" });
+		await work({ action: "add", key: "b", text: "fix b" });
+		const next = ctxFor("s2");
+		assert.match(await work({ action: "done", key: "a" }, next), /^done a\./);
+		assert.match(await work({ action: "drop", key: "b" }, next), /^dropped b\./);
+		await ext.fire("session_start", { reason: "new" }, ctxFor("s3"));
+		assert.equal(await ext.fire("before_agent_start", { prompt: "hi" }, ctxFor("s3")), undefined);
+		assert.match(await work({ action: "list" }, next), /^done a: fix a$/);
+	});
+
+	test("a session file without a pid counts as ended", async () => {
+		const { ext, work, ctxFor, agentDir } = await load();
+		await work({ action: "add", key: "a", text: "fix a" });
+		const stored = storedFile(agentDir, "s1");
+		fs.writeFileSync(stored, JSON.stringify({ rows: JSON.parse(fs.readFileSync(stored, "utf8")).rows }));
+		const next = ctxFor("s2");
+		await ext.fire("session_start", { reason: "startup" }, next);
+		assert.match((await ext.fire("before_agent_start", { prompt: "hi" }, next))?.message.content, /Open work of ended sessions: doing a/);
+	});
+
+	test("a live session's asks are not offered for adoption", async () => {
+		const { ext, work, ctxFor, agentDir } = await load();
+		await work({ action: "add", key: "a", text: "fix a" });
+		const stored = storedFile(agentDir, "s1");
+		fs.writeFileSync(stored, JSON.stringify({ ...JSON.parse(fs.readFileSync(stored, "utf8")), pid: process.ppid }));
+		const next = ctxFor("s2");
+		await ext.fire("session_start", { reason: "startup" }, next);
+		assert.equal(await ext.fire("before_agent_start", { prompt: "hi" }, next), undefined);
+		await assert.rejects(work({ action: "start", key: "a" }, next), /unknown/);
+	});
+
+	test("an earlier session of this process counts as ended", async () => {
+		const { ext, work, ctxFor } = await load();
+		await work({ action: "add", key: "a", text: "fix a" });
+		const next = ctxFor("s2");
+		await ext.fire("session_start", { reason: "new" }, next);
+		assert.match((await ext.fire("before_agent_start", { prompt: "hi" }, next))?.message.content, /doing a/);
+	});
+
+	test("a delegate tracks no asks", async () => {
+		process.env.PI_CONTEXT_CHILD = "/handshake.json";
+		const { ext } = await load();
+		assert.equal(ext.tools.work, undefined);
+	});
+});

@@ -1,0 +1,193 @@
+// Tracks the user's asks of this session in a file with a cap on how many are in progress, shows them above the editor, and offers a new session the open asks of ended sessions in the same repo.
+// Config: maxWork in pi-context/forks.json (see pi-context/fork.ts). Asks are stored in work/<sha1 of the git toplevel>/<session id>.json in the pi agent directory.
+// Env: PI_CONTEXT_CHILD (set in a delegate, which tracks no asks)
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
+import { maxWork } from "./pi-context/fork.ts";
+
+const WIDGET_KEY = "work";
+const PICKUP_TYPE = "work-pickup";
+const KEY_PATTERN = /^[a-z0-9][a-z0-9._-]{0,39}$/;
+const DONE_KEEP_MS = 24 * 60 * 60 * 1000;
+const STATUSES = ["doing", "queued", "waiting"] as const;
+
+type Status = (typeof STATUSES)[number] | "done";
+export type WorkRow = { key: string; text: string; task?: string; status: Status; at: number };
+type WorkFile = { pid: number; rows: WorkRow[] };
+type Session = Pick<ExtensionContext, "cwd" | "sessionManager">;
+
+const toplevels = new Map<string, string>();
+const toplevel = (cwd: string) => {
+	if (!toplevels.has(cwd)) {
+		let top = path.resolve(cwd);
+		try {
+			top = execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || top;
+		} catch {}
+		toplevels.set(cwd, top);
+	}
+	return toplevels.get(cwd)!;
+};
+const repoDir = (cwd: string) => path.join(getAgentDir(), "work", createHash("sha1").update(toplevel(cwd)).digest("hex"));
+const fileOf = (cwd: string, sessionId: string) => path.join(repoDir(cwd), `${sessionId}.json`);
+
+function readFile(file: string): WorkFile {
+	try {
+		const parsed = JSON.parse(fs.readFileSync(file, "utf8")) as Partial<WorkFile>;
+		return { pid: parsed.pid ?? 0, rows: Array.isArray(parsed.rows) ? parsed.rows : [] };
+	} catch {
+		return { pid: 0, rows: [] };
+	}
+}
+
+function writeFile(file: string, rows: WorkRow[], pid = process.pid, now = Date.now()): void {
+	const kept = rows.filter((row) => row.status !== "done" || now - row.at < DONE_KEEP_MS);
+	if (!kept.length) return fs.rmSync(file, { force: true });
+	fs.mkdirSync(path.dirname(file), { recursive: true });
+	const temp = `${file}.${process.pid}.tmp`;
+	fs.writeFileSync(temp, `${JSON.stringify({ pid, rows: kept }, null, 2)}\n`);
+	fs.renameSync(temp, file);
+}
+
+const alive = (pid: number) => {
+	if (pid <= 0) return false;
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch (error) {
+		return (error as NodeJS.ErrnoException).code === "EPERM";
+	}
+};
+
+/** The asks of this session, in the order they were added. */
+export const sessionWork = ({ cwd, sessionManager }: Session): WorkRow[] => readFile(fileOf(cwd, sessionManager.getSessionId())).rows;
+
+/** The open asks in the files of other sessions of the same repo that have ended (an earlier session of this process, or one whose process is gone), with their files. */
+function endedWork({ cwd, sessionManager }: Session): (WorkFile & { file: string })[] {
+	const own = fileOf(cwd, sessionManager.getSessionId());
+	const dir = repoDir(cwd);
+	let names: string[] = [];
+	try {
+		names = fs.readdirSync(dir).filter((name) => name.endsWith(".json"));
+	} catch {}
+	return names
+		.map((name) => path.join(dir, name))
+		.filter((file) => file !== own)
+		.map((file) => ({ file, ...readFile(file) }))
+		.filter(({ pid, rows }) => (pid === process.pid || !alive(pid)) && rows.some((row) => row.status !== "done"));
+}
+
+const keysOf = (rows: WorkRow[], status: Status) => rows.filter((row) => row.status === status).map((row) => row.key);
+const active = (rows: WorkRow[]) => keysOf(rows, "doing").length;
+
+/** The asks grouped by status, as `doing: a, b | queued: c`, leaving out empty groups. */
+export const workGroups = (rows: WorkRow[]) =>
+	STATUSES.map((status) => [status, keysOf(rows, status)] as const)
+		.filter(([, keys]) => keys.length)
+		.map(([status, keys]) => `${status}: ${keys.join(", ")}`)
+		.join(" | ");
+
+const capLine = (rows: WorkRow[], key: string) =>
+	`We're already working on ${active(rows)} things: ${keysOf(rows, "doing").join(", ")}. I've queued ${key} and will start it when one finishes.`;
+
+function refresh(ctx: Session & Pick<ExtensionContext, "hasUI" | "ui">): void {
+	if (!ctx.hasUI) return;
+	const rows = sessionWork(ctx);
+	const groups = workGroups(rows);
+	ctx.ui.setWidget(WIDGET_KEY, groups ? [`Work ${active(rows)}/${maxWork()} - ${groups}`] : undefined);
+}
+
+function pickup(ctx: Session): string | undefined {
+	const ended = endedWork(ctx).flatMap(({ rows }) => rows);
+	if (!ended.length) return undefined;
+	const doing = keysOf(ended, "doing");
+	const rest = ["queued", "waiting"].map((status) => [status, keysOf(ended, status as Status)] as const).filter(([, keys]) => keys.length);
+	const groups = [...(doing.length ? [`doing ${doing.join(", ")}`] : []), ...rest.map(([status, keys]) => `${status} ${keys.join(", ")}`)].join(" | ");
+	return `Open work of ended sessions: ${groups}. MUST adopt each with \`work start\` or end it with \`work done\` or \`work drop\`, then start queued asks while a slot is free.`;
+}
+
+export default function (pi: ExtensionAPI) {
+	if (process.env.PI_CONTEXT_CHILD) return;
+	let offered = false;
+
+	pi.on("session_start", (_event, ctx) => {
+		offered = false;
+		refresh(ctx);
+	});
+
+	pi.on("before_agent_start", (_event, ctx) => {
+		if (offered) return undefined;
+		offered = true;
+		const content = pickup(ctx);
+		if (content) return { message: { customType: PICKUP_TYPE, content, display: false } };
+	});
+
+	pi.registerTool({
+		name: "work",
+		label: "Work",
+		description: `Track the user's asks of this session, at most the installed cap (maxWork) in progress. add <key> <text> [task] starts an ask, or queues it at the cap and returns the line to tell the user. start <key> claims a queued or waiting ask. start, done and drop also act on an ask an ended session left. done <key> ends an ask and names the next queued one. wait <key> marks an ask as blocked on the user. drop <key> removes it. list shows every ask.`,
+		parameters: Type.Object({
+			action: Type.Union([Type.Literal("add"), Type.Literal("start"), Type.Literal("done"), Type.Literal("wait"), Type.Literal("drop"), Type.Literal("list")]),
+			key: Type.Optional(Type.String({ description: "Short slug, such as fix-login. Required except for list" })),
+			text: Type.Optional(Type.String({ description: "What the user asked, for add" })),
+			task: Type.Optional(Type.String({ description: "The planned memory task/ name, for add" })),
+		}),
+		async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+			const file = fileOf(ctx.cwd, ctx.sessionManager.getSessionId());
+			const rows = readFile(file).rows;
+			const cap = maxWork();
+			const reply = (text: string) => {
+				refresh(ctx);
+				return { content: [{ type: "text" as const, text }], details: {} };
+			};
+			if (params.action === "list") return reply(rows.map((row) => `${row.status} ${row.key}: ${row.text}`).join("\n") || "no asks");
+			const key = params.key ?? "";
+			if (!KEY_PATTERN.test(key)) throw new Error(`key must match ${KEY_PATTERN}`);
+			let row = rows.find((candidate) => candidate.key === key);
+			const save = () => writeFile(file, rows);
+			if (params.action === "add") {
+				if (!params.text) throw new Error("add needs text");
+				if (row && row.status !== "done") throw new Error(`${key} is already ${row.status}`);
+				const status = active(rows) < cap ? "doing" : "queued";
+				rows.splice(row ? rows.indexOf(row) : rows.length, row ? 1 : 0, { key, text: params.text, ...(params.task ? { task: params.task } : {}), status, at: Date.now() });
+				save();
+				return reply(status === "doing" ? `started ${key} (${active(rows)}/${cap})` : capLine(rows, key));
+			}
+			const source = row || params.action === "wait" ? undefined : endedWork(ctx).find((ended) => ended.rows.some((candidate) => candidate.key === key && candidate.status !== "done"));
+			if (source) {
+				const adopted = source.rows.find((candidate) => candidate.key === key)!;
+				writeFile(source.file, source.rows.filter((candidate) => candidate !== adopted), source.pid);
+				if (params.action === "start") {
+					const status = active(rows) < cap ? "doing" : "queued";
+					rows.push({ ...adopted, status, at: Date.now() });
+					save();
+					return reply(status === "doing" ? `started ${key} (${active(rows)}/${cap})` : capLine(rows, key));
+				}
+				row = { ...adopted, status: "queued" };
+				rows.push(row);
+			}
+			if (!row) throw new Error(`unknown ask "${key}"`);
+			if (params.action === "drop") rows.splice(rows.indexOf(row), 1);
+			else if (params.action === "start") {
+				if (row.status !== "doing" && active(rows) >= cap) {
+					if (row.status === "queued") throw new Error(`at the cap of ${cap}: finish or wait an ask first`);
+					rows.splice(rows.indexOf(row), 1);
+					const first = rows.findIndex((candidate) => candidate.status === "queued");
+					rows.splice(first < 0 ? rows.length : first, 0, { ...row, status: "queued", at: Date.now() });
+					save();
+					return reply(capLine(rows, key));
+				}
+				row.status = "doing";
+			} else row.status = params.action === "done" ? "done" : "waiting";
+			row.at = Date.now();
+			save();
+			if (params.action === "start") return reply(`started ${key} (${active(rows)}/${cap})`);
+			const next = active(rows) < cap ? keysOf(rows, "queued")[0] : undefined;
+			return reply(`${params.action === "drop" ? "dropped" : params.action === "done" ? "done" : "waiting on the user:"} ${key}.${next ? ` Next queued: ${next}. Start it now.` : ""}`);
+		},
+	});
+}
