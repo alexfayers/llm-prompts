@@ -26,6 +26,7 @@ UNBLOCKED_STATUS = "unblocked"
 PAGE = "?per_page=100"
 REVIEW_CONFIG = ".github/review.json"
 BOOLEAN = ["true", "false"]
+GH_DEFAULT_REPO = "{owner}/{repo}"
 
 
 def _now() -> str:
@@ -40,6 +41,10 @@ def _job(run: dict[str, Any]) -> tuple[object, ...] | None:
     suite = (run.get("check_suite") or {}).get("id")
     external_id = run.get("external_id")
     return (run["name"], suite, external_id) if suite and external_id else None
+
+
+def _is_advisory_workflow(workflow_run: dict[str, Any]) -> bool:
+    return str(workflow_run.get("path", "")).split("@")[0] == ADVISORY_WORKFLOW
 
 
 def _order(run: dict[str, Any]) -> tuple[int, int]:
@@ -117,7 +122,7 @@ def _parse_target(text: str) -> tuple[str, int]:
     )
     if not match:
         raise argparse.ArgumentTypeError(f"invalid PR target '{text}'")
-    return match.group(1) or "{owner}/{repo}", int(match.group(2))
+    return match.group(1) or GH_DEFAULT_REPO, int(match.group(2))
 
 
 class GithubPrDiscovery:
@@ -179,7 +184,9 @@ class GithubPrSource:
     default_interval: ClassVar[float] = 30.0
     aliases: ClassVar[Mapping[str, Sequence[str]]] = {
         "merged": ["merged=true"],
-        "ci": ["ci=pass", "ci=fail"],
+        "ci": ["ci=pass", "ci=fail", "ci=approval"],
+        "ready": ["ready=true"],
+        "approval": ["ci=approval"],
         "update": ["changed:reviews"],
         "comments": ["changed:comments"],
         "conflicts": ["conflicts=true"],
@@ -191,8 +198,11 @@ class GithubPrSource:
         "state": ["OPEN", "CLOSED"],
         "merged": BOOLEAN,
         "approved": BOOLEAN,
-        "ci": ["pass", "fail", "pending", "none"],
+        "ci": ["pass", "fail", "pending", "approval", "none"],
         "conflicts": BOOLEAN,
+        "draft": BOOLEAN,
+        "auto_merge": BOOLEAN,
+        "ready": BOOLEAN,
     }
 
     def __init__(self, repo: str, number: int, head: str | None) -> None:
@@ -221,7 +231,7 @@ class GithubPrSource:
             "--repo",
             action="append",
             default=[],
-            help="owner/repo to list --author's PRs in. Repeat for several.",
+            help="owner/repo to list --author's PRs in, and, given once, the repo of bare PR numbers. Repeat for several.",
         )
         parser.add_argument(
             "--head",
@@ -235,7 +245,15 @@ class GithubPrSource:
             raise SystemExit("watch: --author needs --repo and --follow.")
         if not args.target and not args.author:
             raise SystemExit("watch: give a PR target or --author.")
-        return [cls(repo, number, args.head) for repo, number in args.target]
+        bare = GH_DEFAULT_REPO
+        if len(args.repo) == 1:
+            bare = args.repo[0]
+        elif args.repo and any(repo == GH_DEFAULT_REPO for repo, _ in args.target):
+            raise SystemExit("watch: with several --repo, give owner/repo#N.")
+        return [
+            cls(bare if repo == GH_DEFAULT_REPO else repo, number, args.head)
+            for repo, number in args.target
+        ]
 
     @classmethod
     def discoverer(cls, args: argparse.Namespace) -> GithubPrDiscovery | None:
@@ -334,7 +352,19 @@ class GithubPrSource:
             data, _ = self._get(f"repos/{self._repo}/actions/runs/{workflow_run[1]}")
         except WatchError:
             return False
-        return str(data.get("path", "")).split("@")[0] == ADVISORY_WORKFLOW
+        return _is_advisory_workflow(data)
+
+    def _awaits_approval(self, suite: dict[str, Any]) -> bool:
+        """Whether suite waits for a maintainer, outside the project automation workflow."""
+        if suite.get("conclusion") != "action_required":
+            return False
+        try:
+            data, _ = self._get(
+                f"repos/{self._repo}/actions/runs?check_suite_id={suite.get('id')}"
+            )
+        except WatchError:
+            return True
+        return not any(map(_is_advisory_workflow, data.get("workflow_runs", [])))
 
     def _with_attempt(self, run: dict[str, Any]) -> dict[str, Any]:
         """Tag run with its workflow run and attempt when each attempt has one job of its name."""
@@ -396,23 +426,24 @@ class GithubPrSource:
         if self._head and not sha.startswith(self._head):
             ci = "pending"
         else:
+            commit = f"repos/{self._repo}/commits/{sha}"
             runs = self._with_attempts(
                 [
                     run
                     for run in self._get_all(
-                        f"repos/{self._repo}/commits/{sha}/check-runs?filter=all&per_page=100",
-                        "check_runs",
+                        f"{commit}/check-runs?filter=all&per_page=100", "check_runs"
                     )
                     if not self._is_advisory(run)
                 ]
             )
-            ci = _ci(
-                runs,
-                self._get_all(
-                    f"repos/{self._repo}/commits/{sha}/status{PAGE}", "statuses"
-                ),
-                labels,
-            )
+            ci = _ci(runs, self._get_all(f"{commit}/status{PAGE}", "statuses"), labels)
+            if ci != "fail" and any(
+                self._awaits_approval(suite)
+                for suite in self._get_all(
+                    f"{commit}/check-suites{PAGE}", "check_suites"
+                )
+            ):
+                ci = "approval"
         return {
             "state": pull["state"].upper(),
             "merged": str(pull["merged"]).lower(),
@@ -423,4 +454,8 @@ class GithubPrSource:
             "ci": ci,
             "labels": ",".join(labels),
             "conflicts": str(pull.get("mergeable") is False).lower(),
+            "branch": pull["head"]["ref"],
+            "draft": str(bool(pull.get("draft"))).lower(),
+            "auto_merge": str(pull.get("auto_merge") is not None).lower(),
+            "ready": str(not pull.get("draft") and ci == "pass").lower(),
         }
