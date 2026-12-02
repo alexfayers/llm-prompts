@@ -357,6 +357,32 @@ class TestCommitGuard:
         )
         assert hook("PreShell", command=command) is None
 
+    def test_a_commit_skips_files_a_run_only_touched(
+        self, hook: RunHook, repo: Path
+    ) -> None:
+        def touch_justfile_and_fix_a() -> None:
+            os.utime(repo / "justfile", (0, 0))
+            (repo / "a.txt").write_text("fixed", encoding="utf-8")
+            (repo / "run.sh").chmod(0o755)
+
+        (repo / "run.sh").write_text("", encoding="utf-8")
+        subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+        ran(hook, "just", changes=touch_justfile_and_fix_a)
+        blocked = hook("PreShell", command="git commit -m x")
+        assert blocked is not None and "a.txt" in (blocked.block or "")
+        assert "run.sh" in (blocked.block or "")
+        assert "justfile" not in (blocked.block or "")
+
+    def test_a_commit_names_a_fix_that_only_changed_the_mode(
+        self, hook: RunHook, repo: Path
+    ) -> None:
+        (repo / "run.sh").write_text("", encoding="utf-8")
+        subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+        (repo / "run.sh").write_text("edited", encoding="utf-8")
+        ran(hook, "just", changes=lambda: (repo / "run.sh").chmod(0o755))
+        blocked = hook("PreShell", command="git commit -m x")
+        assert blocked is not None and "run.sh" in (blocked.block or "")
+
     @pytest.mark.parametrize(
         "lines",
         [
