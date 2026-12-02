@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, describe, test } from "node:test";
 import { loadExtension, useEnv } from "./helpers.ts";
+import { registryOf } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/registry.ts";
 import { replyText } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/reply.ts";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-context-reply-"));
@@ -43,10 +44,21 @@ describe("the reply tool", () => {
 		const ext = await delegate("reader");
 		const nudge = await settle(ext);
 		assert.equal(nudge.continue, true);
-		assert.match(nudge.entries[0].content, /Call reply/);
+		assert.match(nudge.entries[0].content, /call reply/);
 		assert.equal(await settle(ext), undefined);
 		await ext.fire("input", { text: "next" });
 		assert.equal((await settle(ext)).continue, true);
+	});
+
+	test("a delegate with a live member is not nudged", async () => {
+		const ext = await delegate("team");
+		const registry = registryOf();
+		registry.start({ id: "m", name: "m", role: "reader", state: "running", task: "t", startedAt: 1 });
+		try {
+			assert.equal(await settle(ext), undefined);
+		} finally {
+			registry.update("m", { state: "done" });
+		}
 	});
 
 	test("reply called with other tools in the same message returns an error result and does not end the turn", async () => {
