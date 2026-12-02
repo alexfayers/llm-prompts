@@ -66,7 +66,7 @@
 | src/llm\_prompts/guards/shell\_rules.py                                  |      131 |        5 |     96% |125, 181, 191-192, 230 |
 | src/llm\_prompts/handoff\_block.py                                       |       13 |        1 |     92% |        20 |
 | src/llm\_prompts/home.py                                                 |       99 |        7 |     93% |45, 123-124, 184-185, 200, 205 |
-| src/llm\_prompts/hooks.py                                                |      383 |       22 |     94% |95, 212, 225-226, 452, 455-456, 484-485, 511-513, 610, 618, 626-627, 689, 704-705, 724-726 |
+| src/llm\_prompts/hooks.py                                                |      385 |       22 |     94% |95, 212, 225-226, 458, 461-462, 490-491, 517-519, 615, 623, 631-632, 694, 709-710, 729-731 |
 | src/llm\_prompts/install.py                                              |     2524 |      127 |     95% |211, 611, 720, 730, 734-735, 1124, 1287-1289, 1341, 1344-1346, 1361, 1387, 1389, 1445-1446, 1610, 1619-1621, 1695, 1707, 1719, 1801-1802, 1884-1886, 2002, 2017-2018, 2100-2101, 2103, 2168, 2405-2406, 2474-2476, 2518, 2605-2607, 2914, 3051, 3110, 3466-3468, 3552, 3555, 3680-3695, 3705-3709, 3728-3735, 3787, 3866, 3875, 3944-3945, 3947-3948, 4000, 4004, 4140, 4383, 4422-4423, 4621, 4671, 4825-4838, 4851-4853, 5057, 5062, 5137-5140, 5207-5209, 5241, 5392, 5510, 5530-5531, 5721, 5783, 5785, 6223, 6227, 6240 |
 | src/llm\_prompts/jsonfile.py                                             |       23 |        0 |    100% |           |
 | src/llm\_prompts/main\_sync.py                                           |      605 |       24 |     96% |210, 253-254, 266, 381-382, 467, 609-610, 757, 832, 859-860, 1013, 1080, 1099-1100, 1118, 1135, 1148, 1152, 1188, 1253, 1319 |
@@ -99,7 +99,7 @@
 | src/llm\_prompts/size\_report.py                                         |      207 |        2 |     99% |  207, 209 |
 | src/llm\_prompts/skill\_injection.py                                     |       37 |        2 |     95% |    33, 36 |
 | src/llm\_prompts/squash\_subject.py                                      |        6 |        0 |    100% |           |
-| src/llm\_prompts/telemetry.py                                            |      174 |        2 |     99% |   445-446 |
+| src/llm\_prompts/telemetry.py                                            |      176 |        2 |     99% |   451-452 |
 | src/llm\_prompts/telemetry\_core.py                                      |      335 |       13 |     96% |78-79, 87-88, 227, 308-309, 496-497, 535-537, 620 |
 | src/llm\_prompts/tool\_paths.py                                          |       26 |        0 |    100% |           |
 | src/llm\_prompts/watch/\_\_init\_\_.py                                   |        0 |        0 |    100% |           |
@@ -169,7 +169,7 @@
 | tests/test\_github\_api.py                                               |      161 |        0 |    100% |           |
 | tests/test\_handoff\_block.py                                            |       14 |        0 |    100% |           |
 | tests/test\_home.py                                                      |      204 |        0 |    100% |           |
-| tests/test\_hooks.py                                                     |      877 |        0 |    100% |           |
+| tests/test\_hooks.py                                                     |      885 |        0 |    100% |           |
 | tests/test\_inspect\_range\_script.py                                    |       89 |        0 |    100% |           |
 | tests/test\_install.py                                                   |     1809 |        0 |    100% |           |
 | tests/test\_install\_agents.py                                           |      668 |        0 |    100% |           |
@@ -220,7 +220,7 @@
 | tests/watch/test\_runner.py                                              |      120 |        0 |    100% |           |
 | tests/watch/test\_watch\_cli.py                                          |       59 |        0 |    100% |           |
 | tests/worker\_share.py                                                   |       54 |        1 |     98% |        21 |
-| **TOTAL**                                                                | **41751** |  **797** | **98%** |           |
+| **TOTAL**                                                                | **41763** |  **797** | **98%** |           |
 
 
 ## Setup coverage badge
