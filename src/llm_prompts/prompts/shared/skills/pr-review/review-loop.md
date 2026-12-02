@@ -43,8 +43,9 @@ Pass this to the reviewer with the content to review.
 - Where a fix would add new state (a file, a lock or a journal), the fixer MUST first try a simpler design that removes the problem.
 - The caller MUST stop the review loop after 5 fix rounds, or once only edge cases remain.
 {% if AGENT == "pi" %}
-- Where a suitable warm fork exists and costs less than starting fresh, a fix round MUST resume the PR's writer, a re-review MUST resume the PR's last reviewer,
-  with `fork_resume`, and new parallel reviews MUST branch with `from` a finished brief, per `delegation.md`'s warm-fork rule. Otherwise start a fresh fork.
+- A re-review MUST `fork_resume` the PR's last reviewer, even when its cache has expired. Where `fork_resume` refuses it, or the last reviewer is not a fork, start a fresh fork.
+- Where a suitable warm fork exists and costs less than starting fresh, a fix round MUST resume the PR's writer with `fork_resume`,
+  and new parallel reviews MUST branch with `from` a finished brief, per `delegation.md`'s warm-fork rule. Otherwise start a fresh fork.
 {% endif %}
 - MUST set the repo's review label, or approve, only after a review of the current head comes back CLEAN.
   Reaching the fix-round limit is not a pass: MUST review again, and if it is still not CLEAN, escalate to the user.
