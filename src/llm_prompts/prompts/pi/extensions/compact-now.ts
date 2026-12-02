@@ -9,7 +9,7 @@ const PARAMETERS = Type.Object({
 });
 
 const CONTINUE_MESSAGE =
-	"Compaction finished. Before acting, re-read each in-progress memory `task/` entity the summary names. Then continue the task from the summary. If nothing is open, reply with one emoji.";
+	"Compaction finished. Before acting, re-read each in-progress memory `task/` entity the summary names. Then continue the task from the summary. If nothing is open, reply with one emoji. A delegate replies in its required format instead.";
 
 export default function (pi: ExtensionAPI) {
 	let pendingSummary: string | undefined;
