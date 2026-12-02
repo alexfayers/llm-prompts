@@ -20,7 +20,7 @@
 | src/llm\_prompts/benchmark/cell/prepare.py                               |      117 |        4 |     97% |     82-85 |
 | src/llm\_prompts/benchmark/cell/shared.py                                |       94 |        5 |     95% |64-65, 128-130 |
 | src/llm\_prompts/benchmark/cell/variants.py                              |      273 |       14 |     95% |63-64, 177, 203-204, 233, 387-388, 432, 469-472, 474 |
-| src/llm\_prompts/benchmark/command.py                                    |      237 |        1 |     99% |        95 |
+| src/llm\_prompts/benchmark/command.py                                    |      240 |        1 |     99% |        96 |
 | src/llm\_prompts/benchmark/fail\_fast.py                                 |       54 |        0 |    100% |           |
 | src/llm\_prompts/benchmark/guard/\_\_init\_\_.py                         |        0 |        0 |    100% |           |
 | src/llm\_prompts/benchmark/guard/claude.py                               |       26 |        1 |     96% |        64 |
@@ -46,7 +46,7 @@
 | src/llm\_prompts/benchmark/transient.py                                  |       41 |        0 |    100% |           |
 | src/llm\_prompts/benchmark/types.py                                      |      233 |        0 |    100% |           |
 | src/llm\_prompts/claude\_models.py                                       |       23 |        0 |    100% |           |
-| src/llm\_prompts/cli.py                                                  |      999 |       64 |     94% |125-126, 152-153, 160-173, 281-282, 302-307, 449, 752, 755, 780, 807, 845, 884, 1033, 1245-1247, 1260-1263, 1334-1343, 1972-1974, 1977-1983, 1995-1997, 2008-2014, 2024, 2029, 2041, 2275-2276, 2281 |
+| src/llm\_prompts/cli.py                                                  |      999 |       64 |     94% |125-126, 152-153, 160-173, 281-282, 302-307, 449, 752, 755, 780, 807, 845, 884, 1033, 1245-1247, 1260-1263, 1334-1343, 1976-1978, 1981-1987, 1999-2001, 2012-2018, 2028, 2033, 2045, 2279-2280, 2285 |
 | src/llm\_prompts/clones.py                                               |      145 |       12 |     92% |75, 93-94, 127-129, 182-184, 248, 266-267 |
 | src/llm\_prompts/collection\_size.py                                     |      133 |        3 |     98% |295-296, 500 |
 | src/llm\_prompts/colors.py                                               |        6 |        0 |    100% |           |
@@ -69,7 +69,7 @@
 | src/llm\_prompts/hooks.py                                                |      383 |       22 |     94% |95, 212, 225-226, 452, 455-456, 484-485, 511-513, 610, 618, 626-627, 689, 704-705, 724-726 |
 | src/llm\_prompts/install.py                                              |     2524 |      127 |     95% |211, 611, 720, 730, 734-735, 1124, 1287-1289, 1341, 1344-1346, 1361, 1387, 1389, 1445-1446, 1610, 1619-1621, 1695, 1707, 1719, 1801-1802, 1884-1886, 2002, 2017-2018, 2100-2101, 2103, 2168, 2405-2406, 2474-2476, 2518, 2605-2607, 2914, 3051, 3110, 3466-3468, 3552, 3555, 3680-3695, 3705-3709, 3728-3735, 3787, 3866, 3875, 3944-3945, 3947-3948, 4000, 4004, 4140, 4383, 4422-4423, 4621, 4671, 4825-4838, 4851-4853, 5057, 5062, 5137-5140, 5207-5209, 5241, 5392, 5510, 5530-5531, 5721, 5783, 5785, 6223, 6227, 6240 |
 | src/llm\_prompts/jsonfile.py                                             |       23 |        0 |    100% |           |
-| src/llm\_prompts/main\_sync.py                                           |      551 |       21 |     96% |190-191, 279-280, 365, 507-508, 655, 730, 757-758, 956, 975-976, 994, 1011, 1024, 1028, 1064, 1129, 1195 |
+| src/llm\_prompts/main\_sync.py                                           |      554 |       21 |     96% |196-197, 285-286, 371, 513-514, 661, 736, 763-764, 962, 981-982, 1000, 1017, 1030, 1034, 1070, 1135, 1201 |
 | src/llm\_prompts/manifest.py                                             |      112 |        2 |     98% |     68-69 |
 | src/llm\_prompts/mcp.py                                                  |       85 |        1 |     99% |        91 |
 | src/llm\_prompts/network.py                                              |       36 |        0 |    100% |           |
@@ -122,7 +122,7 @@
 | tests/benchmark/test\_bench\_cell.py                                     |      247 |        4 |     98% |216, 340, 345, 457 |
 | tests/benchmark/test\_bench\_check\_sandbox.py                           |       59 |        0 |    100% |           |
 | tests/benchmark/test\_bench\_checks.py                                   |      212 |        0 |    100% |           |
-| tests/benchmark/test\_bench\_command.py                                  |      482 |        1 |     99% |       803 |
+| tests/benchmark/test\_bench\_command.py                                  |      491 |        1 |     99% |       806 |
 | tests/benchmark/test\_bench\_e2e.py                                      |       56 |       32 |     43% |38-40, 51-57, 61, 69-115 |
 | tests/benchmark/test\_bench\_env.py                                      |       62 |        0 |    100% |           |
 | tests/benchmark/test\_bench\_fail\_fast.py                               |       42 |        0 |    100% |           |
@@ -180,7 +180,7 @@
 | tests/test\_install\_opencode.py                                         |       66 |        0 |    100% |           |
 | tests/test\_install\_pi.py                                               |     1967 |        1 |     99% |      2827 |
 | tests/test\_jsonfile.py                                                  |       23 |        0 |    100% |           |
-| tests/test\_main\_sync.py                                                |      331 |        0 |    100% |           |
+| tests/test\_main\_sync.py                                                |      337 |        0 |    100% |           |
 | tests/test\_manifest.py                                                  |       83 |        0 |    100% |           |
 | tests/test\_mcp.py                                                       |       27 |        2 |     93% |     43-44 |
 | tests/test\_network.py                                                   |       36 |        0 |    100% |           |
@@ -220,7 +220,7 @@
 | tests/watch/test\_runner.py                                              |      120 |        0 |    100% |           |
 | tests/watch/test\_watch\_cli.py                                          |       59 |        0 |    100% |           |
 | tests/worker\_share.py                                                   |       54 |        1 |     98% |        21 |
-| **TOTAL**                                                                | **41273** |  **792** | **98%** |           |
+| **TOTAL**                                                                | **41294** |  **792** | **98%** |           |
 
 
 ## Setup coverage badge
