@@ -31,6 +31,7 @@ _RESOLVE_STEPS = "resolve the files there, git add them, then rerun"
 _RERERE = ("-c", "rerere.enabled=true", "-c", "rerere.autoUpdate=true")
 UPSTREAM = "refs/llm-prompts/upstream"
 CONFLICT_BRANCH_PREFIX = "llm-prompts/conflict-"
+KEPT_STASH = "llm-prompts: edits from before a sync"
 _EARLIER_MAINS_IDENTITY = {
     f"GIT_{role}_{field}": value
     for role in ("AUTHOR", "COMMITTER")
@@ -193,6 +194,59 @@ def sync_diverged(repo: Path, upstream: str = "@{u}") -> SyncResult:
         ):
             detail += f"; the state before the last sync is saved as {PRE_SYNC_REF}"
         return SyncResult("failed", detail=detail)
+    created = ""
+    if run_git(repo, "status", "--porcelain").stdout.strip():
+        before = _stash_tip(repo)
+        stash = run_git(
+            repo,
+            "stash",
+            "push",
+            "--include-untracked",
+            "--quiet",
+            "--message",
+            KEPT_STASH,
+        )
+        if stash.returncode != 0:
+            return SyncResult("failed", detail=stash.stderr.strip())
+        created = _stash_tip(repo)
+        created = "" if created == before else created
+    try:
+        return _sync_clean(repo, upstream)
+    finally:
+        if (
+            created
+            and _operation_in_progress(repo) is None
+            and _stash_tip(repo) == created
+            and run_git(
+                repo,
+                "merge-tree",
+                "--write-tree",
+                f"--merge-base={created}^",
+                "HEAD",
+                created,
+            ).returncode
+            == 0
+            and not _untracked_collisions(repo, created)
+        ):
+            run_git(repo, "stash", "pop", "--index", "--quiet", "stash@{0}")
+
+
+def _untracked_collisions(repo: Path, stash: str) -> str:
+    untracked = run_git(repo, "ls-tree", "-r", "--name-only", f"{stash}^3").stdout
+    if not untracked:
+        return ""
+    return run_git(
+        repo, "ls-tree", "--name-only", "HEAD", "--", *untracked.splitlines()
+    ).stdout
+
+
+def _stash_tip(repo: Path) -> str:
+    return run_git(
+        repo, "rev-parse", "--verify", "--quiet", "refs/stash"
+    ).stdout.strip()
+
+
+def _sync_clean(repo: Path, upstream: str) -> SyncResult:
     identical = run_git(repo, "diff", "--quiet", "HEAD", upstream).returncode == 0
     try:
         saved = _save_refs(repo, _earlier_main(repo, "HEAD"))
@@ -225,7 +279,7 @@ def sync_diverged(repo: Path, upstream: str = "@{u}") -> SyncResult:
 
 
 def saved_conflicts(repo: Path) -> list[str]:
-    """Describe each conflict branch in ``repo`` with the command that reapplies it."""
+    """Describe each conflict branch and kept stash in ``repo`` with the command that reapplies it."""
     cd = f"cd {shlex.quote(str(repo))} && "
     current = cache(
         lambda: run_git(repo, "symbolic-ref", "--short", "-q", "HEAD").stdout.strip()
@@ -252,7 +306,15 @@ def saved_conflicts(repo: Path) -> list[str]:
             f" reapply them with: {cd}git rebase {onto} {branch}"
             f" && {land} {branch} && git branch -d {branch}"
         )
-    return lines
+    stashes = run_git(repo, "stash", "list", "--format=%gd%x09%s").stdout
+    return lines + [
+        f"uncommitted edits that a sync set aside are kept in {ref};"
+        f" reapply them with: {cd}git stash apply --index {ref} && git stash drop {ref}"
+        for ref, _, subject in (
+            line.partition("\t") for line in reversed(stashes.splitlines())
+        )
+        if subject.endswith(KEPT_STASH)
+    ]
 
 
 class _Bail(Exception):

@@ -371,6 +371,143 @@ class TestPullLocalSourceE2E:
             f" && git merge --ff-only {branch} && git branch -d {branch}"
         )
 
+    def test_e2e_edits_are_restored_when_the_sync_raises(
+        self, clone: Path, other: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        commit_file(clone, "local.txt", "local\n", "local change")
+        (clone / "local.txt").write_text("edited\n")
+        push_commit(other, "upstream change", "up\n")
+
+        def fail(repo: Path, upstream: str) -> main_sync.SyncResult:
+            raise RuntimeError("boom")
+
+        monkeypatch.setattr(main_sync, "_sync_clean", fail)
+
+        with pytest.raises(RuntimeError):
+            main_sync.sync_diverged(clone, "origin/main")
+
+        assert (clone / "local.txt").read_text() == "edited\n"
+        assert git(clone, "stash", "list") == ""
+
+    def test_e2e_only_the_stash_entry_of_this_sync_is_popped(
+        self, clone: Path, other: Path
+    ) -> None:
+        (clone / "other.txt").write_text("older\n")
+        git(clone, "add", "other.txt")
+        git(clone, "stash", "push", "-q", "-m", "older work")
+        commit_file(clone, "local.txt", "local\n", "local change")
+        (clone / "local.txt").write_text("edited\n")
+        push_commit(other, "upstream change", "up\n")
+        git(clone, "fetch", "-q")
+
+        main_sync.sync_diverged(clone, "origin/main")
+
+        assert (clone / "local.txt").read_text() == "edited\n"
+        assert not (clone / "other.txt").exists()
+        assert git(clone, "stash", "list", "--format=%s").endswith("older work")
+
+    def test_e2e_uncommitted_edits_are_kept_across_the_sync(
+        self, clone: Path, other: Path
+    ) -> None:
+        commit_file(clone, "local.txt", "local\n", "local change")
+        (clone / "local.txt").write_text("edited\n")
+        git(clone, "add", "local.txt")
+        (clone / "local.txt").write_text("edited again\n")
+        push_commit(other, "upstream change", "up\n")
+
+        messages = sync(clone)
+
+        assert messages[0] == "[core] rebased local commits onto 1 new commit(s)"
+        assert not any("stash" in message for message in messages)
+        assert (clone / "local.txt").read_text() == "edited again\n"
+        assert git(clone, "show", ":local.txt") == "edited"
+        assert subjects(clone) == ["local change", "upstream change", "base"]
+        assert git(clone, "stash", "list") == ""
+
+    def test_e2e_conflicting_uncommitted_edits_are_kept_in_the_stash(
+        self, clone: Path, other: Path
+    ) -> None:
+        commit_file(clone, "local.txt", "local\n", "local change")
+        (clone / "shared.txt").write_text("edited\n")
+        push_commit(other, "upstream change", "up\n")
+
+        outcome = cli._pull_one_local_source("core", str(clone))
+
+        kept = (
+            "[core] uncommitted edits that a sync set aside are kept in"
+            f" stash@{{0}}; reapply them with: cd {clone}"
+            " && git stash apply --index stash@{0} && git stash drop stash@{0}"
+        )
+        assert outcome.failed is None
+        assert outcome.messages[:2] == [
+            "[core] rebased local commits onto 1 new commit(s)",
+            kept,
+        ]
+        assert cli._waiting_conflict_messages("core", str(clone)) == [kept]
+        assert git(clone, "status", "--porcelain") == ""
+        assert (clone / "shared.txt").read_text() == "up\n"
+        assert git(clone, "show", "stash@{0}:shared.txt") == "edited"
+
+    def test_e2e_kept_stashes_are_listed_highest_first_so_each_command_holds(
+        self, clone: Path, other: Path
+    ) -> None:
+        for content in ("first\n", "second\n"):
+            (clone / "local.txt").write_text(content)
+            git(clone, "stash", "push", "-q", "-u", "-m", main_sync.KEPT_STASH)
+        (clone / "own.txt").write_text("own\n")
+        git(clone, "stash", "push", "-q", "-u", "-m", "own work")
+
+        first, second = main_sync.saved_conflicts(clone)
+        subprocess.run(
+            first.partition("reapply them with: ")[2], shell=True, check=True
+        )
+        git(clone, "reset", "-q", "--hard")
+        git(clone, "clean", "-qfd")
+        subprocess.run(
+            second.partition("reapply them with: ")[2], shell=True, check=True
+        )
+
+        assert (clone / "local.txt").read_text() == "second\n"
+        assert git(clone, "stash", "list", "--format=%s").endswith("own work")
+
+    def test_e2e_untracked_files_are_set_aside_while_upstream_adds_them(
+        self, clone: Path, other: Path
+    ) -> None:
+        (clone / "new.txt").write_text("mine\n")
+        commit_file(clone, "local.txt", "local\n", "local change")
+        (clone / "local.txt").write_text("edited\n")
+        commit_file(other, "new.txt", "theirs\n", "upstream adds new.txt")
+        git(other, "push", "-q", "origin", "main")
+
+        outcome = cli._pull_one_local_source("core", str(clone))
+
+        assert outcome.failed is None
+        assert (clone / "new.txt").read_text() == "theirs\n"
+        assert git(clone, "status", "--porcelain") == ""
+        assert git(clone, "show", "stash@{0}^3:new.txt") == "mine"
+        assert git(clone, "show", "stash@{0}:local.txt") == "edited"
+
+    def test_e2e_edits_made_during_the_sync_are_never_overwritten(
+        self, clone: Path, other: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        commit_file(clone, "local.txt", "local\n", "local change")
+        (clone / "local.txt").write_text("edited\n")
+        push_commit(other, "upstream change", "up\n")
+        git(clone, "fetch", "-q")
+        sync_clean = main_sync._sync_clean
+
+        def sync_then_write(repo: Path, upstream: str) -> main_sync.SyncResult:
+            synced = sync_clean(repo, upstream)
+            (clone / "local.txt").write_text("written during the sync\n")
+            return synced
+
+        monkeypatch.setattr(main_sync, "_sync_clean", sync_then_write)
+
+        main_sync.sync_diverged(clone)
+
+        assert (clone / "local.txt").read_text() == "written during the sync\n"
+        assert git(clone, "show", "stash@{0}:local.txt") == "edited"
+
 
 class TestSquashedWorktreeCopyE2E:
     """e2e: a local squash of a worktree is dropped once its PR is squash-merged upstream."""

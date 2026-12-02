@@ -437,7 +437,7 @@ def _update_check_or_failure(
 
 
 def _waiting_conflict_messages(name: str, source: str) -> list[str]:
-    """Return a message per saved conflict branch, and when local main waits on an unresolved conflict in its resolve worktree."""
+    """Return a message per saved conflict branch or kept stash, and when local main waits on an unresolved conflict in its resolve worktree."""
     from .main_sync import resolve_worktree, run_git, saved_conflicts
     from .setup import _expand
 

@@ -1083,11 +1083,17 @@ def _is_primary(directory: str) -> Path | None:
 
 def _reapply_commands(toplevel: Path) -> set[tuple[str, ...]]:
     """Return the git calls of each command llm-prompts printed to reapply what a sync set aside in the checkout."""
-    return {
-        (cmd.name, *cmd.words)
+    commands = {
+        (cmd.name, *words)
         for line in saved_conflicts(toplevel)
         for cmd in _parse(line.partition("reapply them with: ")[2]) or []
+        for words in (cmd.words, [word for word in cmd.words if word != "--index"])
     }
+    if any(command[:2] == ("git", "rebase") for command in commands):
+        commands |= {
+            ("git", "rebase", f"--{step}") for step in ("continue", "skip", "abort")
+        }
+    return commands
 
 
 class PrimaryCheckoutGuard(HooksPlugin):

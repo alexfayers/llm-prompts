@@ -17,7 +17,7 @@ from cline_hooks.core.plugin import HookResult
 from llm_prompts.guards import commit_guard
 from llm_prompts.guards.commit_guard import CommitGuard, PrimaryCheckoutGuard
 from llm_prompts.guards.receipts import ReceiptStore, tree_fingerprint
-from llm_prompts.main_sync import saved_conflicts
+from llm_prompts.main_sync import KEPT_STASH, saved_conflicts
 
 LOGGER = logging.getLogger("test")
 RunHook = Callable[..., HookResult | None]
@@ -961,24 +961,25 @@ class TestPrimaryCheckoutGuard:
     def test_allows_reapplying_what_an_update_set_aside(
         self, primary: RunHook, repo: Path
     ) -> None:
+        (repo / "a.txt").write_text("a\n")
+        identity = ["-c", "user.name=t", "-c", "user.email=t@t"]
         for args in (
-            [
-                "-c",
-                "user.name=t",
-                "-c",
-                "user.email=t@t",
-                "commit",
-                "-qm",
-                "base",
-                "--allow-empty",
-            ],
+            ["add", "a.txt"],
+            [*identity, "commit", "-qm", "base"],
             ["branch", "llm-prompts/conflict-0123"],
         ):
             subprocess.run(["git", "-C", str(repo), *args], check=True)
+        (repo / "a.txt").write_text("edited\n")
+        subprocess.run(
+            ["git", "-C", str(repo), *identity, "stash", "push", "-qm", KEPT_STASH],
+            check=True,
+        )
 
-        [line] = saved_conflicts(repo)
-
-        assert primary(line.partition("reapply them with: ")[2]) is None
+        for line in saved_conflicts(repo):
+            assert primary(line.partition("reapply them with: ")[2]) is None
+        assert primary("git stash apply stash@{0}") is None
+        for step in ("--continue", "--skip", "--abort"):
+            assert primary(f"git rebase {step}") is None
         assert primary("git reset --hard llm-prompts/conflict-0123") is not None
         assert primary("git rebase main other") is not None
 
@@ -986,6 +987,7 @@ class TestPrimaryCheckoutGuard:
         self, primary: RunHook
     ) -> None:
         assert primary("git rebase main llm-prompts/conflict-0123") is not None
+        assert primary("git rebase --continue") is not None
 
     def test_blocks_gh_pr_create_and_stash_pop(self, primary: RunHook) -> None:
         assert primary("gh pr create --draft") is not None
