@@ -52,3 +52,26 @@ test("the results digest never scans the session across many digests", () => {
 	assert.equal(state.scans, 0);
 	view.release();
 });
+
+test("a render builds the widget lines once", () => {
+	const { view, widgets } = session();
+	const lines = view.lines.bind(view);
+	let built = 0;
+	view.lines = (...args) => (built++, lines(...args));
+	view.refresh();
+	widgets.at(-1)(undefined, { fg: (_color: string, text: string) => text, bold: (text: string) => text });
+	assert.equal(built, 1);
+	view.release();
+});
+
+test("the widget reads each run's owner a bounded number of times however many runs it draws", () => {
+	const registry = new Registry();
+	let reads = 0;
+	for (let index = 0; index < FINISHED_RUNS; index++) {
+		const run: any = { id: `r${index}`, name: `run${index}`, role: "reader", state: "running", task: "t", startedAt: 1_000, from: index ? `run${index - 1}` : undefined };
+		Object.defineProperty(run, "owner", { get: () => (reads++, undefined), set: () => undefined, enumerable: true });
+		registry.start(run);
+	}
+	new LiveView(registry).lines(2_000);
+	assert.ok(reads < FINISHED_RUNS * FRAMES, `${reads} owner reads`);
+});
