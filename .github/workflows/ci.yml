@@ -13,37 +13,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  lint:
-    if: github.head_ref != 'release-please--branches--main'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.1
-        with:
-          enable-cache: true
-      - uses: fayers-ai/ci/.github/actions/setup-just@main
-      - run: uv sync --locked
-      - run: just lint-check
-      - run: just check
-
-  type-check:
-    if: github.head_ref != 'release-please--branches--main'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.1
-        with:
-          enable-cache: true
-      - uses: fayers-ai/ci/.github/actions/setup-just@main
-      - run: uv sync --locked
-      - run: just type-check
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-      - run: just type-check-ts
-
   test:
     if: github.head_ref != 'release-please--branches--main'
     runs-on: ubuntu-latest
@@ -52,139 +21,51 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.1
-        with:
-          enable-cache: true
-      - uses: fayers-ai/ci/.github/actions/setup-just@main
-      - run: uv sync --locked
-      - run: just test
-      - if: github.event_name != 'merge_group'
-        uses: py-cov-action/python-coverage-comment-action@v4.7
-        with:
-          GITHUB_TOKEN: ${{ github.token }}
-          ANNOTATE_MISSING_LINES: true
-
-  test-ts:
-    if: github.head_ref != 'release-please--branches--main'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v7
-      - uses: fayers-ai/ci/.github/actions/setup-just@main
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: just test-ts
-
-  test-macos:
-    if: github.event_name == 'merge_group'
-    timeout-minutes: 30
-    runs-on: macos-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.1
-        with:
-          enable-cache: true
-      - uses: fayers-ai/ci/.github/actions/setup-just@main
-      - run: uv sync --locked
-      - run: just test
-
-  test-ts-macos:
-    if: github.event_name == 'merge_group'
-    timeout-minutes: 30
-    runs-on: macos-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v7
-      - uses: fayers-ai/ci/.github/actions/setup-just@main
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: just test-ts
-
-  upgrade-smoke:
-    permissions:
-      contents: read
-    uses: fayers-ai/ci/.github/workflows/upgrade-smoke.yml@main
-    with:
-      repo: llm-prompts
-
-  pi-pins:
-    if: github.event_name != 'push' && github.head_ref != 'release-please--branches--main'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v7
         with:
           fetch-depth: 2
           persist-credentials: false
-      - id: changed
+      - uses: fayers-ai/ci/.github/actions/setup@main
+      - run: just ci
+      - uses: fayers-ai/ci/.github/actions/repo-refs@main
+      - id: pi-pins
+        if: github.event_name != 'push'
         run: |
           if git diff --quiet HEAD^1 HEAD -- src/llm_prompts/prompts/pi/settings.json .github/scripts/check-pi-pins.js package.json; then
             echo "run=false" >> "$GITHUB_OUTPUT"
           else
             echo "run=true" >> "$GITHUB_OUTPUT"
           fi
-      - if: steps.changed.outputs.run == 'true'
-        uses: astral-sh/setup-uv@v10.4.1
-        with:
-          enable-cache: true
-      - if: steps.changed.outputs.run == 'true'
-        uses: actions/setup-node@v7
-        with:
-          node-version-file: .node-version
-      - if: steps.changed.outputs.run == 'true'
-        run: uv sync --locked
-      - if: steps.changed.outputs.run == 'true'
+      - if: steps.pi-pins.outputs.run == 'true'
         run: uv run node .github/scripts/check-pi-pins.js
-
-  size-report:
-    if: github.event_name == 'pull_request' && github.head_ref != 'release-please--branches--main'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/checkout@v7
+      - if: github.event_name == 'pull_request'
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.base.sha }}
           path: .size-base
-      - uses: astral-sh/setup-uv@v10.4.1
-        with:
-          enable-cache: true
-      - run: uv sync --locked
-      - run: uv run llm-prompts size-report --base-root .size-base/src/llm_prompts/prompts > size-report.md
-      - run: |
+          persist-credentials: false
+      - if: github.event_name == 'pull_request'
+        run: |
+          uv run llm-prompts size-report --base-root .size-base/src/llm_prompts/prompts > size-report.md
           cat size-report.md >> "$GITHUB_STEP_SUMMARY"
           echo "${{ github.event.pull_request.number }}" > pr-number
-      - uses: actions/upload-artifact@v7
+      - if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v7
         with:
           name: size-report
           path: |
             size-report.md
             pr-number
+      - if: github.event_name != 'merge_group'
+        uses: py-cov-action/python-coverage-comment-action@v4.7
+        with:
+          GITHUB_TOKEN: ${{ github.token }}
+          ANNOTATE_MISSING_LINES: true
 
-  posthog-release:
-    if: github.event_name == 'push'
-    runs-on: ubuntu-latest
+  upgrade-smoke:
+    if: github.event_name != 'push'
     permissions:
       contents: read
-    steps:
-      - uses: PostHog/resolve-release@v2
-        continue-on-error: true
-        timeout-minutes: 5
-        with:
-          api-key: ${{ secrets.POSTHOG_CLI_API_KEY }}
-          project-id: 314035
-          host: https://eu.posthog.com
+    uses: fayers-ai/ci/.github/workflows/upgrade-smoke.yml@main
+    with:
+      repo: llm-prompts
+      macos-test: test test-ts
