@@ -18,7 +18,8 @@ Before adding a rule, MUST check it would still read correctly in an unrelated r
 
 {% if AGENT == "pi" %}
 After changing pi extensions, packages, settings, agent definitions or AGENTS.md, MUST call `reload_now` as the last call of the turn. It runs `/reload` after the turn, then continues the task.
-Where `reload_now` is missing, MUST tell the user to run `/reload`. A delegate MUST report the change to its lead instead. `/reload` refreshes the current session only.
+Where `reload_now` is missing, MUST tell the user to run `/reload`. A delegate MUST report the change to its lead instead.
+`/reload` refreshes the current session, except rules, AGENTS.md and skills, which apply after the next compaction.
 New sessions and delegates pick up changes on their own. The lead MAY reload while delegates are running.
 A new pi extension MUST start with a `// <one-sentence summary>` header, optionally followed by `// Commands:`, `// Config:` and `// Env:` lines.
 Changes that invalidate a hand-written `pi-help` fact MUST update that fact.

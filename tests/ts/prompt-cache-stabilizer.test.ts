@@ -6,7 +6,7 @@ type Sections = Record<string, string | null>;
 
 const system = (timestamp: number, sections: Sections, content = "") => ({ role: "system", content, sections, timestamp });
 const user = (timestamp: number) => ({ role: "user", content: "hi", timestamp });
-const entries = (...messages: object[]) => messages.map((message) => ({ type: "message", message }));
+const entries = (...messages: any[]) => messages.map((message) => (message.type ? message : { type: "message", message }));
 const folded = (messages: any[]) => {
 	const sections = new Map<string, string>();
 	for (const message of messages.filter((m) => m.role === "system"))
@@ -35,6 +35,11 @@ describe("stabilizeSystemMessages", () => {
 			assert.equal(stabilize([...messages], triggered, since), undefined);
 		});
 	}
+
+	test("a later built-in section change is dropped but a tools change is kept", () => {
+		const out = stabilize([LEAD, user(2), system(3, { project_context: "P2", tools: "T2" })], false);
+		assert.deepEqual(out.filter((m: any) => m.role === "system").map((m: any) => m.sections), [LEAD.sections, { tools: "T2" }]);
+	});
 
 	test("the leading system message is never changed", () => {
 		assert.equal(stabilize([system(1, { custom: null }), system(2, { custom: "C" })], true), undefined);
@@ -72,6 +77,12 @@ describe("merged head", () => {
 	test("a dropped removal is restored in the merged head", async () => {
 		const out = await handle(FOLDING_MODEL, [head({ skills: "S" }), user(2)], false, branch);
 		assert.deepEqual(out.messages, [head({ skills: "S", custom: "C" }), user(2)]);
+	});
+
+	test("a built-in section change applies in the merged head after compaction", async () => {
+		const compacted = head({ skills: "S", custom: "C", project_context: "P2" });
+		const history = [LEAD, user(2), system(3, { project_context: "P2" }), { type: "compaction", systemMessage: compacted }];
+		assert.equal(await handle(FOLDING_MODEL, [compacted, user(5)], false, history), undefined);
 	});
 
 	for (const [label, prompted, sections] of [
