@@ -836,7 +836,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 		assertMayStart(ROLES[run.role as keyof typeof ROLES]);
 		if (run.tree) await restoreWorktree(run.tree);
 		const { queued } = run;
-		registry.update(run.id, { state: "running", endedAt: undefined, endedBy: undefined, queued: undefined, ...(queued && { startedAt: Date.now() }) });
+		registry.update(run.id, { state: "running", startedAt: Date.now(), endedAt: undefined, endedBy: undefined, queued: undefined });
 		const message = queued?.message ?? `${worktreeLine(run.tree)}Your session stopped before you finished. Continue the task from where you left off, and end by calling reply.`;
 		const delegate = queued ? { entries: JSON.parse(readText(path.join(run.files, QUEUED_ENTRIES)) ?? "[]") as SessionEntry[], message, resume: queued.resume } : { message, resume: true };
 		startRun(ctx, { id: run.id, name: run.name, ref: `rc-fork-${run.name}-${callId}`, role: ROLES[run.role as keyof typeof ROLES], tree: run.tree, target: run.target, model: run.model, files: run.files, reloaded, mode: queued?.mode ?? "resume" }, delegate);
