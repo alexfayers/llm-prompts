@@ -437,18 +437,24 @@ def _update_check_or_failure(
 
 
 def _waiting_conflict_messages(name: str, source: str) -> list[str]:
-    """Return a message when local main waits on an unresolved conflict in its resolve worktree."""
-    from .main_sync import resolve_worktree, run_git
+    """Return a message per saved conflict branch, and when local main waits on an unresolved conflict in its resolve worktree."""
+    from .main_sync import resolve_worktree, run_git, saved_conflicts
     from .setup import _expand
 
     repo = _expand(source)
-    if not (repo / ".git").is_dir() or not (work := resolve_worktree(repo)).exists():
+    if not (repo / ".git").is_dir():
         return []
-    unmerged = run_git(work, "diff", "--name-only", "--diff-filter=U").stdout.split()
-    if not unmerged:
-        return []
-    files = ", ".join(unmerged)
-    return [f"[{name}] local main is waiting on a conflict in {work}: {files}"]
+    messages = [f"[{name}] {line}" for line in saved_conflicts(repo)]
+    if not (work := resolve_worktree(repo)).exists():
+        return messages
+    if unmerged := run_git(
+        work, "diff", "--name-only", "--diff-filter=U"
+    ).stdout.split():
+        files = ", ".join(unmerged)
+        messages.append(
+            f"[{name}] local main is waiting on a conflict in {work}: {files}"
+        )
+    return messages
 
 
 def _local_source_messages(
@@ -742,6 +748,7 @@ def _sync_local_source(
         point_upstream,
         rebuild_local,
         run_git,
+        saved_conflicts,
         sync_diverged,
         unreleased,
     )
@@ -815,10 +822,12 @@ def _sync_local_source(
     pull = run_git(repo, "merge", "--ff-only", "--quiet", UPSTREAM)
     if pull.returncode == 0:
         return _PullOutcome(name, True, [f"[{name}] pulled {count} new commit(s)"])
+    pending: list[str] = []
     if pull.returncode == GIT_TIMED_OUT:
         synced = SyncResult("failed", detail=pull.stderr.strip())
     else:
         synced = sync_diverged(repo, UPSTREAM)
+        pending = [f"[{name}] {line}" for line in saved_conflicts(repo)]
     if synced.mode == "failed":
         return _PullOutcome(
             name,
@@ -826,6 +835,7 @@ def _sync_local_source(
             [
                 f"[{name}] {count} new commit(s) available but sync failed",
                 f"  {synced.detail}",
+                *pending,
             ],
             failed="source_merge_failed",
         )
@@ -835,12 +845,16 @@ def _sync_local_source(
         )
     elif synced.mode == "rebased":
         message = f"[{name}] rebased local commits onto {count} new commit(s)"
+    elif synced.mode == "saved":
+        message = f"[{name}] moved main to {count} new commit(s)"
+        if synced.replayed:
+            message += f"; replayed {synced.replayed} local commit(s)"
     else:
         message = f"[{name}] dropped squash-merged commits"
         if synced.replayed:
             message += f"; replayed {synced.replayed} local commit(s)"
         message += f"; undo with: git reset --keep {PRE_SYNC_REF}"
-    messages = [message]
+    messages = [message, *pending]
     if fetch_failed:
         messages.append(fetch_error)
     if test and (synced.replayed or synced.mode == "rebased"):

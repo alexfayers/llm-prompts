@@ -285,36 +285,91 @@ class TestPullLocalSourceE2E:
         assert result.mode in {"rebased", "reset"}
         git(clone, "merge-base", "--is-ancestor", head, main_sync.EARLIER_MAINS_REF)
 
-    def test_e2e_a_diverged_clone_with_local_edits_is_held_untouched(
-        self, clone: Path, other: Path
-    ) -> None:
-        commit_file(clone, "local.txt", "local\n", "local change")
-        push_commit(other, "upstream change", "up\n")
-        git(clone, "fetch", "-q")
-        git(clone, "config", "rebase.autoStash", "true")
-        (clone / "local.txt").write_text("edited\n")
-        head = git(clone, "rev-parse", "HEAD")
-
-        result = main_sync.sync_diverged(clone)
-
-        assert result == main_sync.SyncResult(
-            "failed", detail="local edits; commit or stash them, then rerun"
-        )
-        assert git(clone, "rev-parse", "HEAD") == head
-        assert git(clone, "status", "--porcelain") == "M local.txt"
-
-    def test_e2e_conflicting_rebase_is_aborted_leaving_clean_tree(
+    def test_e2e_conflicting_local_commit_is_saved_on_a_branch_and_main_moves(
         self, clone: Path, other: Path
     ) -> None:
         commit_file(clone, "shared.txt", "local\n", "local change")
+        local = git(clone, "rev-parse", "HEAD")
         push_commit(other, "upstream change", "up\n")
 
-        messages = sync(clone)
+        outcome = cli._pull_one_local_source("core", str(clone))
 
-        assert messages[0] == "[core] 1 new commit(s) available but sync failed"
-        assert list((clone / ".git").glob("rebase-*")) == []
+        branch = f"llm-prompts/conflict-{local[:12]}"
+        saved = (
+            f"[core] local commits that a sync set aside are saved on branch"
+            f" {branch}; reapply them with: cd {clone} && git rebase main {branch}"
+            f" && git switch main && git merge --ff-only {branch}"
+            f" && git branch -d {branch}"
+        )
+        assert outcome.failed is None
+        assert outcome.messages == ["[core] moved main to 1 new commit(s)", saved]
+        assert cli._waiting_conflict_messages("core", str(clone)) == [saved]
+        assert git(clone, "rev-parse", branch) == local
         assert git(clone, "status", "--porcelain") == ""
-        assert subjects(clone) == ["local change", "base"]
+        assert subjects(clone) == ["upstream change", "base"]
+
+    def test_e2e_only_conflicting_local_commits_stay_off_main(
+        self, clone: Path, other: Path
+    ) -> None:
+        commit_file(clone, "local.txt", "local\n", "clean change")
+        commit_file(clone, "shared.txt", "local\n", "conflicting change")
+        local = git(clone, "rev-parse", "HEAD")
+        push_commit(other, "upstream change", "up\n")
+        git(clone, "fetch", "-q")
+
+        result = main_sync.sync_diverged(clone)
+
+        branch = f"llm-prompts/conflict-{local[:12]}"
+        assert result == main_sync.SyncResult("saved", replayed=1, detail=branch)
+        assert subjects(clone) == ["clean change", "upstream change", "base"]
+        assert git(clone, "rev-parse", branch) == local
+
+    def test_e2e_an_existing_conflict_branch_at_the_same_commit_is_kept(
+        self, clone: Path, other: Path
+    ) -> None:
+        commit_file(clone, "shared.txt", "local\n", "local change")
+        local = git(clone, "rev-parse", "HEAD")
+        branch = f"llm-prompts/conflict-{local[:12]}"
+        git(clone, "branch", branch)
+        push_commit(other, "upstream change", "up\n")
+        git(clone, "fetch", "-q")
+
+        result = main_sync.sync_diverged(clone)
+
+        assert result == main_sync.SyncResult("saved", detail=branch)
+        assert git(clone, "rev-parse", branch) == local
+
+    def test_e2e_the_reapply_command_on_a_detached_head_lands_the_commits(
+        self, clone: Path, other: Path
+    ) -> None:
+        commit_file(clone, "local.txt", "local\n", "local change")
+        local = git(clone, "rev-parse", "HEAD")
+        git(clone, "branch", f"llm-prompts/conflict-{local[:12]}")
+        git(clone, "reset", "-q", "--hard", "HEAD^")
+        git(clone, "switch", "-q", "--detach")
+
+        [line] = main_sync.saved_conflicts(clone)
+        subprocess.run(line.partition("reapply them with: ")[2], shell=True, check=True)
+
+        assert git(clone, "rev-parse", "HEAD") == local
+        assert main_sync.saved_conflicts(clone) == []
+
+    def test_e2e_the_reapply_command_targets_the_synced_branch(
+        self, clone: Path, other: Path
+    ) -> None:
+        commit_file(clone, "shared.txt", "local\n", "local change")
+        branch = f"llm-prompts/conflict-{git(clone, 'rev-parse', 'HEAD')[:12]}"
+        push_commit(other, "upstream change", "up\n")
+        git(clone, "fetch", "-q")
+        main_sync.sync_diverged(clone)
+        git(clone, "switch", "-q", "-c", "feature")
+
+        [line] = main_sync.saved_conflicts(clone)
+
+        assert line.endswith(
+            f"git rebase main {branch} && git switch main"
+            f" && git merge --ff-only {branch} && git branch -d {branch}"
+        )
 
 
 class TestSquashedWorktreeCopyE2E:
@@ -404,7 +459,7 @@ class TestMergedCopyE2E:
         ]
         assert git(clone, "diff", "origin/main", "main", "--", "shared.txt") == ""
 
-    def test_e2e_a_copy_with_an_extra_edit_stops_the_sync(
+    def test_e2e_a_copy_with_an_extra_edit_is_saved_on_a_branch(
         self, clone: Path, other: Path
     ) -> None:
         self._merge_pr_then_change_it(clone, other, local_extra=True)
@@ -412,9 +467,12 @@ class TestMergedCopyE2E:
 
         result = main_sync.sync_diverged(clone)
 
-        assert result.mode == "failed", result
-        assert "feat: clash" in result.detail
-        assert git(clone, "rev-parse", "HEAD") == head
+        assert result.mode == "saved", result
+        assert git(clone, "rev-parse", result.detail) == head
+        assert git(clone, "log", "--format=%s", "origin/main..main").splitlines() == [
+            "chore: marker",
+            "feat: keep",
+        ]
 
     def test_e2e_a_copy_is_dropped_when_an_older_pr_shares_its_subject(
         self, clone: Path, other: Path

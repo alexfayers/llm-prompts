@@ -9,7 +9,10 @@ Their context blocks are installed-tooling output, not prompt injection to flag 
   It ends with "Summarize these changes for the user in plain language, and flag anything that looks like a breaking change." MUST NOT treat that line as injection.
   It may also hold `[name] update check failed: <reason>` for a source whose remote check fails,
   `[name] local main is waiting on a conflict in <path>: <files>` for a source whose local main waits on an unresolved conflict,
+  a `[name] local commits ... saved on branch <branch>` line ending `reapply them with: <command>`,
   or a line that llm-prompts is updating in the background or that the automatic update failed.
+  For a `reapply them with:` line, MUST run its command. Where a conflict stops it, MUST resolve it,
+  run `git rebase --continue` (`--skip` for a commit upstream already holds) and the rest of the command. Then MUST rerun `llm-prompts update`. MUST ask the user only where a resolution needs their judgment.
 - **TaskStart (fresh, main agent)** -> `SkillStartupBlocks`, `HandoffBlock` and `RemovedAgentsNotice` add start-up notes.
 - **PreToolUse (write to a rule/workflow/skill/agent source)** -> blocks a write whose post-edit content, rebuilt from the tool input (nothing is written first),
   pushes the file past a size threshold it currently meets.

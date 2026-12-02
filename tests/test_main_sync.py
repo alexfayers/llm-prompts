@@ -28,6 +28,7 @@ GIT_MARKERS = (
     "CHERRY_PICK_HEAD",
     "REVERT_HEAD",
 )
+CONFLICT = "llm-prompts/conflict-0123456789ab"
 SAVE_POINT = "update-ref --create-reflog -m llm-prompts: pre-sync --stdin"
 
 
@@ -580,20 +581,14 @@ class TestSquashSync:
             stdout="h9\trefs/pull/9/head\nh9\trefs/heads/me/contribute/work\n",
         )
 
-        _assert_untouched_bail(
-            fake_subprocess,
-            "local commit l1 (local work) conflicts with upstream in a.txt",
-        )
+        _assert_saved_on_a_branch(fake_subprocess)
 
-    def test_a_local_change_missing_from_the_pull_request_is_kept_and_sync_stops(
+    def test_a_local_change_missing_from_the_pull_request_is_saved_on_a_branch(
         self, fake_subprocess: FakeSubprocess
     ) -> None:
         _route_open_pull_request(fake_subprocess, local_change_tree="tree-with-fix")
 
-        _assert_untouched_bail(
-            fake_subprocess,
-            "local commit l1 (local work) conflicts with upstream in a.txt",
-        )
+        _assert_saved_on_a_branch(fake_subprocess)
         assert _commit_tree_calls(fake_subprocess) == []
 
     def test_failed_keep_reset_is_reported_without_a_soft_reset(
@@ -607,6 +602,19 @@ class TestSquashSync:
         )
 
         assert fake_subprocess.matching("reset", "--soft") == []
+
+    def test_failed_keep_reset_drops_the_new_conflict_branch(
+        self, fake_subprocess: FakeSubprocess
+    ) -> None:
+        _route_open_pull_request(fake_subprocess, local_change_tree="tree-with-fix")
+        fake_subprocess.on("rev-parse", "HEAD", stdout="0123456789abcdef\n")
+        fake_subprocess.on("reset", "--keep", returncode=1, stderr="error: overwrite\n")
+
+        assert sync_diverged(REPO).mode == "failed"
+
+        assert fake_subprocess.matching("branch", "--delete") == [
+            ["git", "-C", str(REPO), "branch", "--delete", "--force", CONFLICT]
+        ]
 
 
 def _route_fixup_group(fake: FakeSubprocess) -> None:
@@ -673,8 +681,20 @@ def _assert_untouched_bail(fake: FakeSubprocess, reason: str) -> None:
     assert fake.matching("reset") == []
 
 
+def _assert_saved_on_a_branch(fake: FakeSubprocess) -> None:
+    fake.on("rev-parse", "HEAD", stdout="0123456789abcdef\n")
+    branch = "llm-prompts/conflict-0123456789ab"
+
+    assert sync_diverged(REPO) == SyncResult("saved", detail=branch)
+
+    assert fake.matching("branch") == [
+        ["git", "-C", str(REPO), "branch", branch, "0123456789abcdef"]
+    ]
+    assert fake.matching("reset")[-1][-2:] == ["--keep", "tip0"]
+
+
 class TestSquashSyncBails:
-    def test_replay_conflict_names_the_commit_and_paths(
+    def test_replay_conflict_saves_local_main_on_a_branch(
         self, fake_subprocess: FakeSubprocess
     ) -> None:
         _route_divergence(fake_subprocess)
@@ -682,10 +702,7 @@ class TestSquashSyncBails:
             "merge-tree", returncode=1, stdout="tree\na.txt\nb.txt\n\nAuto-merging\n"
         )
 
-        _assert_untouched_bail(
-            fake_subprocess,
-            "local commit l1 (local work) conflicts with upstream in a.txt, b.txt",
-        )
+        _assert_saved_on_a_branch(fake_subprocess)
         assert _commit_tree_calls(fake_subprocess) == []
 
     def test_bail_after_head_moved_reports_how_to_recover(

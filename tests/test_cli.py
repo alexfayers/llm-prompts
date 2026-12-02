@@ -434,6 +434,7 @@ class TestPullLocalSources:
             "update-ref",
             "status --porcelain",
             "rebase --quiet",
+            "for-each-ref",
             "log --format=%s",
             "cherry",
             "log --no-merges",
@@ -642,6 +643,7 @@ class TestPullLocalSources:
             "merge-base",
             "rev-parse HEAD",
             "rev-parse --git-path",
+            "for-each-ref",
         )
         assert "[core] 1 new commit(s) available but sync failed" in (
             capsys.readouterr().out
