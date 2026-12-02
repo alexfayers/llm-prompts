@@ -339,6 +339,18 @@ class TestPullLocalSourceE2E:
         assert result == main_sync.SyncResult("saved", detail=branch)
         assert git(clone, "rev-parse", branch) == local
 
+    def test_e2e_a_rebase_that_cannot_start_reports_its_own_error(
+        self, clone: Path, other: Path
+    ) -> None:
+        push_commit(other, "upstream change", "up\n")
+        git(clone, "fetch", "-q")
+        (clone / ".git" / "index.lock").touch()
+
+        messages = sync(clone)
+
+        assert "index.lock" in messages[1]
+        assert messages[1].endswith("; nothing changed")
+
     def test_e2e_the_reapply_command_on_a_detached_head_lands_the_commits(
         self, clone: Path, other: Path
     ) -> None:

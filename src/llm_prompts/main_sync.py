@@ -273,7 +273,8 @@ def _sync_clean(repo: Path, upstream: str) -> SyncResult:
     if rebase.returncode == GIT_TIMED_OUT:
         return _failed(repo, rebase.stderr.strip())
     if abort.returncode != 0:
-        return _failed(repo, abort.stderr.strip())
+        failure = rebase if _operation_in_progress(repo) is None else abort
+        return _failed(repo, failure.stderr.strip())
     synced = _squash_sync(repo, upstream)
     return _failed(repo, synced.detail) if synced.mode == "failed" else synced
 
