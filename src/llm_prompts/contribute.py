@@ -9,6 +9,7 @@ worktree after its PR merges.
 
 from __future__ import annotations
 
+import contextlib
 import graphlib
 import json
 import os
@@ -26,7 +27,7 @@ from functools import cache, partial
 from pathlib import Path
 from typing import Any, NamedTuple, TextIO
 
-from . import github_api, main_sync, repos, telemetry, worktrees
+from . import github_api, home, main_sync, repos, telemetry, worktrees
 from .exit_reason import ExitReason
 from .git_snapshot import (
     Diff,
@@ -36,6 +37,7 @@ from .git_snapshot import (
     read_refs,
     resolve_ref,
 )
+from .jsonfile import write_json_atomic
 from .network import run_with_retries, with_retries
 from .squash_subject import SQUASH_SUFFIX, squash_pr_number
 from .watch.core.source import WatchError
@@ -365,6 +367,39 @@ def _landed(
     )
 
 
+def _landed_tips_path() -> Path:
+    return home.state_dir("landed-tips.json")
+
+
+def _known_landed_tips(repo: Path, base_sha: str) -> set[str]:
+    """Return the branch tips found landed on an earlier base that ``base_sha`` contains."""
+    try:
+        stored = json.loads(_landed_tips_path().read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return set()
+    entry = stored.get(_repo_key(repo), {})
+    old = entry.get("base")
+    if (
+        not old
+        or main_sync.run_git(
+            repo, "merge-base", "--is-ancestor", old, base_sha
+        ).returncode
+    ):
+        return set()
+    return set(entry.get("tips", ()))
+
+
+def _save_landed_tips(repo: Path, base_sha: str, tips: Collection[str]) -> None:
+    path = _landed_tips_path()
+    try:
+        stored = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        stored = {}
+    stored[_repo_key(repo)] = {"base": base_sha, "tips": sorted(tips)}
+    with contextlib.suppress(OSError):
+        write_json_atomic(path, stored)
+
+
 def unrecorded_warning(repo: Path, entries: Sequence[WorktreeEntry]) -> str | None:
     """Warn about the unrecorded local branches whose content has not landed on the base, newest first.
 
@@ -375,7 +410,7 @@ def unrecorded_warning(repo: Path, entries: Sequence[WorktreeEntry]) -> str | No
         "for-each-ref",
         f"--no-merged={base}",
         "--sort=-committerdate",
-        "--format=%(committerdate:unix)%09%(refname:short)",
+        "--format=%(committerdate:unix)%09%(objectname)%09%(refname:short)",
         "refs/heads",
         repo=repo,
     ).splitlines()
@@ -391,19 +426,25 @@ def unrecorded_warning(repo: Path, entries: Sequence[WorktreeEntry]) -> str | No
         if SQUASH_SUFFIX.search(subject):
             squashes.setdefault(SQUASH_SUFFIX.sub("", subject), []).append(sha)
     candidates = [
-        branch
-        for at, branch in (row.split("\t", 1) for row in rows)
+        (tip, branch)
+        for at, tip, branch in (row.split("\t", 2) for row in rows)
         if branch not in skipped
         and not branch.startswith("backup/")
         and (branch in checked_out or int(at) >= since)
     ]
+    base_sha = _git("rev-parse", base, repo=repo)
+    known = _known_landed_tips(repo, base_sha)
+    unknown = [(tip, branch) for tip, branch in candidates if tip not in known]
     landed = partial(_landed, repo, base, squashes)
     with ThreadPoolExecutor() as pool:
-        branches = [
-            branch
-            for branch, done in zip(candidates, pool.map(landed, candidates))
-            if not done
-        ]
+        done = list(pool.map(landed, [branch for _, branch in unknown]))
+    branches = [branch for (_, branch), hit in zip(unknown, done) if not hit]
+    _save_landed_tips(
+        repo,
+        base_sha,
+        {tip for tip, _ in candidates if tip in known}
+        | {tip for (tip, _), hit in zip(unknown, done) if hit},
+    )
     if not branches:
         return None
     names = ", ".join(branches[:UNRECORDED_NAMES])

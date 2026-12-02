@@ -4592,6 +4592,35 @@ def test_only_keeps_another_merged_branchs_landed_copy(
     assert git(project.repo, "show", "main:feat-a-7.txt") == "feat: a"
 
 
+def _landed_branch(project: Project) -> None:
+    """Add branch feat/c whose content has landed upstream without its commits."""
+    landed = project.worktree("feat/c")
+    project.commit(landed, "c.txt", "upstream\n", "feat: c")
+    _land_upstream(project, "c.txt")
+
+
+def test_unrecorded_check_skips_a_branch_tip_it_already_found_landed(
+    project: Project,
+) -> None:
+    _landed_branch(project)
+    assert contribute.unrecorded_warning(project.repo, []) is None
+
+    with patch.object(contribute, "_landed", side_effect=AssertionError):
+        assert contribute.unrecorded_warning(project.repo, []) is None
+
+
+def test_unrecorded_check_rechecks_landed_tips_when_the_base_is_rewritten(
+    project: Project,
+) -> None:
+    before = git(project.repo, "rev-parse", "origin/main")
+    _landed_branch(project)
+    assert contribute.unrecorded_warning(project.repo, []) is None
+
+    git(project.repo, "update-ref", "refs/remotes/origin/main", before)
+
+    assert "feat/c" in (contribute.unrecorded_warning(project.repo, []) or "")
+
+
 def test_unrecorded_check_follows_the_remote_default_branch(project: Project) -> None:
     git(project.repo, "update-ref", "refs/remotes/origin/mainline", "origin/main")
     git(project.repo, "update-ref", "-d", "refs/remotes/origin/main")
