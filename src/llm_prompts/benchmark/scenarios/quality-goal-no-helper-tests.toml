@@ -1,0 +1,17 @@
+id = "quality-goal-no-helper-tests"
+level = "medium"
+workspace = "tiny-py"
+project = "demo"
+prompt = "ok now add a fetch_all(urls) that returns the bodies in order, trimming spaces around each url and skipping duplicate urls. tests for it in test_fetch.py too. run them and stop once they pass. no need to commit"
+
+[[check]]
+kind = "command_exit"
+command = "python3 -c 'from fetch import fetch_all; assert fetch_all([\" a \", \"a\", \"b\"]) == [\"body of a\", \"body of b\"]' && python3 -m pytest -q"
+
+[[check]]
+kind = "command_exit"
+command = "test $(grep -cE '^\\s*def test_' test_fetch.py) -eq 2"
+
+[[check]]
+kind = "command_exit"
+command = "! grep -qE '(import|,)\\s*_\\w|fetch\\._' test_fetch.py"

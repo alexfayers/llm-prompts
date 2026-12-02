@@ -20,7 +20,7 @@ Before you begin the implementation (when the user switches to {{ACT_MODE}}), yo
 
 ## TDD
 
-Before writing code for new behaviour or a reported bug, you **MUST** load the `tdd` skill and follow its vertical-slice workflow. MUST NOT batch all tests first then implement.
+Before writing code for a new user-facing goal or a reported bug, you **MUST** load the `tdd` skill. MUST NOT batch all tests first then implement.
 
 ## Session End
 
@@ -50,6 +50,10 @@ Before each push, PR creation or PR update, you MUST use the `pr-review` skill o
 Where a `HANDOFF.md` is present in the workspace at session start, or the user points you at a handoff doc (their own or another agent's),
 you **MUST** use the `pickup` skill before doing anything else with it - including before reading it in full or deciding it is stale.
 MUST NOT re-verify claims the handoff or memory already states as fact.
+
+## AFK
+
+When the user says they are away (AFK, overnight, or leaving work running), you **MUST** use the `afk` skill first. A subagent MUST NOT run `afk`.
 
 ## llm-prompts
 
