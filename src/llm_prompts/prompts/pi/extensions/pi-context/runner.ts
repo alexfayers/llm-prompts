@@ -210,6 +210,7 @@ export class RpcChild {
 		let firstUsage: Usage | undefined;
 		let reply: Reply | undefined;
 		let aborted = false;
+		let compacting = false;
 		const settled = new Promise<void>((resolve) => {
 			this.onRecord = (record) => {
 				if (record.type === "message_end" && record.message?.role === "assistant") {
@@ -218,6 +219,10 @@ export class RpcChild {
 					addUsage(usage, requestUsage);
 				} else if (record.type === "tool_execution_end" && record.toolName === "reply" && !record.isError) {
 					reply = record.result?.details;
+				} else if (record.type === "tool_execution_end" && record.toolName === "compact_now" && !record.isError) {
+					compacting = true;
+				} else if (record.type === "agent_settled" && record.aborted && compacting) {
+					compacting = false;
 				} else if (record.type === "agent_settled") {
 					aborted = Boolean(record.aborted);
 					resolve();

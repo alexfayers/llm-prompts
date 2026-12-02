@@ -34,6 +34,14 @@ function onPrompt(cmd) {
 		out({ type: "tool_execution_end", toolName: "reply", isError: true, result: { details: {} } });
 		out({ type: "tool_execution_end", toolName: "reply", isError: false, result: { details: { outcome: "done", ref: "r1" } } });
 	}
+	if (text === "compact") {
+		out({ type: "tool_execution_end", toolName: "compact_now", isError: false, result: { details: {} } });
+		out({ type: "agent_settled", aborted: true });
+		out({ type: "compaction_start", reason: "manual" });
+		out({ type: "compaction_end", reason: "manual", aborted: false, willRetry: false });
+		setTimeout(() => runTurn("after compaction"), 50);
+		return;
+	}
 	if (text === "notify") out({ type: "extension_ui_request", id: "ui-n", method: "notify", message: "hi" });
 	runTurn(text);
 }
