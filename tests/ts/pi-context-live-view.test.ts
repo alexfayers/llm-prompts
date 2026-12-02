@@ -67,7 +67,7 @@ test("finished forks fold into one summary row, each count in its outcome's colo
 test("a widget whose session ended stops listening, so a reload's stale context cannot break the next fork", () => {
 	const registry = new Registry();
 	const handlers = new Map<string, (...args: any[]) => void>();
-	registerLiveView({ on: (event: string, handler: any) => handlers.set(event, handler) } as any, new LiveView(registry));
+	registerLiveView({ on: (event: string, handler: any) => handlers.set(event, handler), registerShortcut: () => undefined } as any, new LiveView(registry));
 	let stale = false;
 	handlers.get("session_start")?.({}, { hasUI: true, ui: { setWidget: () => { if (stale) throw new Error("stale ctx"); } } });
 	stale = true;
@@ -203,4 +203,23 @@ test("a blocked fork row shows a warning glyph, not the failure cross", () => {
 	registry.start(run({ id: "s", name: "stuck", state: "blocked", stub: true, unread: "r", lastRequestAt: 60_000 }));
 	registry.start(run({ id: "k", name: "kid", from: "stuck", startedAt: 20_000 }));
 	assert.ok(view.lines(65_000)?.some((line) => line.startsWith("! stuck")));
+});
+
+test("the fork list collapses to one summary line on its shortcut and expands on the next press", () => {
+	const registry = new Registry();
+	const view = new LiveView(registry);
+	const shortcuts = new Map<string, { handler: () => void }>();
+	registerLiveView({ on: () => undefined, registerShortcut: (key: string, options: any) => shortcuts.set(key, options) } as any, view);
+	registry.start(run({ id: "w1", name: "w1", role: "writer" }));
+	for (const id of ["r1", "r2"]) registry.start(run({ id, name: id }));
+	registry.start(run({ id: "d1", name: "d1", state: "done", unread: "r" }));
+	const full = view.lines(62_000) ?? [];
+	assert.equal(full.length, 5);
+	shortcuts.get("ctrl+shift+b")?.handler();
+	assert.deepEqual(view.lines(62_000), ["3 forks running: 1 writer, 2 readers \u00b7 1 done \u00b7 ctrl+shift+b expands"]);
+	shortcuts.get("ctrl+shift+b")?.handler();
+	assert.deepEqual(view.lines(62_000), full);
+	shortcuts.get("ctrl+shift+b")?.handler();
+	for (const id of ["w1", "r1", "r2"]) registry.update(id, { state: "done" });
+	assert.deepEqual(view.lines(62_000), ["1 done \u00b7 ctrl+shift+b expands"]);
 });

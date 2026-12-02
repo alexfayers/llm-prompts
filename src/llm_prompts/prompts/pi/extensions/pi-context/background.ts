@@ -1,5 +1,5 @@
 // Tracks background fork runs: wakes an idle main session when one finishes, delivers results that arrive during a run at the end of its turn, holds a session without a UI until they finish and notes a fork that runs long.
-// Config: llmPrompts.forks.checkInMinutes in pi settings (minutes a fork runs before the next tool result names it, default 5; 0 turns the note off)
+// Config: llmPrompts.forks.checkInMinutes in pi settings (minutes a fork runs before the next tool result names it, default 15; 0 turns the note off)
 import { CustomMessageComponent, type ExtensionAPI, type ExtensionContext, type MessageRenderer } from "@earendil-works/pi-coding-agent";
 import { Box, MouseRegion, Text } from "@earendil-works/pi-tui";
 import { canResume, isLive, isOwnRun, registryOf, reloadRequested, sessionFileOf, type Registry, type Run } from "./registry.ts";
@@ -17,7 +17,7 @@ const digestFork = ({ name, outcome, state, ref }: Run): DigestDetails["forks"][
 const clickOpened = new WeakSet<object>();
 
 /**
- * Shows a results message collapsed to one line per fork with an expand hint, on the default custom message background.
+ * Shows a results message collapsed to a header line per fork that is not done, then one line with the done forks, the running and queued counts and an expand hint, on the default custom message background.
  * A click toggles it, as pi and pi-compact-tools do for tool rows. Expanded by ctrl+o, or without details, pi draws its full text.
  * shortcut: a click-opened digest skips pi's Markdown transformers, because a message renderer cannot reach them. Upgrade when pi passes them in.
  */
@@ -25,8 +25,8 @@ export const renderResults: MessageRenderer<DigestDetails> = (message, { expande
 	const details = message.details;
 	if (expanded) clickOpened.delete(message);
 	if (expanded || !details) return undefined;
-	const collapsed = new Box(outputPad, 1, (text) => theme.bg("customMessageBg", text));
-	collapsed.addChild(new Text(`${theme.fg("customMessageText", collapseDigest(details))} ${keyHint("app.tools.expand", "to expand")}`, 0, 0));
+	const collapsed = new Box(outputPad, 0, (text) => theme.bg("customMessageBg", text));
+	collapsed.addChild(new Text(`${theme.fg("customMessageText", collapseDigest(details))} · ${keyHint("app.tools.expand", "to expand")}`, 0, 0));
 	// pi's own default render, built on first click. Its leading spacer is dropped because pi already draws one above this renderer's component.
 	let full: CustomMessageComponent | undefined;
 	const renderFull = (width: number) => (full ??= new CustomMessageComponent(message, undefined, undefined, outputPad)).render(width).slice(1);
@@ -42,7 +42,7 @@ type Steerable = Watchable & { steer(text: string): Promise<string | undefined>;
 const DROPPED_PREVIEW_CHARS = 80;
 const MAX_HOLD_MS = 2 * 60 * 60 * 1000;
 const MINUTE_MS = 60_000;
-const DEFAULT_CHECK_IN_MINUTES = 5;
+const DEFAULT_CHECK_IN_MINUTES = 15;
 const MAX_READY_SHOWN = 5;
 
 /** The fork limit and the board tasks ready to start, for the digest's slots note, with `refresh`, which a finished run awaits before it wakes main, to read them again. */
@@ -211,7 +211,7 @@ export class Background {
 		return cancelled && { ...cancelled, dropped };
 	}
 
-	/** The digest lines of the runs that finished since main last received them and the running and queued fork counts, as a results message, or undefined. A line stays unread until the run that received it settles. The forks and footer for the collapsed view are in `details`. */
+	/** The digest lines of the runs that finished since main last received them and the running and queued fork counts, as a results message, or undefined. A line stays unread until the run that received it settles. The forks and a short footer for the collapsed view are in `details`. */
 	digestMessage(): { customType: string; content: string; display: true; details: DigestDetails } | undefined {
 		const unread = this.registry.all().filter((run) => run.unread && this.delivered.get(run.id) !== run.unread).sort((a, b) => (a.endedAt ?? 0) - (b.endedAt ?? 0));
 		if (!unread.length) return undefined;
@@ -221,7 +221,7 @@ export class Background {
 		const queued = live.filter((run) => run.queued).length;
 		const running = live.length - queued;
 		const footer = `${running} fork${running === 1 ? "" : "s"} still running${queued ? `, ${queued} queued` : ""}.${this.slotsNote(running)}`;
-		const details = { forks: unread.map(digestFork), footer };
+		const details = { forks: unread.map(digestFork), footer: `${running} running${queued ? ` · ${queued} queued` : ""}` };
 		return { customType: RESULTS_TYPE, content: [...unread.map((run) => run.unread!), footer].join("\n"), display: true, details };
 	}
 
