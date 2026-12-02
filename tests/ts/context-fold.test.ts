@@ -154,7 +154,7 @@ describe("agent_before_settle", () => {
 	test("an error with no fold before it, or after a completed turn, changes nothing", async () => {
 		assert.equal((await settle(OLD_RESULTS, { outcome: "error" })).out, undefined);
 		const { ext, ctx } = await settle(OLD_RESULTS);
-		await ext.fire("turn_end", { outcome: "completed", entries: [] }, ctx);
+		await ext.fire("turn_end", { outcome: "completed", entries: [], context: { contextEntries: [] } }, ctx);
 		assert.equal((await settle(OLD_RESULTS, { loaded: ext, outcome: "error" })).out, undefined);
 	});
 
@@ -241,7 +241,7 @@ describe("idle fold", () => {
 		const out = await ext.fire("context_with_system", { messages: [system, ...project(entries).flatMap(({ messages }) => messages)] }, ctx);
 		return { ext, ctx, out };
 	}
-	const turnEnd = (ext: Awaited<ReturnType<typeof loadExtension>>, ctx: any, outcome = "completed", entries: object[] = []) => ext.fire("turn_end", { outcome, entries }, ctx);
+	const turnEnd = (ext: Awaited<ReturnType<typeof loadExtension>>, ctx: any, outcome = "completed", entries: object[] = []) => ext.fire("turn_end", { outcome, entries, context: { contextEntries: [] } }, ctx);
 
 	test("the first request after the cache expired is folded and the turn end keeps the same fold", async () => {
 		const { ext, ctx, out } = await firstRequest(6);
@@ -284,5 +284,55 @@ describe("idle fold", () => {
 		const { ext, ctx } = await firstRequest(6);
 		assert.equal(await turnEnd(ext, ctx, "error"), undefined);
 		assert.equal((await firstRequest(6, { loaded: ext })).out, undefined);
+	});
+});
+
+describe("fork report fold", () => {
+	const REF = "rc-fork-scout-c0";
+	const REPORT = `OUTCOME blocked-on-user ref:abc123\n${BIG}\nASK: which one?`;
+	const FOLDED = { type: "context_edit", targetId: "r1", replacement: { content: [text(`[fork report: OUTCOME blocked-on-user ref:abc123; result_fetch({ref:"${REF}"}) resends it]\nASK: which one?`)] } };
+	const read = (later: Raw[], body = REPORT) => [user("u0"), assistant("a1", call("c1", "result_fetch", { ref: REF })), result("r1", "c1", "result_fetch", body), ...later];
+	const answered = () => read([assistant("a2", text("done")), user("u3")]);
+	const record = (mode: string) => ({ type: "custom", customType: "context-fold", data: { trigger: "report", mode, targets: ["r1"] } });
+
+	async function fold(entries: Raw[], { edits = {}, event = "turn_end", loaded = undefined as Awaited<ReturnType<typeof loadExtension>> | undefined, branch = [{ id: "s0", type: "custom", customType: "result-cap", data: { ref: REF, text: REPORT } }] as Raw[] } = {}) {
+		const ext = loaded ?? (await loadExtension("context-fold"));
+		const ctx = ext.makeCtx({ sessionManager: { getBranch: () => branch } as any });
+		const out = await ext.fire(event, { outcome: "completed", entries: [], continue: false, context: { contextEntries: project(entries, edits), contextMessages: [] } }, ctx);
+		return { ext, added: (out?.entries ?? []) as any[] };
+	}
+
+	test("a fork report read with result_fetch folds to its OUTCOME and ASK lines once a later user message follows it", async () => {
+		assert.deepEqual((await fold(answered())).added, [FOLDED, record("run-end")]);
+	});
+
+	test("a short result_fetch result of a fork report stays", async () => {
+		assert.deepEqual((await fold(read([assistant("a2", text("done")), user("u3")], "OUTCOME done ref:abc123"))).added, []);
+	});
+
+	test("a fork report read in a run folds when the run ends", async () => {
+		for (const mode of ["on", "run-end"]) {
+			process.env.CONTEXT_FOLD = mode;
+			assert.deepEqual((await fold(read([assistant("a2", text("done"))]), { event: "agent_before_settle" })).added, [FOLDED, record(mode)]);
+		}
+	});
+
+	test("dry mode records a report fold once and never edits the report", async () => {
+		process.env.CONTEXT_FOLD = "dry";
+		const { ext, added } = await fold(answered());
+		assert.deepEqual(added, [record("dry")]);
+		assert.deepEqual((await fold(answered(), { loaded: ext, event: "agent_before_settle" })).added, []);
+	});
+
+	test("a report the lead is still acting on, already edited, fetched under another ref, or without an OUTCOME line stays", async () => {
+		assert.deepEqual((await fold(read([]))).added, []);
+		assert.deepEqual((await fold(read([assistant("a2", text("done"))]))).added, []);
+		assert.deepEqual((await fold(answered(), { edits: { r1: [text("[folded already]")] } })).added, []);
+		assert.deepEqual((await fold(answered(), { branch: [] })).added, []);
+		const other = [user("u0"), assistant("a1", call("c1", "result_fetch", { ref: "rc-c9" })), result("r1", "c1", "result_fetch", REPORT), assistant("a2", text("done")), user("u3")];
+		assert.deepEqual((await fold(other)).added, []);
+		process.env.CONTEXT_FOLD = "off";
+		assert.deepEqual((await fold(answered())).added, []);
+		assert.deepEqual((await fold(answered(), { event: "agent_before_settle" })).added, []);
 	});
 });
