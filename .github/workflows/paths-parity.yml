@@ -1,7 +1,7 @@
 name: Tool path files parity
 
 on:
-  pull_request_target:
+  pull_request:
     paths:
       - '**/tool_paths.py'
       - '**/path_migration.py'
