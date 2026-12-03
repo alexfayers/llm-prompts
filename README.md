@@ -9,6 +9,7 @@ curl -LsSf https://raw.githubusercontent.com/fayers-ai/prompts/main/install.sh |
 ```
 
 This installs [uv](https://docs.astral.sh/uv/) if needed, then `llm-prompts` and a starter config.
+Run it again to repair an install that cannot start. It puts back the copy saved before the last update. Otherwise it reinstalls from the clone in `~/.llm-prompts/llm-prompts` when there is one, else from GitHub, then the configured tools.
 
 ## Quick start
 
