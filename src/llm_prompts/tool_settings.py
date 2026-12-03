@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 import tomllib
 from collections.abc import Callable
@@ -57,27 +58,40 @@ class ToolSetting(NamedTuple):
             or ("maximum" in rules and value > rules["maximum"])
             or ("exclusiveMinimum" in rules and value <= rules["exclusiveMinimum"])
             or ("exclusiveMaximum" in rules and value >= rules["exclusiveMaximum"])
-            or ("multipleOf" in rules and value % rules["multipleOf"])
+            or ("multipleOf" in rules and not _multiple(value, rules["multipleOf"]))
             or ("minLength" in rules and len(value) < rules["minLength"])
             or ("maxLength" in rules and len(value) > rules["maxLength"])
-            or ("pattern" in rules and not re.search(rules["pattern"], value))
+            or ("pattern" in rules and not _matches(rules["pattern"], value))
+            or ("minItems" in rules and len(value) < rules["minItems"])
+            or ("maxItems" in rules and len(value) > rules["maxItems"])
+            or (rules.get("uniqueItems") and len(set(value)) < len(value))
         ):
             raise ValueError(f"{self.key} is out of range")
 
     def parse(self, text: str) -> Any:
-        """Return ``text`` as this setting's type, with an array given as comma-separated items.
+        """Return ``text`` as this setting's type, with an array given as a TOML array or comma-separated items.
 
         Raises:
             ValueError: When the schema does not allow the value.
         """
         if self.kind != "array":
             return self._scalar(text, self.kind, self.rules)
+        if text.startswith("["):
+            try:
+                value = tomllib.loads(f"value = {text}")["value"]
+            except tomllib.TOMLDecodeError:
+                raise ValueError(f"{self.key} must be a TOML array") from None
+            if problem := self.problem(value):
+                raise ValueError(problem)
+            return value
         items = self.rules.get("items", {})
-        return [
+        value = [
             self._scalar(item.strip(), self.item_kind, items)
             for item in text.split(",")
             if item.strip()
         ]
+        self._check(value, self.rules)
+        return value
 
     def problem(self, value: Any) -> str | None:
         """Return why the schema rejects ``value`` read from the tool's file, or None when it allows it."""
@@ -98,7 +112,25 @@ class ToolSetting(NamedTuple):
                 self._check(item, rules)
             except ValueError as error:
                 return str(error)
+        try:
+            if self.kind == "array":
+                self._check(value, self.rules)
+        except ValueError as error:
+            return str(error)
         return None
+
+
+def _multiple(value: float, step: float) -> bool:
+    ratio = value / step
+    return math.isclose(ratio, round(ratio))
+
+
+def _matches(pattern: str, value: str) -> bool:
+    """Return whether ``value`` matches ``pattern``, or True when Python cannot compile the pattern."""
+    try:
+        return re.search(pattern, value) is not None
+    except re.error:
+        return True
 
 
 _PYTHON_TYPES: dict[str, type | tuple[type, ...]] = {
@@ -216,10 +248,20 @@ def shown(value: Any) -> str:
     """Return ``value`` as TOML text with credentials hidden, or ``unset`` for None."""
     if value is None:
         return "unset"
-    item = tomlkit.inline_table() if isinstance(value, dict) else tomlkit.item(value)
+    return redact_credentials(tomlkit.item(_inline(value)).as_string())
+
+
+def _inline(value: Any) -> Any:
+    """Return ``value`` with every table and array as its one-line TOML form."""
     if isinstance(value, dict):
-        item.update(value)
-    return redact_credentials(item.as_string())
+        table = tomlkit.inline_table()
+        table.update({key: _inline(item) for key, item in value.items()})
+        return table
+    if isinstance(value, list):
+        array = tomlkit.array()
+        array.extend(_inline(item) for item in value)
+        return array
+    return value
 
 
 def report(tools: list[Tool | str]) -> list[str]:

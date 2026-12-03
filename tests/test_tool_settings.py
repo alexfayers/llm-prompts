@@ -199,6 +199,9 @@ class _Rich(BaseModel):
     name: str = Field(default="a", pattern="^[a-z]+$", min_length=1, max_length=3)
     step: int = Field(default=2, multiple_of=2)
     ports: list[int] = Field(default=[1])
+    tags: list[str] = Field(default=["a"], min_length=1, max_length=2)
+    unique: set[str] = set()
+    ratio: float = Field(default=0.1, multiple_of=0.1)
     mixed: int | str = 1
 
 
@@ -219,6 +222,9 @@ def _rich(key: str) -> tool_settings.ToolSetting:
         ("step", "4", 4),
         ("ports", "1, 2,3", [1, 2, 3]),
         ("ports", "", []),
+        ("ports", "[1, 2]", [1, 2]),
+        ("tags", '["a,b", "c"]', ["a,b", "c"]),
+        ("ratio", "0.3", 0.3),
         ("enabled", "true", True),
     ],
 )
@@ -237,6 +243,11 @@ def test_an_enum_list_or_bool_value_is_parsed(
         ("name", "abcd"),
         ("step", "3"),
         ("ports", "1,x"),
+        ("ports", "[1, x]"),
+        ("tags", "[]"),
+        ("tags", "a, b, c"),
+        ("unique", "a, a"),
+        ("ratio", "0.25"),
         ("enabled", "yes"),
     ],
 )
@@ -266,6 +277,19 @@ def test_a_file_value_is_checked_strictly(
     key: str, value: object, problem: str | None
 ) -> None:
     assert _setting(key).problem(value) == problem
+
+
+def test_a_file_list_longer_than_its_schema_allows_is_invalid() -> None:
+    assert _rich("tags").problem(["a", "b", "c"]) == "tags is out of range"
+
+
+def test_a_pattern_python_cannot_compile_is_left_unchecked() -> None:
+    setting = tool_settings.ToolSetting("k", "string", None, "", {"pattern": "(?<x"})
+    assert setting.parse("y") == "y"
+
+
+def test_a_list_of_tables_is_shown_on_one_line() -> None:
+    assert tool_settings.shown([{"a": 1, "b": "x"}]) == '[{a = 1, b = "x"}]'
 
 
 def test_the_report_marks_a_file_value_its_schema_rejects(

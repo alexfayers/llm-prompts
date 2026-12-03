@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import copy
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, ClassVar, NamedTuple
 
@@ -371,7 +371,7 @@ def _tool_widget(
             id=widget_id,
         )
     if setting.kind == "array":
-        text = ", ".join(str(item) for item in value) if valid else ""
+        text = _list_text(setting, value) if valid else ""
     else:
         text = "" if value is None else str(value)
     return Input(
@@ -384,6 +384,15 @@ def _tool_widget(
         else "text",
         id=widget_id,
     )
+
+
+def _list_text(setting: ToolSetting, items: list[Any]) -> str:
+    """Return ``items`` as comma-separated TOML values, or as a TOML array when that text would not parse back to them."""
+    text = ", ".join(item if isinstance(item, str) else shown(item) for item in items)
+    try:
+        return text if setting.parse(text) == items else shown(items)
+    except ValueError:
+        return shown(items)
 
 
 def _tool_label(setting: ToolSetting, values: dict[str, Any]) -> Label:
@@ -409,8 +418,10 @@ class ReviewScreen(Screen[None]):
         changes: list[str],
         doc: TOMLDocument,
         tool_saves: list[tuple[Path, LoadedConfig]],
+        saved: Callable[[Path, LoadedConfig], None],
     ) -> None:
         super().__init__()
+        self._saved = saved
         self._changes = changes
         self._errors = _problems_without_values(doc.unwrap())
         self._own_changed = doc != loaded.doc
@@ -461,7 +472,7 @@ class ReviewScreen(Screen[None]):
                     f"Could not save {path}: {error.strerror or type(error).__name__}"
                 )
                 return
-            self._pending.pop(0)
+            self._saved(*self._pending.pop(0))
         self.app.exit(True)
 
 
@@ -658,8 +669,20 @@ class SettingsApp(App[bool]):
             changes += _describe_rows(table, self._initial_rows[table] or [], rows)
         self.changed_tables = set(entries) | {s.table for s in edits if s.rendered}
         self.push_screen(
-            ReviewScreen(self._loaded, changes + tool_changes, doc, tool_saves)
+            ReviewScreen(
+                self._loaded, changes + tool_changes, doc, tool_saves, self._tool_saved
+            )
         )
+
+    def _tool_saved(self, path: Path, edited: LoadedConfig) -> None:
+        """Mark a saved tool file as loaded with its saved text, so a later save of it starts from that text."""
+        text = tomlkit.dumps(edited.doc)
+        self._tools = [
+            (entry[0], LoadedConfig(tomlkit.parse(text), text))
+            if not isinstance(entry, str) and entry[0].config_file == path
+            else entry
+            for entry in self._tools
+        ]
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id in ENTRY_FIELDS:

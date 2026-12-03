@@ -8,7 +8,9 @@ from pathlib import Path
 import pytest
 from textual.widgets import Button, Input, Label, Select, Static
 
+from llm_prompts import config_edit
 from llm_prompts.config_edit import load_doc
+from llm_prompts.jsonfile import write_text_atomic
 from llm_prompts.settings_app import SettingsApp
 from llm_prompts.tool_settings import Tool, scalar_settings
 
@@ -408,6 +410,7 @@ def _tool(path: Path) -> Tool:
             "enabled": {"default": False, "type": "boolean"},
             "markers": {"default": [], "items": {"type": "string"}, "type": "array"},
             "limits": {"additionalProperties": {"type": "integer"}, "type": "object"},
+            "flags": {"default": [], "items": {"type": "boolean"}, "type": "array"},
         }
     }
     return Tool("cline-hooks", path, scalar_settings(schema))
@@ -420,12 +423,11 @@ def _edit_tool(
     *,
     enabled: object = None,
     markers: str | None = None,
-    tools: list[Tool] | None = None,
 ) -> str:
     """Type ``text`` into the tool's first setting (and pick ``enabled``, type ``markers``), review, save and return the review text."""
 
     async def edit() -> str:
-        app = SettingsApp(load_doc(), tools or [_tool(tool_file)])
+        app = SettingsApp(load_doc(), [_tool(tool_file)])
         async with app.run_test() as pilot:
             if text is not None:
                 app.query_one("#tool-0-0", Input).value = text
@@ -539,15 +541,17 @@ def test_a_setting_it_cannot_edit_is_shown_read_only(
 
 
 def test_a_failed_tool_save_leaves_the_own_config_unsaved(
-    isolated_config_dir: Path, tmp_path: Path
+    isolated_config_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     config = _write_config(isolated_config_dir, _TOOL)
-    blocked = tmp_path / "blocked"
-    blocked.mkdir()
-    blocked.chmod(0o500)
+
+    def fail(path: Path, text: str) -> None:
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(config_edit, "write_text_atomic", fail)
 
     async def edit() -> str:
-        app = SettingsApp(load_doc(), [_tool(blocked / "config.toml")])
+        app = SettingsApp(load_doc(), [_tool(tmp_path / "config.toml")])
         async with app.run_test() as pilot:
             await pilot.click("#update-auto")
             app.query_one("#tool-0-0", Input).value = "7"
@@ -556,13 +560,59 @@ def test_a_failed_tool_save_leaves_the_own_config_unsaved(
             await pilot.pause()
             return str(app.screen.query_one("#errors", Static).render())
 
-    try:
-        error = asyncio.run(edit())
-    finally:
-        blocked.chmod(0o700)
-
-    assert "Could not save" in error
+    assert "Could not save" in asyncio.run(edit())
     assert config.read_text(encoding="utf-8") == _TOOL
+
+
+def test_a_saved_tool_file_saves_again_after_back(
+    isolated_config_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = _write_config(isolated_config_dir, _TOOL)
+    tool_file = tmp_path / "config.toml"
+    write = write_text_atomic
+    failures = [config]
+
+    def fail_once(path: Path, text: str) -> None:
+        if path in failures:
+            failures.remove(path)
+            raise PermissionError(13, "Permission denied")
+        write(path, text)
+
+    monkeypatch.setattr(config_edit, "write_text_atomic", fail_once)
+
+    async def edit() -> bool | None:
+        app = SettingsApp(load_doc(), [_tool(tool_file)])
+        async with app.run_test() as pilot:
+            await pilot.click("#update-auto")
+            app.query_one("#tool-0-0", Input).value = "7"
+            for _ in range(2):
+                await pilot.click("#review")
+                await pilot.click("#save")
+                await pilot.pause()
+                if app.return_value is None:
+                    await pilot.click("#back")
+        return app.return_value
+
+    assert asyncio.run(edit()) is True
+    assert tool_file.read_text(encoding="utf-8") == "max_memory_mb = 7\n"
+    assert config.read_text(encoding="utf-8") != _TOOL
+
+
+def test_a_list_input_shows_its_items_as_toml(
+    isolated_config_dir: Path, tmp_path: Path
+) -> None:
+    _write_config(isolated_config_dir, _TOOL)
+    tool_file = tmp_path / "config.toml"
+    tool_file.write_text(
+        'flags = [true, false]\nmarkers = ["a,b", "c"]\n', encoding="utf-8"
+    )
+
+    async def values() -> list[str]:
+        app = SettingsApp(load_doc(), [_tool(tool_file)])
+        async with app.run_test():
+            return [app.query_one(f"#tool-0-{i}", Input).value for i in (4, 2)]
+
+    assert asyncio.run(values()) == ["true, false", '["a,b", "c"]']
 
 
 def test_an_own_config_problem_does_not_block_a_tool_save(
