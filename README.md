@@ -180,6 +180,7 @@
 | tests/test\_install\_codex.py                                            |      273 |        0 |    100% |           |
 | tests/test\_install\_opencode.py                                         |       66 |        0 |    100% |           |
 | tests/test\_install\_pi.py                                               |     1967 |        1 |     99% |      2832 |
+| tests/test\_install\_script.py                                           |       70 |        0 |    100% |           |
 | tests/test\_jsonfile.py                                                  |       23 |        0 |    100% |           |
 | tests/test\_main\_sync.py                                                |      367 |        0 |    100% |           |
 | tests/test\_manifest.py                                                  |       83 |        0 |    100% |           |
@@ -222,7 +223,7 @@
 | tests/watch/test\_runner.py                                              |      120 |        0 |    100% |           |
 | tests/watch/test\_watch\_cli.py                                          |       57 |        0 |    100% |           |
 | tests/worker\_share.py                                                   |       54 |        1 |     98% |        21 |
-| **TOTAL**                                                                | **42984** |  **796** | **98%** |           |
+| **TOTAL**                                                                | **43054** |  **796** | **98%** |           |
 
 
 ## Setup coverage badge
