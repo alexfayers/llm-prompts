@@ -287,6 +287,24 @@ def test_setup_migrates_before_installing_and_uses_the_new_sources(
     assert reached.value.args[0] == ["~/.llm-prompts/tool0"]
 
 
+def test_a_dry_run_of_setup_plans_the_install_from_the_clone_it_would_make(
+    isolated_config_dir: Path,
+    isolated_home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_subprocess: FakeSubprocess,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _write_config(isolated_config_dir, "git+https://example.invalid/a.git")
+    monkeypatch.setattr(setup, "_require_uv", lambda: None)
+    assert setup.run_setup(dry_run=True) is False
+    out = capsys.readouterr().out
+    assert f"uv tool install {isolated_home / '.llm-prompts' / 'tool0'} " in out
+    assert "uv tool install git+" not in out
+    assert not any(
+        fake_subprocess.matching(verb) for verb in ("clone", "fetch", "ls-remote")
+    )
+
+
 class _Reached(Exception):
     pass
 
@@ -556,7 +574,7 @@ def test_a_failed_clone_with_a_ref_says_to_check_out_the_ref(
 
 
 @pytest.mark.real_io
-def test_the_inline_ref_wins_over_the_ref_field_as_install_does(
+def test_the_inline_ref_wins_over_the_ref_field(
     remote: Path, isolated_config_dir: Path, isolated_home: Path
 ) -> None:
     _git(remote, "branch", "dev")

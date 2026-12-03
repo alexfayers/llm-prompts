@@ -1706,6 +1706,26 @@ class TestUpdateCheckOnTaskStart:
         assert password not in " ".join(auto_update)
         assert password not in stamp.with_name(stamp.name + ".notice").read_text()
 
+    def test_a_git_source_starts_the_automatic_update(
+        self, tmp_path: Path, background: list[list[str]]
+    ) -> None:
+        with (
+            patch("llm_prompts.setup.config_path") as mock_config,
+            patch("llm_prompts.setup.read_config", return_value={}),
+            patch(
+                "llm_prompts.setup._load_config",
+                return_value=[{"name": "pkg", "source": "git+https://x.invalid/r"}],
+            ),
+            patch("llm_prompts.plugins._load_plugins", return_value=[]),
+            patch("llm_prompts.cli._get_installed_commit", return_value="c"),
+            patch("llm_prompts.auto_update.blocker", return_value=None),
+            patch("llm_prompts.auto_update.held_checkouts", return_value=[]),
+        ):
+            mock_config.return_value.exists.return_value = True
+            refresh_update_check(str(tmp_path / "update-stamp"))
+        (argv,) = background
+        assert any("auto_update import run" in arg for arg in argv)
+
     def test_rebuilt_failure_does_not_start_the_automatic_update(
         self, tmp_path: Path, background: list[list[str]]
     ) -> None:

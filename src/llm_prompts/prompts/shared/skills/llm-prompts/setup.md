@@ -12,11 +12,11 @@
   ```toml
   [[tools]]
   name = "<package-name>"
-  source = "<git-url-or-local-path>"
+  source = "<local-path>"
   ```
 
-- `source` MUST be a pip-installable reference: `git+https://github.com/user/repo.git`, `git+ssh://host/path/to/repo` or a local path (`~/path/to/repo`).
-  Given a repository web URL, MUST convert it to a `git+https://` or `git+ssh://` URL.
-- Memory: `name = "mcp-memory"`, `source = "git+{{ repo_url("mcp-memory") }}.git"`.
-- Lifecycle hooks: `name = "cline-hooks"`, `source = "git+{{ repo_url("cline-hooks") }}.git"`.
+- `source` MUST be the path of a local clone (`~/path/to/repo`). Given a repository URL, MUST clone it first and use the clone's path.
+- Memory: `name = "mcp-memory"`, `source = "~/.llm-prompts/mcp-memory"`.
+- Lifecycle hooks: `name = "cline-hooks"`, `source = "~/.llm-prompts/cline-hooks"`.
+- `setup` clones a missing `~/.llm-prompts/<name>` folder for those two.
 - Then run `llm-prompts update` to install it and apply its rules, workflows and skills.

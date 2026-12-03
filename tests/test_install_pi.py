@@ -3514,14 +3514,6 @@ def test_permission_system_is_optional_until_its_package_is_on_disk() -> None:
     assert package in _pi_core_base_extensions(root_dir)
 
 
-def _receipt(git: str, name: str = "core") -> str:
-    """Return a uv tool receipt whose first requirement is a git install."""
-    return f'[tool]\nrequirements = [{{ name = "{name}", git = "{git}" }}]\n'
-
-
-_CORE_RECEIPT = _receipt("https://example.invalid/core.git?rev=v1#" + "a" * 40)
-
-
 class TestOnlyExtension:
     """`install.main(only=<extension.ts>)` rewrites just that extension."""
 
@@ -3570,20 +3562,16 @@ class TestOnlyExtension:
         damage: Callable[[Path], None] = lambda env: None,
         targets: list[str] | None = None,
         config_source: str | None = None,
-        tool: str = "core",
-        receipt: str | None = None,
     ) -> str | None:
         home, manifest = tmp_path / "home", tmp_path / "installed.json"
         env = self._env(tmp_path, running if installed is None else installed)
-        if receipt is not None:
-            (env / "uv-receipt.toml").write_text(receipt, encoding="utf-8")
         damage(env)
         with (
             patch("llm_prompts.install._uv_tools_dir", return_value=tmp_path / "tools"),
             patch(
                 "llm_prompts.install._load_config",
                 return_value=[
-                    {"name": tool, "source": config_source or str(tmp_path / "none")}
+                    {"name": "core", "source": config_source or str(tmp_path / "none")}
                 ],
             ),
         ):
@@ -3727,77 +3715,27 @@ class TestOnlyExtension:
         assert result == "install_failed"
         assert copy.read_text(encoding="utf-8") == "old\n"
 
-    @pytest.mark.parametrize(
-        ("tool", "source", "receipt", "written"),
-        [
-            ("core", "git+https://example.invalid/core.git", _CORE_RECEIPT, True),
-            ("other", "git+https://example.invalid/core.git", _CORE_RECEIPT, False),
-            ("core", "git+https://example.invalid/acme.git", _CORE_RECEIPT, False),
-            ("core", "git+https://example.invalid/core.git", None, False),
-            ("core", "git+https://example.invalid/core.git", "[tool", False),
-            ("core", "git+https://example.invalid/core.git#acme", _CORE_RECEIPT, False),
-            (
-                "core",
-                "git+https://token@example.invalid/core.git",
-                _CORE_RECEIPT,
-                False,
-            ),
-            (
-                "core",
-                "git+https://example.invalid/core.git",
-                _receipt("https://example.invalid/core.git?subdirectory=pkg#abc"),
-                False,
-            ),
-            (
-                "core",
-                "git+https://example.invalid/core.git",
-                _receipt("https://example.invalid/core.git?rev=v1#abc", "acme"),
-                False,
-            ),
-            (
-                "core",
-                "git+ssh://git@example.invalid/core.git",
-                _receipt("ssh://git@example.invalid/core.git#abc"),
-                True,
-            ),
-        ],
-        ids=[
-            "matching",
-            "no-env",
-            "other-repo",
-            "no-receipt",
-            "malformed-receipt",
-            "configured-fragment",
-            "configured-credentials",
-            "receipt-subdirectory",
-            "receipt-other-package",
-            "ssh-git-user",
-        ],
-    )
-    def test_trusts_a_remote_owner_env_only_where_its_receipt_names_the_source(
+    def test_refuses_where_the_owner_source_is_a_git_url(
         self,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
-        tool: str,
-        source: str,
-        receipt: str | None,
-        written: bool,
+        capsys: pytest.CaptureFixture[str],
     ) -> None:
         monkeypatch.delenv("PI_CODING_AGENT_DIR", raising=False)
         edited, copy, prompts = self._installed_ext(tmp_path)
 
-        with patch("llm_prompts.setup._read_pyproject", side_effect=AssertionError):
-            result = self._only(
-                tmp_path,
-                [prompts],
-                edited,
-                config_source=source,
-                tool=tool,
-                receipt=receipt,
-            )
+        result = self._only(
+            tmp_path,
+            [prompts],
+            edited,
+            config_source="git+https://example.invalid/core.git",
+        )
 
-        assert (result is None) is written
-        assert copy.read_text(encoding="utf-8") == ("new\n" if written else "old\n")
+        assert result == "install_failed"
+        assert copy.read_text(encoding="utf-8") == "old\n"
+        assert "source is a git URL. Run `llm-prompts update`" in (
+            capsys.readouterr().err
+        )
 
     def test_refuses_where_a_running_overlay_cannot_be_resolved(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

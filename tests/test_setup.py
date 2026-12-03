@@ -10,12 +10,12 @@ import tomllib
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 from conftest import FakeSubprocess
 
-from llm_prompts import cli, network, setup
+from llm_prompts import setup
 from llm_prompts.exit_reason import Reason
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
@@ -30,12 +30,6 @@ def _replace(path: Path, text: str) -> None:
     """Write a new file in place of the old one, as uv does."""
     path.unlink()
     path.write_text(text)
-
-
-@pytest.fixture(autouse=True)
-def _clear_fetch_cache() -> None:
-    """Reset the lru_cache on the real remote fetch before each test."""
-    setup._fetch_remote_pyproject.cache_clear()
 
 
 class TestReadPyproject:
@@ -53,19 +47,13 @@ class TestReadPyproject:
         (tmp_path / "pyproject.toml").write_text("not = = valid [[[", encoding="utf-8")
         assert setup._read_pyproject({"name": "x", "source": str(tmp_path)}) is None
 
-    def test_git_source_uses_fetch(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        canned = {"project": {"name": "remote"}}
-        monkeypatch.setattr(setup, "_fetch_remote_pyproject", lambda url: canned)
-        data = setup._read_pyproject(
-            {"name": "x", "source": "git+https://github.com/user/repo.git"}
-        )
-        assert data == canned
 
-    def test_bare_pypi_never_fetches(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        mock = MagicMock()
-        monkeypatch.setattr(setup, "_fetch_remote_pyproject", mock)
-        assert setup._read_pyproject({"name": "x", "source": "some-package"}) is None
-        mock.assert_not_called()
+def test_a_git_source_is_named_by_its_config_name_without_a_fetch(
+    fake_subprocess: FakeSubprocess,
+) -> None:
+    tool = {"name": "My_Tool", "source": "git+https://x/repo.git"}
+    assert setup.package_name(tool) == "my-tool"
+    assert not fake_subprocess.calls
 
 
 class TestInstallArgs:
@@ -81,105 +69,28 @@ class TestInstallArgs:
         assert not fake_subprocess.matching("clone")
 
 
-class TestFetchRemotePyproject:
-    def test_git_missing(self, capsys: pytest.CaptureFixture[str]) -> None:
-        with patch("llm_prompts.setup.shutil.which", return_value=None):
-            assert setup._fetch_remote_pyproject("https://x/repo.git") is None
-        assert "git not available" in capsys.readouterr().err
-
-    def test_clone_non_zero(
-        self, fake_subprocess: FakeSubprocess, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        fake_subprocess.on("clone", returncode=1)
-        with patch("llm_prompts.setup.shutil.which", return_value="/usr/bin/git"):
-            assert setup._fetch_remote_pyproject("https://x/repo.git") is None
-        assert "could not clone" in capsys.readouterr().err
-
-    def test_clone_timeout(
-        self, fake_subprocess: FakeSubprocess, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        fake_subprocess.on(
-            "clone", side_effect=subprocess.TimeoutExpired(cmd=["git"], timeout=30)
-        )
-        with patch("llm_prompts.setup.shutil.which", return_value="/usr/bin/git"):
-            assert setup._fetch_remote_pyproject("https://x/repo.git") is None
-        assert "timed out" in capsys.readouterr().err
-
-
-@pytest.mark.real_io
-def test_remote_changes_lists_subjects_without_fetching_after_the_clone(
-    tmp_path: Path,
-) -> None:
-    remote = tmp_path / "remote"
-    git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", str(remote)]
-    subprocess.run(["git", "init", "-q", "-b", "main", str(remote)], check=True)
-    subprocess.run([*git, "config", "uploadpack.allowFilter", "true"], check=True)
-    shas = []
-    for subject in ("base", "Add X"):
-        (remote / "src").mkdir(exist_ok=True)
-        (remote / "src" / "x.py").write_text(subject, encoding="utf-8")
-        subprocess.run([*git, "add", "."], check=True)
-        subprocess.run([*git, "commit", "-q", "-m", subject], check=True)
-        shas.append(
-            subprocess.run(
-                [*git, "rev-parse", "HEAD"], check=True, capture_output=True, text=True
-            ).stdout.strip()
-        )
-    clone = network.run_with_retries
-
-    def clone_then_go_offline(
-        argv: list[str], **kwargs: Any
-    ) -> subprocess.CompletedProcess[str]:
-        result = clone(argv, **kwargs)
-        remote.rename(tmp_path / "gone")
-        return result
-
-    with patch("llm_prompts.setup.run_with_retries", clone_then_go_offline):
-        subjects, _ = setup._remote_changes(f"file://{remote}", shas[0], shas[1])
-
-    assert subjects == ["Add X"]
-
-
-def test_remote_changes_keeps_the_subjects_when_the_changelog_read_times_out(
-    fake_subprocess: FakeSubprocess,
-) -> None:
-    fake_subprocess.on("log", stdout="Add X\n\x1e")
-    fake_subprocess.on(
-        "show", side_effect=subprocess.TimeoutExpired(cmd=["git"], timeout=30)
-    )
-    with patch("llm_prompts.setup.shutil.which", return_value="/usr/bin/git"):
-        assert setup._remote_changes(
-            "https://x/repo.git", "a", "b", read_changelog=True
-        ) == (["Add X"], "")
-
-
 class TestScriptNames:
     def test_declared_scripts(self, monkeypatch: pytest.MonkeyPatch) -> None:
         data = {"project": {"scripts": {"foo": "pkg:main", "bar": "pkg:other"}}}
-        monkeypatch.setattr(setup, "_fetch_remote_pyproject", lambda url: data)
-        assert setup._script_names(
-            {"name": "x", "source": "git+https://github.com/user/repo.git"}
-        ) == ["foo", "bar"]
+        monkeypatch.setattr(setup, "_read_pyproject", lambda tool: data)
+        assert setup._script_names({"name": "x", "source": "~/x"}) == ["foo", "bar"]
 
     def test_no_scripts(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(
-            setup, "_fetch_remote_pyproject", lambda url: {"project": {}}
-        )
-        assert not setup._script_names(
-            {"name": "x", "source": "git+https://github.com/user/repo.git"}
-        )
+        monkeypatch.setattr(setup, "_read_pyproject", lambda tool: {"project": {}})
+        assert not setup._script_names({"name": "x", "source": "~/x"})
 
     def test_bare_pypi(self) -> None:
         assert not setup._script_names({"name": "x", "source": "some-package"})
 
 
 class TestValidatePaths:
-    def test_bare_pypi_source_rejected(self) -> None:
-        errors = setup._validate_paths(
-            [{"name": "x", "source": "some-bare-package-name"}]
-        )
+    @pytest.mark.parametrize(
+        "source", ["some-bare-package-name", "pkg @ git+https://x.io/r.git"]
+    )
+    def test_a_package_source_is_rejected(self, source: str) -> None:
+        errors = setup._validate_paths([{"name": "x", "source": source}])
         assert len(errors) == 1
-        assert "some-bare-package-name" in errors[0]
+        assert source in errors[0]
 
     def test_git_url_source_ok(self) -> None:
         assert (
@@ -238,7 +149,6 @@ class TestUvCommands:
     def test_all_tools_install_into_the_first_tools_env_and_upgrade_reinstalls_only_changed(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(setup, "_fetch_remote_pyproject", lambda url: None)
         sources = {name: tmp_path / name for name in ("core", "cli", "lib")}
         for name, scripts in (("core", "core"), ("cli", "cli"), ("lib", "")):
             sources[name].mkdir()
@@ -501,89 +411,6 @@ class TestChangedLocalTools:
             "ls-files", repo=(tmp_path / "core").resolve(), returncode=128
         )
         assert setup.detect_changed_local_tools(checkouts) == {"core"}
-
-
-class TestInstallPins:
-    @pytest.fixture
-    def tags(self, fake_subprocess: FakeSubprocess) -> FakeSubprocess:
-        fake_subprocess.on("ls-remote", "--tags", stdout="a1\trefs/tags/v0.2.0\n")
-        return fake_subprocess
-
-    @pytest.mark.parametrize(
-        ("tool", "pins"),
-        [
-            ({"name": "a", "source": "git+https://x/a.git"}, {"a": "v0.2.0"}),
-            (
-                {"name": "a", "source": "git+https://x/a.git", "ref": "dev"},
-                {"a": "dev"},
-            ),
-            ({"name": "a", "source": "git+https://x/a.git@abc123"}, {}),
-            ({"name": "a", "source": "~/git/a"}, {}),
-        ],
-    )
-    def test_remote_tools_follow_the_latest_release_unless_a_ref_is_set(
-        self, tags: FakeSubprocess, tool: dict[str, Any], pins: dict[str, str]
-    ) -> None:
-        assert setup._install_pins([tool]) == pins
-
-    def test_remote_without_release_tags_follows_head(
-        self, fake_subprocess: FakeSubprocess
-    ) -> None:
-        fake_subprocess.on("ls-remote", "--tags", stdout="")
-        assert (
-            setup._install_pins([{"name": "a", "source": "git+https://x/a.git"}]) == {}
-        )
-
-    def test_failed_lookup_exits_with_a_reason(
-        self, fake_subprocess: FakeSubprocess
-    ) -> None:
-        fake_subprocess.on("ls-remote", returncode=128)
-        with pytest.raises(SystemExit) as raised:
-            setup._install_pins([{"name": "a", "source": "git+https://x/a.git"}])
-        assert getattr(raised.value, "reason", None) == "tool_release_lookup_failed"
-
-    def test_a_failed_lookup_during_an_update_keeps_the_installed_commit(
-        self, fake_subprocess: FakeSubprocess, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        fake_subprocess.on("ls-remote", returncode=128)
-        monkeypatch.setattr("llm_prompts.cli._get_installed_commit", lambda _: "abc123")
-        held: dict[str, Reason] = {}
-        tools = [{"name": "a", "source": "git+https://x/a.git"}]
-
-        assert setup._install_pins(tools, held=held) == {"a": "abc123"}
-        assert held == {"a": "tool_release_lookup_failed"}
-
-    @pytest.mark.parametrize(
-        ("commit", "expected"), [("abc123", "abc123"), (None, "main")]
-    )
-    def test_a_held_tool_stays_at_its_installed_commit_without_a_lookup(
-        self,
-        fake_subprocess: FakeSubprocess,
-        monkeypatch: pytest.MonkeyPatch,
-        commit: str | None,
-        expected: str,
-    ) -> None:
-        fake_subprocess.on("ls-remote", returncode=128)
-        monkeypatch.setattr("llm_prompts.cli._get_installed_commit", lambda _: commit)
-        monkeypatch.setattr("llm_prompts.cli._get_installed_revision", lambda _: "main")
-        tools = [{"name": "a", "source": "git+https://x/a.git", "ref": "main"}]
-        assert setup._install_pins(tools, hold={"a"}) == {"a": expected}
-
-    def test_install_command_pins_the_tool_source(self) -> None:
-        tools = [{"name": "a", "source": "git+https://x/a.git"}]
-        env = setup._build_commands(tools, set(), {"a": "v0.2.0"})
-        assert "git+https://x/a.git@v0.2.0" in env.install_cmd
-
-    def test_install_command_ignores_uv_sources_of_remote_tools(self) -> None:
-        tools = [
-            {"name": "a", "source": "git+https://x/a.git"},
-            {"name": "b", "source": "git+https://x/b.git"},
-        ]
-        cmd = setup._build_commands(tools, set(), {"b": "v0.1.1"}).install_cmd
-        flags = [
-            cmd[i + 1] for i, arg in enumerate(cmd) if arg == "--no-sources-package"
-        ]
-        assert flags == ["a", "b"]
 
 
 class TestRunSetup:
@@ -1025,45 +852,15 @@ class TestRunSetup:
         assert result.returncode != 0
         assert (_last_good(tools_dir) / "version").read_text() == "old"
 
-    @pytest.mark.parametrize(("installed", "installs"), [("v1", 1), ("v2", 0)])
-    def test_installed_release_differing_from_the_pin_forces_an_install(
-        self,
-        tools_dir: Path,
-        fake_subprocess: FakeSubprocess,
-        monkeypatch: pytest.MonkeyPatch,
-        installed: str,
-        installs: int,
-    ) -> None:
-        monkeypatch.setattr(
-            setup, "_install_pins", lambda tools, hold, held: {"core": "v2"}
-        )
-        monkeypatch.setattr(
-            "llm_prompts.cli._get_installed_revision", lambda name: installed
-        )
-
-        setup.run_setup()
-
-        assert len(fake_subprocess.matching("uv", "tool", "install")) == installs
-
     @staticmethod
-    def write_origin(tools_dir: Path, url: str, revision: str | None = None) -> None:
+    def write_origin(tools_dir: Path, url: str) -> None:
         dist_info = tools_dir / "core" / "lib" / "site-packages" / "core-0.1.dist-info"
         dist_info.mkdir(parents=True)
-        vcs_info = {"vcs_info": {"requested_revision": revision}} if revision else {}
-        (dist_info / "direct_url.json").write_text(json.dumps({"url": url, **vcs_info}))
+        (dist_info / "direct_url.json").write_text(json.dumps({"url": url}))
 
     @pytest.mark.parametrize(
-        ("installed_from", "configured", "installs", "revision"),
-        [
-            ("file:///elsewhere", "{core}", 1, None),
-            ("file://{core}", "{core}", 0, None),
-            ("https://github.com/o/other", "git+https://github.com/o/r.git", 1, None),
-            ("https://github.com/o/r", "git+https://github.com/o/r.git", 0, None),
-            ("ssh://git@github.com/o/r.git", "git+ssh://github.com/o/r@v1", 0, None),
-            ("https://github.com/o/r", "git+https://github.com/o/r@v2", 1, "v1"),
-            ("https://github.com/o/r", "git+https://github.com/o/r@v2", 0, "v2"),
-            ("https://github.com/o/r", "git+https://github.com/o/r.git", 1, "v1"),
-        ],
+        ("installed_from", "installs"),
+        [("file:///elsewhere", 1), ("https://github.com/o/r", 1), ("file://{core}", 0)],
     )
     def test_installed_source_differing_from_the_configured_one_forces_an_install(
         self,
@@ -1072,19 +869,16 @@ class TestRunSetup:
         fake_subprocess: FakeSubprocess,
         monkeypatch: pytest.MonkeyPatch,
         installed_from: str,
-        configured: str,
         installs: int,
-        revision: str | None,
     ) -> None:
         core = str(tmp_path / "core")
         tools = [
-            {"name": "core", "source": configured.format(core=core)},
+            {"name": "core", "source": core},
             {"name": "cli", "source": str(tmp_path / "cli")},
         ]
         monkeypatch.setattr(setup, "_load_config", lambda: tools)
-        monkeypatch.setattr(setup, "_install_pins", lambda tools, hold, held: {})
         monkeypatch.setattr(setup, "_read_pyproject", lambda tool: None)
-        self.write_origin(tools_dir, installed_from.format(core=core), revision)
+        self.write_origin(tools_dir, installed_from.format(core=core))
 
         setup.run_setup()
 
@@ -1096,63 +890,6 @@ class TestRunSetup:
         fake_subprocess.on("uv", "tool", "upgrade", stderr="Nothing to upgrade\n")
 
         assert setup.run_setup() is True
-
-    @pytest.mark.parametrize(
-        ("installed_at", "upgrades", "installs"), [("v1", 0, 1), (SHA, 1, 0)]
-    )
-    def test_a_held_remote_tool_at_a_tag_installs_pinned_at_its_commit(
-        self,
-        tools_dir: Path,
-        fake_subprocess: FakeSubprocess,
-        monkeypatch: pytest.MonkeyPatch,
-        installed_at: str,
-        upgrades: int,
-        installs: int,
-    ) -> None:
-        monkeypatch.setattr(
-            setup, "_install_pins", lambda tools, hold, held: {"cli": SHA}
-        )
-        monkeypatch.setattr(cli, "_get_installed_revision", lambda name: installed_at)
-
-        setup.run_setup(hold={"cli"})
-
-        assert len(fake_subprocess.matching("uv", "tool", "upgrade")) == upgrades
-        installed = fake_subprocess.matching("uv", "tool", "install")
-        assert len(installed) == installs
-        assert all(any(arg.endswith(f"cli@{SHA}") for arg in c) for c in installed)
-
-    def test_a_held_tool_that_is_also_a_git_dependency_installs_at_its_commit(
-        self,
-        tools_dir: Path,
-        fake_subprocess: FakeSubprocess,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        monkeypatch.setattr(setup, "_git_dependencies", lambda tools: ["cli"])
-        monkeypatch.setattr(
-            setup, "_install_pins", lambda tools, hold, held: {"cli": SHA}
-        )
-
-        setup.run_setup("cli", hold={"cli"})
-
-        assert len(fake_subprocess.matching("uv", "tool", "install")) == 1
-
-    def test_a_held_tool_with_no_installed_commit_stops_before_any_fetch(
-        self,
-        tools_dir: Path,
-        fake_subprocess: FakeSubprocess,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        monkeypatch.setattr(
-            setup, "_install_pins", lambda tools, hold, held: {"cli": "v1"}
-        )
-        monkeypatch.setattr(cli, "_get_installed_revision", lambda name: "v1")
-
-        with pytest.raises(SystemExit) as raised:
-            setup.run_setup(hold={"cli"})
-
-        assert getattr(raised.value, "reason", None) == "held_source_needs_install"
-        assert not fake_subprocess.matching("uv", "tool", "upgrade")
-        assert not fake_subprocess.matching("uv", "tool", "install")
 
     def test_a_held_git_dependency_stops_a_full_install(
         self,
@@ -1442,33 +1179,6 @@ class TestRemoteHead:
     ) -> None:
         fake_subprocess.on("ls-remote", stdout="")
         assert setup._remote_head("https://x/repo.git", "main") is None
-
-
-class TestLatestReleaseTag:
-    def test_picks_highest_stable_tag_with_its_peeled_commit(
-        self, fake_subprocess: FakeSubprocess
-    ) -> None:
-        fake_subprocess.on(
-            "ls-remote",
-            "--tags",
-            stdout=(
-                "a1\trefs/tags/v0.9.0\n"
-                "b1\trefs/tags/v0.10.0\n"
-                "b2\trefs/tags/v0.10.0^{}\n"
-                "c1\trefs/tags/v0.11.0-rc1\n"
-                "d1\trefs/tags/v0.2.0\n"
-            ),
-        )
-        assert setup._latest_release_tag("https://x/repo.git") == ("v0.10.0", "b2")
-        assert fake_subprocess.matching("ls-remote")[0][-3:] == [
-            "--tags",
-            "https://x/repo.git",
-            "v*",
-        ]
-
-    def test_none_without_release_tags(self, fake_subprocess: FakeSubprocess) -> None:
-        fake_subprocess.on("ls-remote", "--tags", stdout="a1\trefs/tags/v1-beta\n")
-        assert setup._latest_release_tag("https://x/repo.git") is None
 
 
 CHANGELOG = """# Changelog

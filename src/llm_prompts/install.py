@@ -30,7 +30,7 @@ from importlib.resources import files
 from itertools import takewhile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, NamedTuple, Self
-from urllib.parse import parse_qsl, urlparse, urlsplit
+from urllib.parse import urlparse
 from urllib.request import url2pathname
 
 from jinja2 import TemplateError
@@ -70,7 +70,6 @@ from .render_template import (
 )
 from .services import services
 from .setup import (
-    _canonical_name,
     _extract_git_url,
     _is_local_path,
     _load_config,
@@ -5439,66 +5438,19 @@ def _isolated(
             active_targets.remove(tool)
 
 
-def _receipt_names_source(env: Path, source: str) -> bool:
-    """Return whether the uv receipt of ``env`` records a git install of the configured ``source``.
-
-    Only the receipt forms uv writes for a plain ``git+`` source are accepted:
-    the same scheme, host and repository path, and at most a ``rev``, ``branch``
-    or ``tag`` query. Credentials, subdirectories and LFS cannot be proven, so
-    sources using them are refused.
-    """
-    import tomllib
-
-    expected = urlsplit(_extract_git_url(source) or "")
-    keeps_userinfo = (expected.scheme, expected.username, expected.password) == (
-        "ssh",
-        "git",
-        None,
-    )
-    if (
-        expected.query
-        or expected.fragment
-        or expected.path.count("@") > 1
-        or (expected.password or expected.username)
-        and not keeps_userinfo
-    ):
-        return False
-    try:
-        requirement = tomllib.loads(
-            (env / "uv-receipt.toml").read_text(encoding="utf-8")
-        )["tool"]["requirements"][0]
-        recorded = urlsplit(requirement["git"])
-        query = parse_qsl(recorded.query, keep_blank_values=True, strict_parsing=True)
-        name = _canonical_name(requirement["name"])
-    except (OSError, KeyError, IndexError, TypeError, ValueError):
-        return False
-    return (
-        name == env.name
-        and (recorded.scheme, recorded.netloc, recorded.path)
-        == (
-            expected.scheme,
-            expected.netloc,
-            expected.path.rpartition("@")[0] or expected.path,
-        )
-        and (not query or len(query) == 1 and query[0][0] in {"rev", "branch", "tag"})
-    )
-
-
 def _installed_overlay_paths() -> list[Path] | None:
     """Return the prompts directory of every overlay in the installed tool env, read from metadata alone.
 
     Returns:
         The directories, or None where the env cannot be read reliably: no
-        config, no env, not exactly one site-packages, or broken metadata.
+        config, an owner source that is not a local path, no env, not exactly
+        one site-packages, or broken metadata.
     """
     try:
         owner = _load_config()[0]
-        local = _is_local_path(str(owner["source"]))
-        env = _uv_tools_dir() / (
-            package_name(owner) if local else _canonical_name(owner["name"])
-        )
-        if not local and not _receipt_names_source(env, str(owner["source"])):
+        if not _is_local_path(str(owner["source"])):
             return None
+        env = _uv_tools_dir() / package_name(owner)
         sites = [*env.glob("lib/python*/site-packages"), *env.glob("Lib/site-packages")]
         if len(sites) != 1:
             return None
@@ -5562,6 +5514,12 @@ def _install_extension_only(
         return refuse(f"{dest} is not a file installed by llm-prompts.")
     if not _running_overlays_resolve():
         return refuse("an overlay of the running llm-prompts could not be resolved.")
+    with contextlib.suppress(ExitReason, KeyError, IndexError):
+        if _extract_git_url(str(_load_config()[0]["source"])):
+            return refuse(
+                "the llm-prompts source is a git URL. "
+                "Run `llm-prompts update` to move it to a clone."
+            )
     installed_overlays = _installed_overlay_paths()
     if installed_overlays is None:
         return refuse("the installed llm-prompts env could not be read.")

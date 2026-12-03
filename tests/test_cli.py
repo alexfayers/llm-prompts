@@ -177,146 +177,13 @@ class TestGetInstalledCommit:
             assert result is None
 
 
-class TestRemoteSourceMessages:
-    @pytest.fixture(autouse=True)
-    def no_release_tags(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr("llm_prompts.cli._latest_release_tag", lambda url: None)
-
-    def test_configured_ref_follows_that_ref_instead_of_release_tags(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setattr(
-            "llm_prompts.cli._latest_release_tag", lambda url: ("v9.0.0", "zzz")
-        )
-        with (
-            patch("llm_prompts.cli._get_installed_commit", return_value="abc123aa"),
-            patch("llm_prompts.cli._remote_head", return_value="def456bb") as head,
-            patch("llm_prompts.cli._remote_changes", return_value=(["Add X"], "")),
-        ):
-            result = _remote_source_messages("pkg", "git+https://x.io/r.git", "main")
-        assert result == [
-            "[pkg] update available (abc123aa -> def456bb, 1 commit):\n- Add X"
-        ]
-        head.assert_called_once_with("https://x.io/r.git", "main")
-
-    def test_new_release_tag_lists_versions_and_commit_subjects(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setattr(
-            "llm_prompts.cli._latest_release_tag", lambda url: ("v0.33.0", "def456bb")
-        )
-        with (
-            patch("llm_prompts.cli._get_installed_commit", return_value="abc123aa"),
-            patch("llm_prompts.cli._get_installed_revision", return_value="v0.32.0"),
-            patch(
-                "llm_prompts.cli._remote_changes", return_value=(["Add X"], "")
-            ) as changes,
-        ):
-            result = _remote_source_messages("pkg", "git+https://x.io/r.git")
-        assert result == ["[pkg] update available (v0.32.0 -> v0.33.0):\n- Add X"]
-        changes.assert_called_once_with(
-            "https://x.io/r.git", "abc123aa", "def456bb", read_changelog=True
-        )
-
-    def test_new_release_lists_its_changelog_sections_under_a_github_link(
-        self, monkeypatch: pytest.MonkeyPatch, fake_subprocess: FakeSubprocess
-    ) -> None:
-        monkeypatch.setattr(
-            "llm_prompts.cli._latest_release_tag", lambda url: ("v0.34.0", "def456bb")
-        )
-        fake_subprocess.on(
-            "log", "--pretty=format:%s%n%b%x1e", stdout=fake_subprocess.log_lines("X")
-        )
-        fake_subprocess.on(
-            "show",
-            stdout=(
-                "# Changelog\n\n## [0.34.0] (2026-02-02)\n\n* two\n\n"
-                "## [0.33.0] (2026-02-01)\n\n* one\n\n## [0.32.0]\n\n* old\n"
-            ),
-        )
-        with (
-            patch("llm_prompts.cli._get_installed_commit", return_value="abc123aa"),
-            patch("llm_prompts.cli._get_installed_revision", return_value="v0.32.0"),
-        ):
-            result = _remote_source_messages("pkg", "git+https://github.com/o/r.git")
-        assert result == [
-            (
-                "[pkg] update available (v0.32.0 -> v0.34.0):\n"
-                "Changelog: https://github.com/o/r/blob/v0.34.0/CHANGELOG.md\n"
-                "- ## [0.34.0] (2026-02-02)\n  * two\n"
-                "- ## [0.33.0] (2026-02-01)\n  * one"
-            )
-        ]
-        assert len(fake_subprocess.matching("clone")) == 1
-        assert fake_subprocess.matching("show")[0][-1] == "def456bb:CHANGELOG.md"
-
-    def test_not_a_git_url(self) -> None:
-        assert _remote_source_messages("pkg", "some-pypi-package") == []
-
-    def test_not_installed(self) -> None:
-        with patch("llm_prompts.cli._get_installed_commit", return_value=None):
-            result = _remote_source_messages(
-                "pkg", "git+https://github.com/user/repo.git"
-            )
-            assert result == ["[pkg] not installed (run `llm-prompts setup` first)"]
-
-    def test_up_to_date(self) -> None:
-        with (
-            patch("llm_prompts.cli._get_installed_commit", return_value="abc123"),
-            patch("llm_prompts.cli._remote_head", return_value="abc123"),
-        ):
-            result = _remote_source_messages(
-                "pkg", "git+https://github.com/user/repo.git"
-            )
-            assert result == []
-
-    def test_update_available_lists_commit_subjects(self) -> None:
-        with (
-            patch("llm_prompts.cli._get_installed_commit", return_value="abc123aa"),
-            patch("llm_prompts.cli._remote_head", return_value="def456bb"),
-            patch(
-                "llm_prompts.cli._remote_changes",
-                return_value=(["Add X", "Fix Y"], ""),
-            ),
-        ):
-            result = _remote_source_messages(
-                "pkg", "git+https://github.com/user/repo.git"
-            )
-            assert result == [
-                (
-                    "[pkg] update available (abc123aa -> def456bb, 2 commits):\n"
-                    "- Add X\n- Fix Y"
-                )
-            ]
-
-    def test_update_available_falls_back_to_shas_when_clone_fails(self) -> None:
-        with (
-            patch("llm_prompts.cli._get_installed_commit", return_value="abc123aa"),
-            patch("llm_prompts.cli._remote_head", return_value="def456bb"),
-            patch("llm_prompts.cli._remote_changes", return_value=(None, "")),
-        ):
-            result = _remote_source_messages(
-                "pkg", "git+https://github.com/user/repo.git"
-            )
-            assert result == ["[pkg] update available (abc123aa -> def456bb)"]
-
-    def test_no_shipped_changes_gives_no_notice(self) -> None:
-        with (
-            patch("llm_prompts.cli._get_installed_commit", return_value="abc123aa"),
-            patch("llm_prompts.cli._remote_head", return_value="def456bb"),
-            patch("llm_prompts.cli._remote_changes", return_value=([], "")),
-        ):
-            assert _remote_source_messages("pkg", "git+https://x.io/r.git") == []
-
-    def test_ls_remote_fails(self) -> None:
-        with (
-            patch("llm_prompts.cli._get_installed_commit", return_value="abc123"),
-            patch("llm_prompts.cli._remote_head", return_value=None),
-        ):
-            result = _remote_source_messages(
-                "pkg", "git+https://github.com/user/repo.git"
-            )
-            assert result == []
+def test_a_git_source_is_told_to_move_to_a_clone_without_a_fetch(
+    fake_subprocess: FakeSubprocess,
+) -> None:
+    assert _remote_source_messages("pkg", "git+https://x.io/r.git") == [
+        "[pkg] its source is a git URL. The next update moves it to a clone."
+    ]
+    assert not fake_subprocess.calls
 
 
 @pytest.fixture
@@ -950,6 +817,21 @@ class TestCollectUpdateMessages:
             mock_config.return_value.exists.return_value = False
             assert _collect_update_messages() == []
 
+    def test_a_git_source_note_alone_gets_no_changelog_instruction(
+        self, fake_subprocess: FakeSubprocess
+    ) -> None:
+        config = [{"name": "pkg", "source": "git+https://x.io/r.git"}]
+        with (
+            patch("llm_prompts.setup.config_path") as mock_config,
+            patch("llm_prompts.setup._load_config", return_value=config),
+            patch("llm_prompts.setup.read_config", return_value={}),
+            patch("llm_prompts.plugins._load_plugins", return_value=[]),
+        ):
+            mock_config.return_value.exists.return_value = True
+            assert _collect_update_messages() == [
+                "[pkg] its source is a git URL. The next update moves it to a clone."
+            ]
+
     def test_mixed_sources(self) -> None:
         config = [
             {"name": "core", "source": "~/git/llm-prompts"},
@@ -983,7 +865,7 @@ class TestCollectUpdateMessages:
         ]
         mock_local.assert_called_once_with("core", "~/git/llm-prompts", "", True)
         mock_remote.assert_called_once_with(
-            "remote-pkg", "git+https://github.com/user/repo.git", "main"
+            "remote-pkg", "git+https://github.com/user/repo.git"
         )
 
     @pytest.mark.parametrize(
@@ -1132,57 +1014,6 @@ class TestCollectUpdateMessages:
         ):
             mock_config.return_value.exists.return_value = True
             assert _update_sources() == (first["tools"], first["plugins"])
-
-    def test_failed_check_is_reported_without_credentials(
-        self, fake_subprocess: FakeSubprocess
-    ) -> None:
-        source = "git+https://user:secret@example.invalid/r.git"
-        fake_subprocess.on("ls-remote", returncode=128)
-        with (
-            patch("llm_prompts.setup.config_path") as mock_config,
-            patch("llm_prompts.setup.read_config", return_value={}),
-            patch(
-                "llm_prompts.setup._load_config",
-                return_value=[{"name": "pkg", "source": source}],
-            ),
-            patch("llm_prompts.plugins._load_plugins", return_value=[]),
-            patch("llm_prompts.cli._get_installed_commit", return_value="abc123"),
-        ):
-            mock_config.return_value.exists.return_value = True
-            result = _collect_update_messages()
-
-        assert result[0].startswith("[pkg] update check failed: ")
-        assert "secret" not in result[0]
-
-    @pytest.mark.parametrize("as_bytes", [False, True])
-    def test_failed_check_includes_git_stderr_without_credentials(
-        self, fake_subprocess: FakeSubprocess, as_bytes: bool
-    ) -> None:
-        source = "git+https://user:secret@example.invalid/r.git"
-        stderr = f"noise\nfatal: unable to access '{source}': 403\n"
-        fake_subprocess.on(
-            "ls-remote",
-            returncode=128,
-            stderr=stderr.encode() if as_bytes else stderr,
-        )
-        with (
-            patch("llm_prompts.setup.config_path") as mock_config,
-            patch("llm_prompts.setup.read_config", return_value={}),
-            patch(
-                "llm_prompts.setup._load_config",
-                return_value=[{"name": "pkg", "source": source}],
-            ),
-            patch("llm_prompts.plugins._load_plugins", return_value=[]),
-            patch("llm_prompts.cli._get_installed_commit", return_value="abc123"),
-        ):
-            mock_config.return_value.exists.return_value = True
-            result = _collect_update_messages()
-
-        assert (
-            "fatal: unable to access 'git+https://example.invalid/r.git': 403"
-            in result[0]
-        )
-        assert "secret" not in result[0]
 
     @pytest.mark.real_io
     def test_failed_local_fetch_is_reported(self, tmp_path: Path) -> None:
