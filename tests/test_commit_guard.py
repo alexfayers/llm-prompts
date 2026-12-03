@@ -848,6 +848,30 @@ class TestCommitGuard:
         _reviewed(from_elsewhere, findings="[]\n", cd=str(repo))
         assert hook("PreShell", command="git push") is None
 
+    @pytest.mark.parametrize(
+        ("output", "pushes"),
+        [
+            ("diff --git a/a.txt\n+two\n[]\n", True),
+            ('diff --git a/a.txt\n+two\n[\n  {"severity": 2}\n]\n', False),
+            ("[]\ndiff --git a/a.txt\n+two\n", False),
+        ],
+    )
+    def test_a_scope_and_filter_call_in_one_line_both_count(
+        self, hook: RunHook, repo: Path, output: str, pushes: bool
+    ) -> None:
+        (repo / "justfile").unlink()
+        git = _with_remote(repo)
+        subprocess.run([*git, "checkout", "-q", "pr"], check=True)
+        (repo / "a.txt").write_text("two", encoding="utf-8")
+        subprocess.run([*git, "commit", "-qam", "work"], check=True)
+        filter_call = "python3 /skills/pr-review/filter_findings.py"
+        ran(
+            hook,
+            f"{filter_call} --scope; {filter_call} <<'JSON'\n[]\nJSON",
+            tool_result=output,
+        )
+        assert (hook("PreShell", command="git push") is None) is pushes
+
     def test_the_push_check_leaves_the_index_unwritten(
         self, hook: RunHook, repo: Path
     ) -> None:

@@ -939,32 +939,37 @@ class CommitGuard(HooksPlugin):
     def _record_review(
         self, line: str, workspace_roots: list[str], tool_result: str | None
     ) -> None:
-        """Mark the diff a `filter_findings.py --scope` call printed, and store a review receipt where the next filter call on the same diff printed exactly `[]`."""
-        found = _FILTER_FINDINGS.search(_HEREDOC_BODY.sub(r"\1\4", line))
-        args = found["args"].split() if found else []
-        if not found or "--help" in args or "-h" in args:
-            return
+        """Mark the diff each `filter_findings.py --scope` call printed, and store a review receipt where the next filter call on the same diff printed exactly `[]`. A filter call after others in the line counts only as its last command, with `[]` as the output's last line."""
+        calls = [
+            found["args"].split()
+            for found in _FILTER_FINDINGS.finditer(_HEREDOC_BODY.sub(r"\1\4", line))
+        ]
         commands = _parse(_HEREDOC_BODY.sub(r"\4", line)) or []
-        index = next(
-            (
-                index
-                for index, cmd in enumerate(commands)
-                if any(word.endswith("filter_findings.py") for word in cmd.words)
-            ),
-            None,
-        )
+        indexes = [
+            index
+            for index, cmd in enumerate(commands)
+            if any(word.endswith("filter_findings.py") for word in cmd.words)
+        ]
+        output = (tool_result or "").strip()
         root = _root(workspace_roots)
-        repo = _repo(root if index is None else effective_cwd(commands, index, root))
-        if not repo:
-            return
-        key = review_key(repo[0])
-        if "--scope" in args:
-            add_review(repo[0], key, REVIEW_SCOPED)
-        elif (
-            take_review(repo[0], key, REVIEW_SCOPED)
-            and (tool_result or "").strip() == "[]"
-        ):
-            add_review(repo[0], key)
+        for position, args in enumerate(calls):
+            if "--help" in args or "-h" in args:
+                continue
+            index = indexes[position] if position < len(indexes) else None
+            repo = _repo(
+                root if index is None else effective_cwd(commands, index, root)
+            )
+            if not repo:
+                continue
+            key = review_key(repo[0])
+            if "--scope" in args:
+                add_review(repo[0], key, REVIEW_SCOPED)
+            elif take_review(repo[0], key, REVIEW_SCOPED) and (
+                output == "[]"
+                if len(calls) == 1
+                else index == len(commands) - 1 and f"\n{output}".endswith("\n[]")
+            ):
+                add_review(repo[0], key)
 
     def _mark(self, command: str, workspace_roots: list[str]) -> None:
         """Store the repo's unstaged changes at the start of each step that may decide the shell line, keeping the latest marks per repo, so the record of a test run finds the files it changed."""
