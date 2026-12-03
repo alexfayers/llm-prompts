@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import os
+import shutil
 import subprocess
+import time
 import tomllib
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -74,6 +78,43 @@ def _blocked(*, dry_run: bool = False) -> bool:
 
 def _sources() -> list[str]:
     return [tool["source"] for tool in setup.read_config()["tools"]]
+
+
+@pytest.fixture
+def clone_shim(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Callable[[str], Path]:
+    """Put a git on PATH that runs a given shell body for `git clone`, with ``$dest`` set, and logs each clone."""
+    real_git = shutil.which("git")
+    bin_dir = tmp_path / "shim-bin"
+    bin_dir.mkdir()
+    log = tmp_path / "clones.log"
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+
+    def install(body: str) -> Path:
+        shim = bin_dir / "git"
+        shim.write_text(
+            "#!/bin/sh\n"
+            'if [ "$1" = clone ]; then\n'
+            "  eval dest=\\${$#}\n"
+            f'  echo "$GIT_TERMINAL_PROMPT $3" >> {log}\n'
+            f"  {body}\n"
+            "fi\n"
+            f'exec {real_git} "$@"\n',
+            encoding="utf-8",
+        )
+        shim.chmod(0o755)
+        return log
+
+    return install
+
+
+def _leftover_of_a_killed_clone(dest: Path) -> None:
+    """Leave what a git clone killed while indexing its pack leaves behind."""
+    pack = dest / ".git" / "objects" / "pack"
+    pack.mkdir(parents=True)
+    (pack / "pack-0.keep").touch()
+    (pack / "tmp_idx_0").touch()
 
 
 @pytest.mark.real_io
@@ -463,15 +504,14 @@ def test_credentials_in_a_url_never_reach_the_output(
     assert "secret" not in out + err + message
 
 
+@pytest.mark.real_io
 def test_a_failed_clone_logs_a_fixed_warning_without_git_output(
     isolated_config_dir: Path,
-    fake_subprocess: FakeSubprocess,
+    clone_shim: Callable[[str], Path],
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    fake_subprocess.on(
-        "clone",
-        returncode=128,
-        stderr="fatal: unable to access 'https://host/r.git/?token=secret'",
+    clone_shim(
+        "echo \"fatal: unable to access 'https://host/r.git/?token=secret'\" >&2; exit 128"
     )
     _write_config(isolated_config_dir, "git+https://host/r.git?token=secret")
     message = _migration_fails()
@@ -480,26 +520,207 @@ def test_a_failed_clone_logs_a_fixed_warning_without_git_output(
     assert "[tool0] clone failed." in message
 
 
+@pytest.mark.real_io
 def test_a_stalled_clone_is_tried_once_and_stops_the_migration(
     isolated_config_dir: Path,
     isolated_home: Path,
-    fake_subprocess: FakeSubprocess,
-    capsys: pytest.CaptureFixture[str],
+    clone_shim: Callable[[str], Path],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    fake_subprocess.on(
-        "clone",
-        side_effect=subprocess.TimeoutExpired(["git", "clone", "https://u:p@h/r"], 1),
-    )
+    log = clone_shim("sleep 30")
+    monkeypatch.setattr(clones, "CLONE_TIMEOUT", 0.2)
     _write_config(isolated_config_dir, "git+https://u:p@example.invalid/r.git")
     err = _migration_fails()
-    assert len(fake_subprocess.matching("clone")) == 1
-    _, kwargs = fake_subprocess.calls[0]
-    assert kwargs["timeout"] == clones.CLONE_TIMEOUT
-    assert kwargs["env"]["GIT_TERMINAL_PROMPT"] == "0"
-    assert not (isolated_home / ".llm-prompts" / "tool0").exists()
+    assert log.read_text(encoding="utf-8").splitlines() == [
+        "0 https://u:p@example.invalid/r.git"
+    ]
+    assert not any((isolated_home / ".llm-prompts").iterdir())
     assert "longer than" in err
     assert "p@" not in err
     assert "h/r" not in err
+
+
+@pytest.mark.real_io
+def test_a_timed_out_clone_leaves_no_folder_when_its_git_children_keep_writing(
+    isolated_config_dir: Path,
+    isolated_home: Path,
+    clone_shim: Callable[[str], Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clone_shim(
+        '(sleep 0.5; mkdir -p "$dest/.git/objects/pack"; touch "$dest/.git/objects/pack/x.keep") & sleep 30'
+    )
+    monkeypatch.setattr(clones, "CLONE_TIMEOUT", 0.2)
+    _write_config(isolated_config_dir, "git+https://example.invalid/r.git")
+    assert "longer than" in _migration_fails()
+    time.sleep(1)
+    assert not any((isolated_home / ".llm-prompts").iterdir())
+
+
+@pytest.mark.real_io
+def test_the_leftover_of_a_killed_clone_is_replaced_by_a_fresh_clone(
+    remote: Path, isolated_config_dir: Path, isolated_home: Path
+) -> None:
+    clone = isolated_home / ".llm-prompts" / "tool0"
+    _leftover_of_a_killed_clone(clone)
+    _write_config(isolated_config_dir, f"git+file://{remote}")
+    assert _migrate()
+    assert _sources() == ["~/.llm-prompts/tool0"]
+    assert _git(clone, "rev-parse", "HEAD") == _git(remote, "rev-parse", "v0.1.0")
+
+
+@pytest.mark.real_io
+def test_a_repository_without_commits_holding_staged_work_is_kept(
+    remote: Path, isolated_config_dir: Path, isolated_home: Path
+) -> None:
+    clone = isolated_home / ".llm-prompts" / "tool0"
+    clone.mkdir(parents=True)
+    _git(clone, "init", "-q")
+    (clone / "notes").write_text("x", encoding="utf-8")
+    _git(clone, "add", "notes")
+    (clone / "notes").unlink()
+    _write_config(isolated_config_dir, f"git+file://{remote}")
+    assert "is not a clone of its repository" in _migration_fails()
+    assert (clone / ".git" / "index").exists()
+
+
+@pytest.mark.real_io
+@pytest.mark.parametrize(
+    "extra", ["notes", ".git/HEAD", ".git/objects/ab/cdef", ".git/objects/pack/notes"]
+)
+def test_a_leftover_holding_anything_more_is_kept(
+    remote: Path, isolated_config_dir: Path, isolated_home: Path, extra: str
+) -> None:
+    clone = isolated_home / ".llm-prompts" / "tool0"
+    _leftover_of_a_killed_clone(clone)
+    (clone / extra).parent.mkdir(parents=True, exist_ok=True)
+    (clone / extra).write_text("x", encoding="utf-8")
+    _write_config(isolated_config_dir, f"git+file://{remote}")
+    assert "is not a clone of its repository" in _migration_fails()
+    assert (clone / extra).read_text(encoding="utf-8") == "x"
+
+
+@pytest.mark.real_io
+def test_a_folder_made_during_the_clone_is_kept_and_named(
+    remote: Path,
+    isolated_config_dir: Path,
+    isolated_home: Path,
+    clone_shim: Callable[[str], Path],
+) -> None:
+    clone = isolated_home / ".llm-prompts" / "tool0"
+    clone_shim(f'mkdir -p "{clone}"; echo x > "{clone}/work"')
+    _write_config(isolated_config_dir, f"git+file://{remote}")
+    err = _migration_fails()
+    assert f"{clone} appeared during the clone" in err
+    assert (clone / "work").read_text(encoding="utf-8") == "x\n"
+    assert [entry.name for entry in clone.parent.iterdir()] == ["tool0"]
+
+
+@pytest.mark.real_io
+def test_a_link_to_a_leftover_clones_into_the_linked_folder(
+    remote: Path, tmp_path: Path, isolated_config_dir: Path, isolated_home: Path
+) -> None:
+    target = tmp_path / "elsewhere" / "tool0"
+    _leftover_of_a_killed_clone(target)
+    link = isolated_home / ".llm-prompts" / "tool0"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(target)
+    _write_config(isolated_config_dir, f"git+file://{remote}")
+    assert _migrate()
+    assert link.is_symlink()
+    assert _git(target, "rev-parse", "HEAD") == _git(remote, "rev-parse", "v0.1.0")
+
+
+@pytest.mark.real_io
+@pytest.mark.parametrize("loop", [False, True], ids=["dangling", "loop"])
+def test_a_link_to_no_folder_stops_the_migration_and_clones_nowhere(
+    loop: bool,
+    remote: Path,
+    tmp_path: Path,
+    isolated_config_dir: Path,
+    isolated_home: Path,
+) -> None:
+    link = isolated_home / ".llm-prompts" / "tool0"
+    link.parent.mkdir(parents=True)
+    target = link if loop else tmp_path / "missing" / "tool0"
+    link.symlink_to(target)
+    _write_config(isolated_config_dir, f"git+file://{remote}")
+    err = _migration_fails()
+    assert f"{link} is a link to no folder" in err
+    assert "Traceback" not in err
+    assert link.is_symlink()
+    assert not (tmp_path / "missing").exists()
+
+
+@pytest.mark.real_io
+def test_only_old_partial_clones_of_the_tool_are_removed(
+    remote: Path, isolated_config_dir: Path, isolated_home: Path
+) -> None:
+    parent = isolated_home / ".llm-prompts"
+    old, fresh, other, dotted = (
+        parent / ".tool0.old_1234.partial",
+        parent / ".tool0.new_1234.partial",
+        parent / ".tool1.old_1234.partial",
+        parent / ".tool0.x.old_1234.partial",
+    )
+    for partial in (old, fresh, other, dotted):
+        partial.mkdir(parents=True)
+    stale = time.time() - 2 * clones.STALE_PARTIAL_AGE
+    for partial in (old, other, dotted):
+        os.utime(partial, (stale, stale))
+    _write_config(isolated_config_dir, f"git+file://{remote}")
+    assert _migrate()
+    assert sorted(entry.name for entry in parent.iterdir()) == sorted(
+        [fresh.name, other.name, dotted.name, "tool0"]
+    )
+
+
+@pytest.mark.real_io
+def test_ctrl_c_during_a_clone_stops_its_git_and_leaves_no_folder(
+    isolated_home: Path,
+    clone_shim: Callable[[str], Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    marker = isolated_home / "still-running"
+    clone_shim(f'(sleep 0.5; touch "{marker}") & sleep 30')
+    wait = subprocess.Popen.wait
+
+    def interrupted(self: subprocess.Popen[str], timeout: float | None = None) -> int:
+        if timeout is not None:
+            time.sleep(0.1)
+            raise KeyboardInterrupt
+        return wait(self)
+
+    monkeypatch.setattr(subprocess.Popen, "wait", interrupted)
+    dest = isolated_home / ".llm-prompts" / "tool0"
+    with pytest.raises(KeyboardInterrupt):
+        clones._clone("https://example.invalid/r.git", dest, "")
+    time.sleep(1)
+    assert not marker.exists()
+    assert not any(dest.parent.iterdir())
+
+
+@pytest.mark.real_io
+def test_a_git_step_that_stalls_after_the_clone_stops_the_migration(
+    remote: Path,
+    isolated_config_dir: Path,
+    isolated_home: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    real_git = shutil.which("git")
+    shim = tmp_path / "stall-bin" / "git"
+    shim.parent.mkdir()
+    shim.write_text(
+        f'#!/bin/sh\n[ "$3" = tag ] && sleep 5\nexec {real_git} "$@"\n',
+        encoding="utf-8",
+    )
+    shim.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{shim.parent}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setattr(clones, "GIT_TIMEOUT", 0.2)
+    _write_config(isolated_config_dir, f"git+file://{remote}")
+    assert "[tool0] git took longer than 0.2 seconds" in _migration_fails()
+    assert not any((isolated_home / ".llm-prompts").iterdir())
 
 
 @pytest.mark.real_io
@@ -590,13 +811,17 @@ def test_the_inline_ref_wins_over_the_ref_field(
     ]
 
 
+@pytest.mark.real_io
 def test_the_ref_is_cut_from_the_path_and_the_query_kept(
-    isolated_config_dir: Path, fake_subprocess: FakeSubprocess
+    isolated_config_dir: Path, clone_shim: Callable[[str], Path]
 ) -> None:
-    fake_subprocess.on("clone", returncode=128)
+    log = clone_shim("exit 128")
     _write_config(isolated_config_dir, "git+https://host/r.git@v1?token=s")
     _migration_fails()
-    assert "https://host/r.git?token=s" in fake_subprocess.matching("clone")[0]
+    assert log.read_text(encoding="utf-8").split() == [
+        "0",
+        "https://host/r.git?token=s",
+    ]
 
 
 @pytest.mark.real_io
@@ -692,6 +917,35 @@ def test_a_failed_default_clone_names_the_failure(
 
     assert capsys.readouterr().err.startswith("[mcp-memory] clone failed. ")
     assert not (isolated_home / ".llm-prompts" / "mcp-memory").exists()
+
+
+@pytest.mark.real_io
+def test_a_missing_default_clone_replaces_the_leftover_of_a_killed_clone(
+    remote: Path,
+    tmp_path: Path,
+    isolated_home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("LLM_PROMPTS_REPO_BASE", f"file://{tmp_path}/")
+    subprocess.run(
+        [
+            "git",
+            "clone",
+            "-q",
+            "--bare",
+            str(remote),
+            repos.clone_url("mcp-memory").removeprefix("file://"),
+        ],
+        check=True,
+    )
+    clone = isolated_home / ".llm-prompts" / "mcp-memory"
+    _leftover_of_a_killed_clone(clone)
+
+    clones.clone_missing(
+        [{"name": "mcp-memory", "source": "~/.llm-prompts/mcp-memory"}]
+    )
+
+    assert _git(clone, "rev-parse", "HEAD") == _git(remote, "rev-parse", "v0.1.0")
 
 
 def test_a_clone_comes_from_github_unless_the_repo_base_is_set(

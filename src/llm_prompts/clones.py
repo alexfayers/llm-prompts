@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import csv
 import hashlib
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -28,7 +31,10 @@ from .setup import (
     release_version,
 )
 
-CLONE_TIMEOUT = 2 * GIT_TIMEOUT
+CLONE_TIMEOUT = 10 * GIT_TIMEOUT
+STALE_PARTIAL_AGE = 2 * CLONE_TIMEOUT
+_PARTIAL_SUFFIX = ".partial"
+_PACK_SUFFIXES = {".keep", ".pack", ".idx", ".rev"}
 _MAX_EDITS_SHOWN = 3
 _REF_FIX = "Set ref to a branch, tag or commit in the repository, then rerun."
 _STRING_VALUE = r"""(?:"(?:[^"\\\n]|\\.)*"|'[^'\n]*')"""
@@ -96,9 +102,53 @@ def _same_origin(clone: Path, git_url: str) -> bool:
     ) == _normalize_origin(git_url)
 
 
+def _is_leftover(path: Path) -> bool:
+    """Return whether ``path`` holds only the ``.git/objects/pack`` files a killed clone's git children recreate after its folder is removed."""
+
+    def names(folder: Path) -> list[str]:
+        return [entry.name for entry in folder.iterdir()] if folder.is_dir() else []
+
+    pack = path / ".git" / "objects" / "pack"
+    return (
+        names(path) == [".git"]
+        and names(path / ".git") == ["objects"]
+        and names(path / ".git" / "objects") == ["pack"]
+        and all(
+            entry.is_file()
+            and (entry.name.startswith("tmp_") or entry.suffix in _PACK_SUFFIXES)
+            for entry in pack.iterdir()
+        )
+    )
+
+
 def _is_taken(path: Path) -> bool:
-    """Return whether ``path`` holds anything beyond an empty directory."""
-    return path.exists() and not (path.is_dir() and not any(path.iterdir()))
+    """Return whether ``path`` holds anything beyond an empty directory or the leftover of a killed clone."""
+    return path.exists() and not (
+        path.is_dir() and (not any(path.iterdir()) or _is_leftover(path))
+    )
+
+
+def _run_clone(git_url: str, dest: Path) -> int:
+    """Run git clone in its own process group, killing the whole group if it outlasts ``CLONE_TIMEOUT`` or the wait is interrupted.
+
+    Raises:
+        subprocess.TimeoutExpired: When the clone outlasts ``CLONE_TIMEOUT``.
+    """
+    process = subprocess.Popen(
+        ["git", "clone", "--quiet", git_url, str(dest)],
+        env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    try:
+        return process.wait(timeout=CLONE_TIMEOUT)
+    except BaseException:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(process.pid, signal.SIGKILL)
+        process.wait()
+        raise
 
 
 def _ref_commit(repo: Path, ref: str) -> str | None:
@@ -135,30 +185,71 @@ def _clone(git_url: str, dest: Path, ref: str) -> str | None:
         "Check that git can reach its repository, or clone it to "
         f"{dest} yourself{f' and check out {ref}' if ref else ''}, then rerun."
     )
-    dest.parent.mkdir(parents=True, exist_ok=True)
+    if dest.is_symlink() and not dest.exists():
+        return f"{dest} is a link to no folder. Remove the link or make the folder it names, then rerun."
     try:
-        result = subprocess.run(
-            ["git", "clone", "--quiet", git_url, str(dest)],
-            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=CLONE_TIMEOUT,
+        target = dest.resolve() if dest.is_symlink() else dest
+        target.parent.mkdir(parents=True, exist_ok=True)
+        _remove_stale_partials(target)
+        partial = Path(
+            tempfile.mkdtemp(
+                prefix=f".{target.name}.", suffix=_PARTIAL_SUFFIX, dir=target.parent
+            )
         )
-    except subprocess.TimeoutExpired:
-        shutil.rmtree(dest, ignore_errors=True)
-        return f"clone took longer than {CLONE_TIMEOUT} seconds. {reach}"
+    except (OSError, RuntimeError):
+        return f"clone failed. {reach}"
+    try:
+        if failure := _clone_at(git_url, partial, ref, reach):
+            return failure
+        if _is_taken(target):
+            return f"{target} appeared during the clone. Move it away, then rerun."
+        if target.exists():
+            shutil.rmtree(target)
+        partial.rename(target)
     except OSError:
         return f"clone failed. {reach}"
-    if result.returncode != 0:
-        return f"clone failed. {reach}"
+    finally:
+        shutil.rmtree(partial, ignore_errors=True)
+    return None
+
+
+def _remove_stale_partials(dest: Path) -> None:
+    """Delete the partial clones of ``dest`` that an earlier run left and that are too old to be another run's clone in progress."""
+    cutoff = time.time() - STALE_PARTIAL_AGE
+    own = re.compile(
+        rf"\.{re.escape(dest.name)}\.[a-z0-9_]{{8}}{re.escape(_PARTIAL_SUFFIX)}"
+    )
+    for partial in dest.parent.iterdir():
+        with contextlib.suppress(OSError):
+            if (
+                own.fullmatch(partial.name)
+                and not partial.is_symlink()
+                and partial.stat().st_mtime < cutoff
+            ):
+                shutil.rmtree(partial)
+
+
+def _clone_at(git_url: str, dest: Path, ref: str, reach: str) -> str | None:
+    """Clone ``git_url`` to the new folder ``dest`` and check out ``ref`` or the highest release tag, returning why it failed, if it did."""
+    try:
+        if _run_clone(git_url, dest) != 0:
+            return f"clone failed. {reach}"
+    except subprocess.TimeoutExpired:
+        return f"clone took longer than {CLONE_TIMEOUT} seconds. {reach}"
+    try:
+        return _check_out(dest, ref)
+    except subprocess.TimeoutExpired:
+        return f"git took longer than {GIT_TIMEOUT} seconds in the new clone. {reach}"
+
+
+def _check_out(dest: Path, ref: str) -> str | None:
+    """Check out ``ref``, or else the highest release tag, in the new clone ``dest``, returning why it failed, if it did."""
     if ref:
         commit = _ref_commit(dest, ref)
         if (
             commit is None
             or _git(dest, "reset", "--hard", "--quiet", commit).returncode
         ):
-            shutil.rmtree(dest, ignore_errors=True)
             return f"its ref {ref} is not in the clone. {_REF_FIX}"
         return None
     releases = {
