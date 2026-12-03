@@ -8,8 +8,8 @@ Installs one shared set of rules, skills, workflows and agents into several LLM 
 curl -LsSf https://raw.githubusercontent.com/fayers-ai/prompts/main/install.sh | sh
 ```
 
-This installs [uv](https://docs.astral.sh/uv/) if needed, then `llm-prompts` and a starter config.
-Run it again to repair an install that cannot start. It puts back the copy saved before the last update. Otherwise it reinstalls from the clone in `~/.llm-prompts/llm-prompts` when there is one, else from GitHub, then the configured tools.
+This installs [uv](https://docs.astral.sh/uv/) if needed, clones each tool into `~/.llm-prompts/<name>`, then installs `llm-prompts` from its clone and a starter config. It reuses a clone that is already there, and warns when its origin is another repo. It skips a folder that is not a clone, except for `llm-prompts`, which stops the install. Set `LLM_PROMPTS_REPO_BASE` to clone from another owner URL than `https://github.com/fayers-ai`.
+Run it again to repair an install that cannot start. It puts back the copy saved before the last update. Otherwise it reinstalls from the clone, then the configured tools.
 
 ## Quick start
 

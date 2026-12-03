@@ -42,12 +42,12 @@ Files from the old `~/.local/share/llm-prompts/llm-prompts/{config,data,state,ca
 ```toml
 [[tools]]
 name = "llm-prompts"
-source = "git+https://github.com/fayers-ai/prompts.git"
+source = "~/.llm-prompts/llm-prompts"
 ref = "main"        # optional: follow a branch, tag or commit instead of releases
 test = "just test"  # optional, local checkouts: run after update rebases local commits
 ```
 
-- `source` is a `git+` URL or a local path. A `git+` source installs its newest `vX.Y.Z` tag.
+- `source` is a local path or a `git+` URL. `install.sh` clones each tool into `~/.llm-prompts/<name>` at its newest `vX.Y.Z` tag, and the starter config lists those clones. `setup` clones a listed clone that is missing. Both clone from `$LLM_PROMPTS_REPO_BASE/<repo>.git` when it is set, else from `https://github.com/fayers-ai`. A `git+` source installs its newest `vX.Y.Z` tag.
 - `setup` and `update` clone a `git+` source into `~/.llm-prompts/<name>` and point `source` at the clone. A clone of a source with a `ref`, or an `@ref` in its URL, checks out that ref, and `ref` keeps it following that branch, tag or commit.
 - When a `git+` source cannot move to a clone, `setup` and `update` stop and say how to fix it.
 - A local path is installed as a copy. `update` keeps its local commits on top of the newest release.

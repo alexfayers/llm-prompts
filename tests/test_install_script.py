@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import json
+import re
 import subprocess
 from pathlib import Path
 
 import pytest
+
+from llm_prompts import repos
 
 pytestmark = pytest.mark.real_io
 
@@ -43,15 +47,54 @@ fi
 """
 
 
+def _git(cwd: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@t", *args],
+        cwd=cwd,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+
+
+def _publish(remotes: Path, repo: str) -> str:
+    """Make a bare remote with a v1.0.0 release and a later commit, and return the release's sha."""
+    work = remotes / f"{repo}-work"
+    work.mkdir(parents=True)
+    _git(work, "init", "-q", "-b", "main")
+    (work / "pyproject.toml").write_text("[project]\n")
+    _git(work, "add", ".")
+    _git(work, "commit", "-qm", "release")
+    _git(work, "tag", "v1.0.0")
+    release = _git(work, "rev-parse", "HEAD")
+    _git(work, "commit", "-qm", "unreleased", "--allow-empty")
+    _git(
+        work, "clone", "-q", "--bare", str(work), str(remotes / "owner" / f"{repo}.git")
+    )
+    return release
+
+
 @pytest.fixture
 def home(tmp_path: Path) -> Path:
-    """Return a home with stub uv and llm-prompts commands on its bin dir."""
+    """Return a home with stub uv and llm-prompts commands, and a local remote per tool."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     for name, body in {"uv": _UV, "llm-prompts": _LLM_PROMPTS}.items():
         (bin_dir / name).write_text(body)
         (bin_dir / name).chmod(0o755)
+    releases = {
+        entry["package"]: _publish(tmp_path / "remotes", entry["repo"])
+        for entry in _registry()
+    }
+    (tmp_path / "releases.json").write_text(json.dumps(releases))
     return tmp_path
+
+
+def _registry() -> list[dict[str, str]]:
+    entries: list[dict[str, str]] = json.loads(
+        (Path(repos.__file__).parent / "repos.json").read_text(encoding="utf-8")
+    )["repos"]
+    return entries
 
 
 @pytest.fixture
@@ -72,37 +115,191 @@ def _run(home: Path) -> list[str]:
     return (home / "calls").read_text().splitlines()
 
 
-def _output(home: Path) -> str:
-    return subprocess.run(
+def _output(home: Path, *, check: bool = True, base: str = "") -> str:
+    result = subprocess.run(
         ["sh", str(_SCRIPT)],
-        check=True,
+        check=check,
         capture_output=True,
         text=True,
         stdin=subprocess.DEVNULL,
-        env={"HOME": str(home), "PATH": f"{home / 'bin'}:/usr/bin:/bin"},
-    ).stdout
+        env={
+            "HOME": str(home),
+            "PATH": f"{home / 'bin'}:/usr/bin:/bin",
+            "LLM_PROMPTS_REPO_BASE": base or f"file://{home / 'remotes' / 'owner'}",
+        },
+    )
+    return result.stdout + result.stderr
+
+
+def _clone(home: Path, name: str) -> Path:
+    return home / ".llm-prompts" / name
 
 
 def _installs(calls: list[str]) -> list[str]:
     return [call for call in calls if call.startswith("uv tool install")]
 
 
-def test_a_new_install_comes_from_github_and_creates_the_config(fresh: Path) -> None:
+def test_a_new_install_clones_each_tool_at_its_release_and_creates_the_config(
+    fresh: Path,
+) -> None:
     (fresh / "lands-on-path").touch()
 
     calls = _run(fresh)
 
-    assert _installs(calls) == [
-        "uv tool install git+https://github.com/fayers-ai/prompts.git --reinstall --force"
-    ]
+    clone = _clone(fresh, "llm-prompts")
+    assert _installs(calls) == [f"uv tool install {clone} --reinstall --force"]
+    releases = json.loads((fresh / "releases.json").read_text())
+    assert {
+        name: _git(_clone(fresh, name), "rev-parse", "HEAD") for name in releases
+    } == releases
     assert "llm-prompts setup --init" in calls
     assert "llm-prompts setup" not in calls
 
 
-def test_a_broken_install_reinstalls_from_its_local_clone(home: Path) -> None:
-    clone = home / ".llm-prompts" / "llm-prompts"
+def test_the_script_clones_every_registry_tool() -> None:
+    listed = re.search(r'^TOOLS="(.*)"$', _SCRIPT.read_text(), re.MULTILINE)
+
+    assert listed is not None
+    assert listed[1].split() == [f"{e['package']}:{e['repo']}" for e in _registry()]
+
+
+def test_an_existing_clone_of_the_same_repo_is_reused_as_it_is(home: Path) -> None:
+    clone = _clone(home, "cline-hooks")
+    _git(
+        home,
+        "clone",
+        "-q",
+        f"file://{home / 'remotes' / 'owner' / 'hooks.git'}",
+        str(clone),
+    )
+    head = _git(clone, "rev-parse", "HEAD")
+
+    _run(home)
+
+    assert _git(clone, "rev-parse", "HEAD") == head
+
+
+def test_a_clone_with_another_origin_is_reused_with_a_warning(home: Path) -> None:
+    clone = _clone(home, "llm-prompts")
+    _git(
+        home,
+        "clone",
+        "-q",
+        f"file://{home / 'remotes' / 'owner' / 'prompts.git'}",
+        str(clone),
+    )
+    _git(
+        clone,
+        "remote",
+        "set-url",
+        "origin",
+        "https://github.com/old-owner/old-prompts.git",
+    )
+
+    output = _output(home)
+
+    assert f"{clone} has origin https://github.com/old-owner/old-prompts.git" in output
+    assert _installs((home / "calls").read_text().splitlines()) == [
+        f"uv tool install {clone} --reinstall --force"
+    ]
+
+
+def test_a_folder_that_is_not_a_clone_of_llm_prompts_stops_the_install(
+    home: Path,
+) -> None:
+    clone = _clone(home, "llm-prompts")
     clone.mkdir(parents=True)
-    (clone / "pyproject.toml").touch()
+    (clone / "notes.txt").write_text("mine")
+
+    output = _output(home, check=False)
+
+    assert f"{clone} is not a clone of" in output
+    assert (clone / "notes.txt").read_text() == "mine"
+    assert (
+        not (home / "calls").exists()
+        or _installs((home / "calls").read_text().splitlines()) == []
+    )
+
+
+def test_a_folder_that_is_not_a_clone_of_another_tool_is_skipped(home: Path) -> None:
+    clone = _clone(home, "mcp-memory")
+    clone.mkdir(parents=True)
+    (clone / "notes.txt").write_text("mine")
+
+    output = _output(home)
+
+    assert f"Warning: {clone} is not a clone of" in output
+    assert (
+        f"Move {clone} away, or point the mcp-memory source in the config at a clone"
+        in output
+    )
+    assert (clone / "notes.txt").read_text() == "mine"
+    assert _installs((home / "calls").read_text().splitlines()) == [
+        f"uv tool install {_clone(home, 'llm-prompts')} --reinstall --force"
+    ]
+
+
+def test_a_folder_inside_a_home_repo_is_not_a_clone(home: Path) -> None:
+    _git(home, "init", "-q")
+    _git(
+        home,
+        "remote",
+        "add",
+        "origin",
+        f"file://{home / 'remotes' / 'owner' / 'memory.git'}",
+    )
+    clone = _clone(home, "mcp-memory")
+    clone.mkdir(parents=True)
+    (clone / "notes.txt").write_text("mine")
+
+    output = _output(home)
+
+    assert f"Warning: {clone} is not a clone of" in output
+
+
+def test_a_clone_from_another_host_is_reused_with_a_warning(home: Path) -> None:
+    clone = _clone(home, "llm-prompts")
+    _git(
+        home,
+        "clone",
+        "-q",
+        f"file://{home / 'remotes' / 'owner' / 'prompts.git'}",
+        str(clone),
+    )
+    _git(clone, "remote", "set-url", "origin", "https://example.com/owner/prompts.git")
+
+    output = _output(home)
+
+    assert f"{clone} has origin https://example.com/owner/prompts.git" in output
+
+
+def test_a_repo_base_with_a_trailing_slash_clones_from_the_repo(fresh: Path) -> None:
+    base = f"file://{fresh / 'remotes' / 'owner'}"
+
+    _output(fresh, base=f"{base}/")
+
+    assert _git(_clone(fresh, "llm-prompts"), "remote", "get-url", "origin") == (
+        f"{base}/prompts.git"
+    )
+
+
+def test_a_broken_install_restores_offline_before_cloning(home: Path) -> None:
+    _add_recover(home)
+    (home / "broken").touch()
+    (home / "saved").touch()
+    (home / "config").touch()
+
+    calls_output = _output(home, base=f"file://{home / 'unreachable'}")
+
+    calls = (home / "calls").read_text().splitlines()
+    assert "llm-prompts-recover" in calls
+    assert _installs(calls) == []
+    assert "Restored llm-prompts." in calls_output
+    assert not _clone(home, "mcp-memory").exists()
+
+
+def test_a_broken_install_reinstalls_from_its_local_clone(home: Path) -> None:
+    clone = _clone(home, "llm-prompts")
     (home / "broken").touch()
     (home / "config").touch()
 

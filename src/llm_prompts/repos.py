@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 _REGISTRY = json.loads(Path(__file__).with_name("repos.json").read_text("utf-8"))
@@ -27,6 +28,12 @@ def repo_url(package: str) -> str:
         The repo's ``https://github.com/...`` URL.
     """
     return f"https://github.com/{OWNER}/{_REPOS[package]}"
+
+
+def clone_url(package: str) -> str:
+    """Return the URL a clone of ``package`` comes from, under ``LLM_PROMPTS_REPO_BASE`` when it is set, as in install.sh."""
+    base = os.environ.get("LLM_PROMPTS_REPO_BASE", "").rstrip("/")
+    return f"{base or f'https://github.com/{OWNER}'}/{_REPOS[package]}.git"
 
 
 def ci_url() -> str:
