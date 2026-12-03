@@ -6,14 +6,13 @@ import argparse
 import base64
 import json
 import re
-import time
 from collections.abc import Mapping, Sequence
 from typing import Any, ClassVar, Self
 
 from ...telemetry_core import read_config
 from ..core.source import Fields, WatchError
 from .github_triage import is_expected
-from .rest import conditional_get
+from .rest import BOOLEAN, PAGE, CachedRest, now, parse_target, resolve_bare
 
 FAILED_CONCLUSIONS = frozenset(
     {"failure", "timed_out", "action_required", "startup_failure"}
@@ -23,14 +22,7 @@ ADVISORY_WORKFLOW = ".github/workflows/project-automation.yml"
 DEFAULT_IGNORED_STATUSES = ("codeowner-review",)
 DEPENDENCY_LABEL = "blocked:dependencies"
 UNBLOCKED_STATUS = "unblocked"
-PAGE = "?per_page=100"
 REVIEW_CONFIG = ".github/review.json"
-BOOLEAN = ["true", "false"]
-GH_DEFAULT_REPO = "{owner}/{repo}"
-
-
-def _now() -> str:
-    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
 def _job(run: dict[str, Any]) -> tuple[object, ...] | None:
@@ -132,54 +124,34 @@ def _approved(reviews: list[dict[str, Any]]) -> bool:
     return "APPROVED" in states and "CHANGES_REQUESTED" not in states
 
 
-def _parse_target(text: str) -> tuple[str, int]:
-    match = re.fullmatch(
-        r"(?:https://github\.com/)?(?:([\w.-]+/[\w.-]+)(?:#|/pull/))?(\d+)", text
-    )
-    if not match:
-        raise argparse.ArgumentTypeError(f"invalid PR target '{text}'")
-    return match.group(1) or GH_DEFAULT_REPO, int(match.group(2))
-
-
-class GithubPrDiscovery:
+class GithubPrDiscovery(CachedRest):
     """Lists the open pull requests an author has in each repo, and those closed since the last call, through conditional REST requests."""
 
     def __init__(self, author: str, repos: Sequence[str], head: str | None) -> None:
         """List pull requests by author (``@me`` is the signed-in user) in repos."""
+        super().__init__()
         self._author = author
         self._repos = repos
         self._head = head
-        self._since = _now()
-        self._cache: dict[str, tuple[str, Any, str | None]] = {}
+        self._since = now()
 
-    def _get(self, path: str) -> tuple[Any, str | None]:
-        cached = self._cache.get(path)
-        response = conditional_get(path, cached[0] if cached else None)
-        if response.code == 304 and cached:
-            return cached[1], cached[2]
-        if response.code != 200:
-            raise WatchError(f"GitHub request failed for {path}.")
-        link = re.search(r'<([^>]+)>;\s*rel="next"', response.headers.get("link", ""))
-        data = json.loads(response.body)
-        self._cache[path] = (response.headers["etag"], data, link[1] if link else None)
-        return data, self._cache[path][2]
+    def describe(self) -> str:
+        """Return the label named when a listing fails."""
+        return f"gh-pr {', '.join(self._repos)}"
 
     def __call__(self) -> list[GithubPrSource]:
         """Return a source for each open pull request found now and each one closed since the last call."""
         author = (
             self._get("user")[0]["login"] if self._author == "@me" else self._author
         )
-        since, self._since = self._since, _now()
+        since, self._since = self._since, now()
         found = []
         for repo in self._repos:
-            next_path: str | None = f"repos/{repo}/pulls?state=open&per_page=100"
-            while next_path:
-                pulls, next_path = self._get(next_path)
-                found += [
-                    GithubPrSource(repo, pull["number"], self._head)
-                    for pull in pulls
-                    if pull["user"]["login"].lower() == author.lower()
-                ]
+            found += [
+                GithubPrSource(repo, pull["number"], self._head)
+                for pull in self._get_all(f"repos/{repo}/pulls?state=open&per_page=100")
+                if pull["user"]["login"].lower() == author.lower()
+            ]
             # shortcut: only the 100 most recently updated closed PRs are read, page on if a poll gap can close more.
             closed, _ = self._get(
                 f"repos/{repo}/pulls?state=closed&sort=updated&direction=desc&per_page=100"
@@ -193,7 +165,7 @@ class GithubPrDiscovery:
         return found
 
 
-class GithubPrSource:
+class GithubPrSource(CachedRest):
     """Reports a pull request's state, reviews, head commit and check results."""
 
     name: ClassVar[str] = "gh-pr"
@@ -223,12 +195,10 @@ class GithubPrSource:
 
     def __init__(self, repo: str, number: int, head: str | None) -> None:
         """Watch pull request number in repo, reporting ``ci=pending`` until head is the PR's head."""
+        super().__init__()
         self._repo = repo
         self._number = number
         self._head = head
-        self._cache: dict[str, tuple[str, Any, str | None]] = {}
-        self._used: set[str] = set()
-        self._missing: set[str] = set()
 
     @classmethod
     def add_arguments(cls, parser: argparse.ArgumentParser) -> None:
@@ -236,7 +206,7 @@ class GithubPrSource:
         parser.add_argument(
             "target",
             nargs="*",
-            type=_parse_target,
+            type=parse_target,
             help="PR numbers, owner/repo#number or PR URLs. Any match stops the watch.",
         )
         parser.add_argument(
@@ -261,14 +231,9 @@ class GithubPrSource:
             raise SystemExit("watch: --author needs --repo and --follow.")
         if not args.target and not args.author:
             raise SystemExit("watch: give a PR target or --author.")
-        bare = GH_DEFAULT_REPO
-        if len(args.repo) == 1:
-            bare = args.repo[0]
-        elif args.repo and any(repo == GH_DEFAULT_REPO for repo, _ in args.target):
-            raise SystemExit("watch: with several --repo, give owner/repo#N.")
         return [
-            cls(bare if repo == GH_DEFAULT_REPO else repo, number, args.head)
-            for repo, number in args.target
+            cls(repo, number, args.head)
+            for repo, number in resolve_bare(args.target, args.repo)
         ]
 
     @classmethod
@@ -288,67 +253,6 @@ class GithubPrSource:
     def state_key(self) -> str:
         """Return the key its cached responses are stored under."""
         return f"{self._repo}#{self._number}"
-
-    def load_state(self, state: Mapping[str, Any]) -> None:
-        """Restore the cached responses a previous run stored."""
-        self._cache = {
-            path: (etag, data, link) for path, (etag, data, link) in state.items()
-        }
-
-    def dump_state(self) -> dict[str, Any]:
-        """Return the cached responses this run used."""
-        return {path: self._cache[path] for path in self._used if path in self._cache}
-
-    def _get(self, path: str, optional: bool = False) -> tuple[Any, str | None]:
-        self._used.add(path)
-        if path in self._missing:
-            return None, None
-        cached = self._cache.get(path)
-        response = conditional_get(path, cached[0] if cached else None)
-        if response.code == 304 and cached:
-            return cached[1], cached[2]
-        if response.code == 404 and optional:
-            self._missing.add(path)
-            return None, None
-        if response.code != 200:
-            raise WatchError(f"GitHub request failed for {self.describe()}.")
-        data = json.loads(response.body)
-        link = re.search(r'<([^>]+)>;\s*rel="next"', response.headers.get("link", ""))
-        following = link[1] if link else None
-        self._cache[path] = (response.headers["etag"], data, following)
-        return data, following
-
-    def _get_all(self, path: str, key: str | None = None) -> list[dict[str, Any]]:
-        items: list[dict[str, Any]] = []
-        next_path: str | None = path
-        while next_path:
-            data, next_path = self._get(next_path)
-            items += data[key] if key else data
-        return items
-
-    def _cached_all(self, path: str) -> list[dict[str, Any]] | None:
-        """Every cached page from path on, or None where one is not cached."""
-        items: list[dict[str, Any]] = []
-        next_path: str | None = path
-        while next_path:
-            if next_path not in self._cache:
-                return None
-            self._used.add(next_path)
-            _, data, next_path = self._cache[next_path]
-            items += data
-        return items
-
-    def _comments(self, path: str, count: int) -> list[dict[str, Any]]:
-        """The comments at path, requested only when count differs from the cached list."""
-        if not count:
-            return []
-        # shortcut: a deleted comment and a new one in one poll gap go unseen, compare ids if that matters.
-        cached = self._cached_all(path)
-        return (
-            cached
-            if cached is not None and len(cached) == count
-            else self._get_all(path)
-        )
 
     def _approval_comment(self) -> str | None:
         """The approval comment text from the repo's review config, or None without one."""

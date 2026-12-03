@@ -764,7 +764,7 @@ def test_gh_pr_author_watch_reports_a_pr_opened_and_merged_between_polls(
     ]
     clock = iter(["2026-01-01T00:05:00Z", "2026-01-01T00:10:00Z"])
     monkeypatch.setattr(
-        "llm_prompts.watch.sources.github_pr._now",
+        "llm_prompts.watch.sources.github_pr.now",
         lambda: next(clock, "2026-01-01T00:15:00Z"),
     )
     discovery = GithubPrDiscovery("me", ["o/r"], None)
