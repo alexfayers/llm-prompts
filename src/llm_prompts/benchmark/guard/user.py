@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import subprocess
@@ -9,7 +10,12 @@ import sys
 from collections.abc import Mapping
 from pathlib import Path
 
-from llm_prompts.benchmark.agents.pi import USER_CONFIG, PiAdapter
+from llm_prompts.benchmark.agents.pi import (
+    USAGE_KEYS,
+    USER_CONFIG,
+    USER_USAGE,
+    PiAdapter,
+)
 from llm_prompts.install import pi_provider_extensions
 
 TIMEOUT_S = 120
@@ -50,6 +56,13 @@ def main() -> int:
             timeout=TIMEOUT_S,
         )
         reply = agent.parse(((0.0, line) for line in result.stdout.splitlines()), 0.0)
+        usage: dict[str, object] = dict(
+            zip(USAGE_KEYS, dataclasses.astuple(reply.tokens), strict=True)
+        )
+        if reply.cost_usd is not None:
+            usage["cost"] = {"total": reply.cost_usd}
+        with (agent_dir / USER_USAGE).open("a") as file:
+            file.write(json.dumps(usage) + "\n")
         answer = reply.final_text.strip()
         if result.returncode or reply.error or not answer:
             raise RuntimeError(

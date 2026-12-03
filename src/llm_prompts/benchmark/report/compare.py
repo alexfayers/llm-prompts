@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from math import sqrt
 from statistics import median
@@ -160,6 +160,8 @@ class Usage:
     prompt_tokens: int = 0
     passed_runs: int = 0
     claude_runs: int = 0
+    user_tokens: int = 0
+    user_cost_usd: float | None = None
 
     @property
     def cache_hit_ratio(self) -> float | None:
@@ -170,10 +172,10 @@ class Usage:
 
     @property
     def cost_per_pass_usd(self) -> float | None:
-        """Agent cost per passing run, or None without a cost or a pass."""
+        """Agent and user model cost per passing run, or None without a cost or a pass."""
         if self.agent_cost_usd is None or not self.passed_runs:
             return None
-        return self.agent_cost_usd / self.passed_runs
+        return (self.agent_cost_usd + (self.user_cost_usd or 0.0)) / self.passed_runs
 
 
 @dataclass(frozen=True)
@@ -586,22 +588,29 @@ def ablation_verdict(
     return "demotable" if enough and gate == "ok" else "need-runs"
 
 
+def _known_sum(costs: Iterable[float | None]) -> float | None:
+    known = [cost for cost in costs if cost is not None]
+    return sum(known) if known else None
+
+
 def _agent_cost(rows: Sequence[ResultRow]) -> float | None:
-    costs = [
-        cost
+    """Sum the cost of the rows and their retried attempts without the user model's part they hold."""
+    return _known_sum(
+        None if cost is None else cost - (user or 0.0)
         for row in rows
-        for cost in (row.cost_usd, row.retry_cost_usd)
-        if cost is not None
-    ]
-    return sum(costs) if costs else None
+        for cost, user in (
+            (row.cost_usd, row.user_cost_usd),
+            (row.retry_cost_usd, row.retry_user_cost_usd),
+        )
+    )
 
 
 def usage(rows: Sequence[ResultRow]) -> Usage:
-    """Sum the agent tokens and cost of every row run now, errored ones included, the judge tokens of every row, and count reused rows apart."""
+    """Sum the agent tokens and cost of every row run now, errored ones included, without the user model's part, which it sums apart, the judge tokens of every row, and count reused rows apart."""
     fresh = [row for row in rows if row.reused_from is None]
     reused = [row for row in rows if row.reused_from is not None]
     return Usage(
-        sum(row.tokens.total for row in fresh),
+        sum(row.tokens.total - row.user_tokens for row in fresh),
         sum(row.judge_tokens for row in rows),
         _agent_cost(fresh),
         len(reused),
@@ -614,6 +623,12 @@ def usage(rows: Sequence[ResultRow]) -> Usage:
         ),
         sum(row.passed for row in fresh),
         sum(row.agent == "claude" for row in fresh),
+        sum(row.user_tokens for row in fresh),
+        _known_sum(
+            cost
+            for row in fresh
+            for cost in (row.user_cost_usd, row.retry_user_cost_usd)
+        ),
     )
 
 
@@ -631,12 +646,15 @@ def judge_reasons(rows: Sequence[ResultRow]) -> tuple[JudgeReason, ...]:
 
 def usage_summary(used: Usage) -> str:
     """Summarise the actual token use on one line."""
+    user = f", user {used.user_tokens:,}" if used.user_tokens else ""
     line = (
-        f"Actual tokens: {used.agent_tokens + used.judge_tokens:,} "
-        f"(agent {used.agent_tokens:,}, judge {used.judge_tokens:,})"
+        f"Actual tokens: {used.agent_tokens + used.user_tokens + used.judge_tokens:,} "
+        f"(agent {used.agent_tokens:,}{user}, judge {used.judge_tokens:,})"
     )
     if used.agent_cost_usd is not None:
         line += f", agent cost ${used.agent_cost_usd:.2f}"
+    if used.user_cost_usd is not None:
+        line += f", user cost ${used.user_cost_usd:.2f}"
     if used.cache_hit_ratio is not None:
         line += f", cache hit {used.cache_hit_ratio:.0%}"
     if used.cost_per_pass_usd is not None:

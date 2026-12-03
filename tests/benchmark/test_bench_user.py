@@ -15,11 +15,12 @@ import pytest
 from benchmark.conftest import pi_settings_path
 from benchmark.test_bench_checks import pi_reply
 from benchmark.test_bench_guard_pi import _node_supported
+from benchmark.traces import make_trace
 from llm_prompts.benchmark.agents import AGENTS
 from llm_prompts.benchmark.agents import pi as pi_agent
 from llm_prompts.benchmark.agents.pi import USER_CONFIG
 from llm_prompts.benchmark.guard import user
-from llm_prompts.benchmark.types import DEFAULT_GATE, Scenario
+from llm_prompts.benchmark.types import DEFAULT_GATE, Scenario, Tokens
 
 USER_TS = Path(__file__).parents[2] / "src/llm_prompts/benchmark/guard/user.ts"
 DRIVER = """\
@@ -351,3 +352,54 @@ def test_the_user_model_sees_the_task_brief_and_question() -> None:
     for part in ("Add a timeout.", "Pick 5s.", "Which timeout?", "30s"):
         assert part in text
     assert "Brief" not in user.user_prompt({"prompt": "x", "brief": ""}, question)
+
+
+def test_the_user_model_usage_counts_in_the_cell_totals_apart_from_the_agent(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    agent_dir = tmp_path / ".pi/agent"
+    AGENTS["pi"].install_user(tmp_path, SCENARIO)
+    reply = json.loads(pi_reply("Pick 5s."))
+    reply["message"]["usage"]["cost"] = {"total": 0.25}
+    for _ in range(2):
+        assert _run_main(monkeypatch, agent_dir, _reply(json.dumps(reply))) == 0
+    trace = make_trace(tokens=Tokens(input=1000), cost_usd=1.0)
+
+    counted = AGENTS["pi"].add_delegates(trace, tmp_path, 0)
+
+    assert (counted.tokens, counted.cost_usd) == (Tokens(input=1140, output=6), 1.5)
+    assert (counted.user_tokens, counted.user_cost_usd) == (146, 0.5)
+    AGENTS["pi"].install_user(tmp_path, SCENARIO)
+    assert AGENTS["pi"].add_delegates(trace, tmp_path, 0) == trace
+
+
+def test_the_user_model_cost_stays_out_of_a_cell_without_an_agent_cost(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    agent_dir = tmp_path / ".pi/agent"
+    AGENTS["pi"].install_user(tmp_path, SCENARIO)
+    reply = json.loads(pi_reply("Pick 5s."))
+    reply["message"]["usage"]["cost"] = {"total": 0.25}
+    assert _run_main(monkeypatch, agent_dir, _reply(json.dumps(reply))) == 0
+
+    counted = AGENTS["pi"].add_delegates(make_trace(cost_usd=None), tmp_path, 0)
+
+    assert (counted.cost_usd, counted.user_cost_usd) == (None, 0.25)
+    assert _run_main(monkeypatch, agent_dir, _reply(pi_reply("Pick 5s."))) == 0
+    trace = make_trace(cost_usd=1.0)
+    counted = AGENTS["pi"].add_delegates(trace, tmp_path, 0)
+    assert (counted.cost_usd, counted.user_cost_usd) == (1.0, None)
+
+
+@pytest.mark.parametrize(
+    "run", [_reply(pi_reply("x"), 1, "boom"), _reply(pi_reply(""))]
+)
+def test_a_failed_user_answer_still_counts_its_usage(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    run: Callable[..., subprocess.CompletedProcess[str]],
+) -> None:
+    AGENTS["pi"].install_user(tmp_path, SCENARIO)
+
+    assert _run_main(monkeypatch, tmp_path / ".pi/agent", run) == 1
+    assert AGENTS["pi"].add_delegates(make_trace(), tmp_path, 0).user_tokens == 73
