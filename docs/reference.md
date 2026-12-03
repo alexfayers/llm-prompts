@@ -58,7 +58,7 @@ test = "just test"  # optional, local checkouts: run after update rebases local 
 - When a reinstall leaves the tools unable to start or missing a script, `setup` and `update` put back the previous install. If an update is killed before it ends, run `llm-prompts-recover` to put it back.
 - `test` runs after `update` changes a local main. A failure or a timeout only prints a warning with how to undo it.
 - `llm-prompts settings --check` prints every key with its default and the telemetry install id.
-- `llm-prompts settings` also shows and edits the settings of cline-hooks and mcp-memory, and saves each to that tool's own config file. A tool lists its settings through an `llm_prompts.settings` entry point named after it. That entry point returns `{"config_file": ..., "schema": ...}`, where `schema` is the JSON schema of its settings. A tool without one shows `<tool>: update it to show its settings`.
+- `llm-prompts settings` also shows and edits the settings of cline-hooks and mcp-memory, and saves each to that tool's own config file. A tool lists its settings through an `llm_prompts.settings` entry point named after it. That entry point returns `{"config_file": ..., "schema": ...}`, where `schema` is the JSON schema of its settings. A tool without one shows `<tool>: update it to show its settings`. It edits top-level booleans, numbers, strings and lists of those, with list items separated by commas. It shows a table or a field of several types as not editable here, and marks a file value its schema rejects as invalid.
 
 ### Automatic updates
 

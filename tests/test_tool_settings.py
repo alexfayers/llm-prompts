@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from enum import Enum
 from importlib.metadata import PackageNotFoundError
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -17,7 +18,8 @@ class _Settings(BaseModel):
     frontend: str = Field(default="pi", description="Hook frontend")
     data_dir: Path | None = Field(default=None, description="State folder")
     enabled: bool = Field(default=False, description="Turn it on")
-    markers: list[str] = Field(default=[], description="Not a scalar")
+    markers: list[str] = Field(default=[], description="Markers")
+    limits: dict[str, int] = Field(default={}, description="Per repo")
 
 
 class _EntryPoint(NamedTuple):
@@ -66,6 +68,8 @@ def test_report_shows_each_scalar_setting_from_the_tools_own_file(
         '  frontend = "claude"  # Hook frontend',
         "  data_dir = unset (default)  # State folder",
         "  enabled = false (default)  # Turn it on",
+        "  markers = [] (default)  # Markers",
+        "  limits = {} (default), not editable here  # Per repo",
     ]
 
 
@@ -86,7 +90,23 @@ def _broken() -> Any:
     raise RuntimeError("old export")
 
 
-@pytest.mark.parametrize("points", [[], [_EntryPoint("cline-hooks", _broken)]])
+def _exits() -> Any:
+    raise SystemExit(2)
+
+
+def _relative() -> Any:
+    return {"config_file": "config.toml", "schema": _Settings.model_json_schema()}
+
+
+@pytest.mark.parametrize(
+    "points",
+    [
+        [],
+        [_EntryPoint("cline-hooks", _broken)],
+        [_EntryPoint("cline-hooks", _exits)],
+        [_EntryPoint("cline-hooks", _relative)],
+    ],
+)
 def test_a_tool_without_a_working_export_asks_for_an_update(
     monkeypatch: pytest.MonkeyPatch, points: list[_EntryPoint]
 ) -> None:
@@ -166,3 +186,96 @@ def test_a_tool_file_that_cannot_be_read_is_named(
         "",
         f"cline-hooks: {tmp_path} cannot be read",
     ]
+
+
+class _Color(Enum):
+    RED = "red"
+    BLUE = "blue"
+
+
+class _Rich(BaseModel):
+    color: _Color = Field(default=_Color.RED, description="Colour")
+    shade: _Color | None = None
+    name: str = Field(default="a", pattern="^[a-z]+$", min_length=1, max_length=3)
+    step: int = Field(default=2, multiple_of=2)
+    ports: list[int] = Field(default=[1])
+    mixed: int | str = 1
+
+
+def _rich(key: str) -> tool_settings.ToolSetting:
+    return next(
+        s
+        for s in tool_settings.scalar_settings(_Rich.model_json_schema())
+        if s.key == key
+    )
+
+
+@pytest.mark.parametrize(
+    ("key", "text", "value"),
+    [
+        ("color", "blue", "blue"),
+        ("shade", "red", "red"),
+        ("name", "abc", "abc"),
+        ("step", "4", 4),
+        ("ports", "1, 2,3", [1, 2, 3]),
+        ("ports", "", []),
+        ("enabled", "true", True),
+    ],
+)
+def test_an_enum_list_or_bool_value_is_parsed(
+    key: str, text: str, value: object
+) -> None:
+    setting = _setting(key) if key == "enabled" else _rich(key)
+    assert setting.parse(text) == value
+
+
+@pytest.mark.parametrize(
+    ("key", "text"),
+    [
+        ("color", "green"),
+        ("name", "ABC"),
+        ("name", "abcd"),
+        ("step", "3"),
+        ("ports", "1,x"),
+        ("enabled", "yes"),
+    ],
+)
+def test_a_value_outside_the_schema_rules_raises(key: str, text: str) -> None:
+    setting = _setting(key) if key == "enabled" else _rich(key)
+    with pytest.raises(ValueError, match=key):
+        setting.parse(text)
+
+
+def test_a_field_of_several_types_is_shown_but_not_editable() -> None:
+    assert not _rich("mixed").editable
+    assert _rich("ports").editable
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "problem"),
+    [
+        ("enabled", "false", "enabled must be boolean"),
+        ("enabled", 1, "enabled must be boolean"),
+        ("max_memory_mb", True, "max_memory_mb must be integer"),
+        ("max_memory_mb", 0, "max_memory_mb is out of range"),
+        ("enabled", False, None),
+        ("markers", ["a"], None),
+    ],
+)
+def test_a_file_value_is_checked_strictly(
+    key: str, value: object, problem: str | None
+) -> None:
+    assert _setting(key).problem(value) == problem
+
+
+def test_the_report_marks_a_file_value_its_schema_rejects(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "config.toml"
+    path.write_text('enabled = "false"\n', encoding="utf-8")
+    _install(monkeypatch, [_export(path)], {"cline-hooks"})
+
+    assert (
+        '  enabled = "false" (invalid: enabled must be boolean)  # Turn it on'
+        in tool_settings.report(tool_settings.load_tools())
+    )

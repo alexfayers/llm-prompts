@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import tomllib
 from collections.abc import Callable
 from importlib.metadata import PackageNotFoundError, distribution, entry_points
@@ -18,68 +19,154 @@ _TYPES = ("boolean", "integer", "number", "string")
 
 
 class ToolSetting(NamedTuple):
-    """One scalar setting of a tool's schema."""
+    """One top-level setting of a tool's schema.
+
+    ``kind`` is a JSON schema scalar type, or ``array`` of ``item_kind`` scalars. An empty ``kind`` marks a setting
+    this editor cannot edit, such as a table or a field of several types.
+    """
 
     key: str
     kind: str
     default: Any
     description: str
     rules: dict[str, Any]
+    item_kind: str = ""
 
-    def parse(self, text: str) -> Any:
-        """Return ``text`` as this setting's type.
+    @property
+    def editable(self) -> bool:
+        """Whether the editor can edit this setting."""
+        return bool(self.kind)
 
-        Raises:
-            ValueError: When the schema does not allow the value.
-        """
+    def _scalar(self, text: str, kind: str, rules: dict[str, Any]) -> Any:
         parsers: dict[str, Callable[[str], Any]] = {
             "integer": int,
             "number": lambda t: int(t) if t.lstrip("-").isdigit() else float(t),
             "boolean": {"true": True, "false": False}.__getitem__,
         }
         try:
-            value = parsers.get(self.kind, str)(text)
+            value = parsers.get(kind, str)(text)
         except (KeyError, ValueError):
-            raise ValueError(f"{self.key} must be {self.kind}") from None
-        rules = self.rules
+            raise ValueError(f"{self.key} must be {kind}") from None
+        self._check(value, rules)
+        return value
+
+    def _check(self, value: Any, rules: dict[str, Any]) -> None:
         if (
             ("enum" in rules and value not in rules["enum"])
             or ("minimum" in rules and value < rules["minimum"])
             or ("maximum" in rules and value > rules["maximum"])
             or ("exclusiveMinimum" in rules and value <= rules["exclusiveMinimum"])
             or ("exclusiveMaximum" in rules and value >= rules["exclusiveMaximum"])
+            or ("multipleOf" in rules and value % rules["multipleOf"])
+            or ("minLength" in rules and len(value) < rules["minLength"])
+            or ("maxLength" in rules and len(value) > rules["maxLength"])
+            or ("pattern" in rules and not re.search(rules["pattern"], value))
         ):
             raise ValueError(f"{self.key} is out of range")
-        return value
+
+    def parse(self, text: str) -> Any:
+        """Return ``text`` as this setting's type, with an array given as comma-separated items.
+
+        Raises:
+            ValueError: When the schema does not allow the value.
+        """
+        if self.kind != "array":
+            return self._scalar(text, self.kind, self.rules)
+        items = self.rules.get("items", {})
+        return [
+            self._scalar(item.strip(), self.item_kind, items)
+            for item in text.split(",")
+            if item.strip()
+        ]
+
+    def problem(self, value: Any) -> str | None:
+        """Return why the schema rejects ``value`` read from the tool's file, or None when it allows it."""
+        if not self.editable:
+            return None
+        kind, rules = self.kind, self.rules
+        values = [value]
+        if kind == "array":
+            if not isinstance(value, list):
+                return f"{self.key} must be array"
+            kind, rules, values = self.item_kind, self.rules.get("items", {}), value
+        for item in values:
+            if not isinstance(item, _PYTHON_TYPES[kind]) or (
+                kind != "boolean" and isinstance(item, bool)
+            ):
+                return f"{self.key} must be {kind}"
+            try:
+                self._check(item, rules)
+            except ValueError as error:
+                return str(error)
+        return None
+
+
+_PYTHON_TYPES: dict[str, type | tuple[type, ...]] = {
+    "boolean": bool,
+    "integer": int,
+    "number": (int, float),
+    "string": str,
+}
 
 
 class Tool(NamedTuple):
-    """A tool's config file and its scalar settings."""
+    """A tool's config file and its settings."""
 
     name: str
     config_file: Path
     settings: tuple[ToolSetting, ...]
 
 
+def _resolved(schema: dict[str, Any], prop: dict[str, Any]) -> dict[str, Any]:
+    """Return ``prop`` with a local ``$ref`` or a one-item ``allOf`` merged in."""
+    if len(prop.get("allOf", [])) == 1:
+        prop = {**prop["allOf"][0], **{k: v for k, v in prop.items() if k != "allOf"}}
+    ref = prop.get("$ref", "")
+    if ref.startswith("#/$defs/"):
+        target = schema.get("$defs", {}).get(ref.removeprefix("#/$defs/"))
+        if isinstance(target, dict):
+            prop = {**target, **{k: v for k, v in prop.items() if k != "$ref"}}
+    return prop
+
+
+def _scalar_options(
+    schema: dict[str, Any], prop: dict[str, Any]
+) -> dict[str, Any] | None:
+    """Return the one non-null option of ``prop`` when it is a scalar or an array of scalars, else None."""
+    options = [_resolved(schema, o) for o in prop.get("anyOf", [prop])]
+    kept = [o for o in options if o.get("type") != "null"]
+    if len(kept) != 1 or "$ref" in kept[0] or "const" in kept[0]:
+        return None
+    option = kept[0]
+    if option.get("type") in _TYPES:
+        return option
+    items = _resolved(schema, option.get("items", {}))
+    if option.get("type") == "array" and items.get("type") in _TYPES:
+        return {**option, "items": items}
+    return None
+
+
 def scalar_settings(schema: dict[str, Any]) -> tuple[ToolSetting, ...]:
-    """Return the top-level settings of ``schema`` that hold one boolean, number or string, or null."""
-    # shortcut: nested tables and lists are left out. Add them once a tool's schema has one worth editing here.
+    """Return every top-level setting of ``schema``, marking those that are not a scalar or an array of scalars."""
     found = []
-    for key, prop in schema.get("properties", {}).items():
-        options = prop.get("anyOf", [prop])
-        scalars = [o for o in options if o.get("type") in _TYPES]
-        if len(scalars) == 1 and all(
-            o is scalars[0] or o.get("type") == "null" for o in options
-        ):
-            found.append(
-                ToolSetting(
-                    key,
-                    scalars[0]["type"],
-                    prop.get("default"),
-                    prop.get("description", ""),
-                    {**scalars[0], **prop},
-                )
+    for key, raw in schema.get("properties", {}).items():
+        prop = _resolved(schema, raw)
+        option = _scalar_options(schema, prop)
+        rules = (
+            {}
+            if option is None
+            else {**option, **prop, "items": option.get("items", {})}
+        )
+        found.append(
+            ToolSetting(
+                key,
+                "" if option is None else option["type"],
+                prop.get("default"),
+                prop.get("description", ""),
+                rules,
+                "" if option is None else option.get("items", {}).get("type", ""),
             )
+        )
     return tuple(found)
 
 
@@ -98,12 +185,13 @@ def load_tools() -> list[Tool | str]:
     for name in sorted(set(points) | {n for n in DEPENDENCIES if _installed(n)}):
         try:
             export = points[name].load()()
-            tools.append(
-                Tool(
-                    name, Path(export["config_file"]), scalar_settings(export["schema"])
-                )
-            )
-        except Exception:
+            config_file = Path(export["config_file"])
+            if not config_file.is_absolute():
+                raise ValueError(config_file)
+            tools.append(Tool(name, config_file, scalar_settings(export["schema"])))
+        except KeyboardInterrupt:
+            raise
+        except BaseException:
             tools.append(f"{name}: update it to show its settings")
     return tools
 
@@ -126,11 +214,12 @@ def read_values(tool: Tool) -> dict[str, Any]:
 
 def shown(value: Any) -> str:
     """Return ``value`` as TOML text with credentials hidden, or ``unset`` for None."""
-    return (
-        "unset"
-        if value is None
-        else redact_credentials(tomlkit.item(value).as_string())
-    )
+    if value is None:
+        return "unset"
+    item = tomlkit.inline_table() if isinstance(value, dict) else tomlkit.item(value)
+    if isinstance(value, dict):
+        item.update(value)
+    return redact_credentials(item.as_string())
 
 
 def report(tools: list[Tool | str]) -> list[str]:
@@ -148,11 +237,23 @@ def report(tools: list[Tool | str]) -> list[str]:
             continue
         lines.append(f"{tool.name}: {tool.config_file}")
         for setting in tool.settings:
-            text = (
-                shown(values[setting.key])
-                if setting.key in values
-                else f"{shown(setting.default)} (default)"
+            lines.append(
+                f"  {setting.key} = {value_text(setting, values)}{_note(setting)}"
             )
-            note = f"  # {setting.description}" if setting.description else ""
-            lines.append(f"  {setting.key} = {text}{note}")
     return lines
+
+
+def value_text(setting: ToolSetting, values: dict[str, Any]) -> str:
+    """Return the setting's value in ``values`` or its default, marked invalid or not editable where so."""
+    if setting.key not in values:
+        text = f"{shown(setting.default)} (default)"
+    else:
+        problem = setting.problem(values[setting.key])
+        text = shown(values[setting.key]) + (
+            f" (invalid: {problem})" if problem else ""
+        )
+    return text if setting.editable else f"{text}, not editable here"
+
+
+def _note(setting: ToolSetting) -> str:
+    return f"  # {setting.description}" if setting.description else ""

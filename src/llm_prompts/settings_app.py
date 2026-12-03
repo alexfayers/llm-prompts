@@ -13,7 +13,7 @@ from textual.app import App, ComposeResult
 from textual.binding import BindingType
 from textual.containers import Horizontal, VerticalScroll
 from textual.screen import Screen
-from textual.widgets import Button, Footer, Input, Label, Static, Switch
+from textual.widgets import Button, Footer, Input, Label, Select, Static, Switch
 from tomlkit import TOMLDocument
 from tomlkit.exceptions import TOMLKitError
 from tomlkit.items import Table
@@ -22,7 +22,7 @@ from .config_edit import LoadedConfig, load_doc, save_doc
 from .exit_reason import ExitReason
 from .settings import SETTINGS, Setting, config_problems
 from .setup import config_errors, config_path
-from .tool_settings import Tool, ToolSetting, shown
+from .tool_settings import Tool, ToolSetting, shown, value_text
 
 
 def _widget_id(setting: Setting) -> str:
@@ -359,13 +359,23 @@ def _load_tool(tool: Tool | str) -> LoadedTool:
         return f"{tool.name}: {tool.config_file} cannot be read"
 
 
-def _tool_widget(setting: ToolSetting, value: Any, widget_id: str) -> Switch | Input:
+def _tool_widget(
+    setting: ToolSetting, value: Any, widget_id: str
+) -> Select[str] | Input:
+    valid = value is not None and setting.problem(value) is None
     if setting.kind == "boolean":
-        return Switch(
-            value=bool(setting.default if value is None else value), id=widget_id
+        return Select(
+            [("true", "true"), ("false", "false")],
+            prompt=f"{shown(setting.default)} (default)",
+            value=shown(value) if valid else Select.NULL,
+            id=widget_id,
         )
+    if setting.kind == "array":
+        text = ", ".join(str(item) for item in value) if valid else ""
+    else:
+        text = "" if value is None else str(value)
     return Input(
-        "" if value is None else str(value),
+        text,
         placeholder=f"{shown(setting.default)} (default)",
         type="integer"
         if setting.kind == "integer"
@@ -374,6 +384,15 @@ def _tool_widget(setting: ToolSetting, value: Any, widget_id: str) -> Switch | I
         else "text",
         id=widget_id,
     )
+
+
+def _tool_label(setting: ToolSetting, values: dict[str, Any]) -> Label:
+    """Return the row label of a tool setting, naming a file value its schema rejects."""
+    problem = setting.problem(values[setting.key]) if setting.key in values else None
+    return Label(
+        f"{setting.key} (invalid: {problem})" if problem else setting.key,
+        markup=False,
+    ).with_tooltip(setting.description or None)
 
 
 class ReviewScreen(Screen[None]):
@@ -394,13 +413,14 @@ class ReviewScreen(Screen[None]):
         super().__init__()
         self._changes = changes
         self._errors = _problems_without_values(doc.unwrap())
+        self._own_changed = doc != loaded.doc
         self._pending = [
+            *tool_saves,
             *(
                 [(config_path(), LoadedConfig(doc, loaded.text))]
-                if doc != loaded.doc
+                if self._own_changed
                 else []
             ),
-            *tool_saves,
         ]
 
     def compose(self) -> ComposeResult:
@@ -414,7 +434,8 @@ class ReviewScreen(Screen[None]):
                 "Save",
                 id="save",
                 variant="primary",
-                disabled=not self._changes or bool(self._errors),
+                disabled=not self._changes
+                or (self._own_changed and bool(self._errors)),
             )
             yield Button("Back", id="back")
         yield Footer()
@@ -507,10 +528,14 @@ class SettingsApp(App[bool]):
                 yield Label(f"{tool.name}: {tool.config_file}", markup=False)
                 values = tool_doc.doc.unwrap()
                 for index, tool_setting in enumerate(tool.settings):
+                    if not tool_setting.editable:
+                        yield Label(
+                            f"{tool_setting.key} = {value_text(tool_setting, values)}",
+                            markup=False,
+                        ).with_tooltip(tool_setting.description or None)
+                        continue
                     with Horizontal(classes="row"):
-                        yield Label(tool_setting.key, markup=False).with_tooltip(
-                            tool_setting.description or None
-                        )
+                        yield _tool_label(tool_setting, values)
                         yield _tool_widget(
                             tool_setting,
                             values.get(tool_setting.key),
@@ -533,11 +558,11 @@ class SettingsApp(App[bool]):
         self._initial_repos = self.query_one("#reviews-repos", Input).value
         self._initial_tools = self._tool_values()
 
-    def _tool_values(self) -> dict[str, bool | str]:
+    def _tool_values(self) -> dict[str, object]:
         return {
             widget.id: widget.value
-            for widget in self.query(".row Switch, .row Input")
-            if isinstance(widget, (Switch, Input))
+            for widget in self.query(".row Select, .row Input")
+            if isinstance(widget, (Select, Input))
             and widget.id
             and widget.id.startswith("tool-")
         }
@@ -558,16 +583,14 @@ class SettingsApp(App[bool]):
             doc = tomlkit.parse(loaded.text or "")
             for index, setting in enumerate(tool.settings):
                 widget_id = f"tool-{number}-{index}"
-                widget_value = current[widget_id]
-                if widget_value == self._initial_tools[widget_id]:
+                widget_value = current.get(widget_id)
+                if widget_value == self._initial_tools.get(widget_id):
                     continue
-                value: Any = widget_value
-                if isinstance(widget_value, str):
-                    text = widget_value.strip()
-                    try:
-                        value = setting.parse(text) if text else None
-                    except ValueError as error:
-                        raise ValueError(f"{tool.name}: {error}") from None
+                text = widget_value.strip() if isinstance(widget_value, str) else ""
+                try:
+                    value = setting.parse(text) if text else None
+                except ValueError as error:
+                    raise ValueError(f"{tool.name}: {error}") from None
                 if value is None:
                     doc.pop(setting.key, None)
                     changes.append(
