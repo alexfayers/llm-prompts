@@ -247,6 +247,8 @@ def parse(path: Path, parents: tuple[str, ...] = ()) -> Scenario:
         covers=_strings(path, data, "covers", []),
         wait_s=wait_s,
         mcp=mcp,
+        user_brief=_get(path, data, "user_brief", str, ""),
+        user_model=_get(path, data, "user_model", str, ""),
     )
 
 

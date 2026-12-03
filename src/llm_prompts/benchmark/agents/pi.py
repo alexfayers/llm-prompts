@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import dataclasses
+import functools
 import json
+import re
 import subprocess
 from collections.abc import Iterable, Iterator, Mapping
 from datetime import datetime
 from importlib import resources
 from pathlib import Path
 
-from llm_prompts.benchmark.agents.adapter import GUARD_ARGV, ModelNotSet
+from llm_prompts.benchmark.agents.adapter import GUARD_ARGV, USER_ARGV, ModelNotSet
 from llm_prompts.benchmark.agents.files import (
     copy_login,
     read_json,
@@ -54,6 +56,7 @@ FEATURE_OFF_ENV = {
     "delegate-checkpoint-nudge": {"PI_CONTEXT_CHECKPOINT_NUDGE": "off"},
 }
 CACHE_WARMING = "cache-warming"
+USER_CONFIG = "bench-user.json"
 FEATURES = (
     *FEATURE_EXTENSIONS,
     FORK_MODE,
@@ -133,6 +136,43 @@ def _fork_entries(files: Path, since: float) -> Iterator[Mapping[str, object]]:
 
 
 BEDROCK_PROVIDER = "amazon-bedrock"
+LIST_MODELS_TIMEOUT_S = 60
+
+
+def _listed_models(query: str, timeout_s: int) -> list[tuple[str, str]]:
+    """Return the (provider, model) rows pi's built-in providers list for ``query``, best match first."""
+    listing = subprocess.run(
+        ["pi", "-ne", "--offline", "--list-models", query],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=timeout_s,
+    )
+    return [
+        (cells[0], cells[1])
+        for row in listing.stdout.splitlines()[1:]
+        if len(cells := row.split()) > 1
+    ]
+
+
+@functools.cache
+def _haiku_for(judge: str) -> str:
+    """Return the newest Claude Haiku pi lists on the provider of ``judge`` with its id prefix, or ``judge`` when pi lists none."""
+    prefix, claude, _ = judge.partition("claude-")
+    if not claude:
+        return judge
+    providers = {
+        p for p, m in _listed_models(judge, LIST_MODELS_TIMEOUT_S) if m == judge
+    }
+    haikus = sorted(
+        (
+            model
+            for provider, model in _listed_models("haiku", LIST_MODELS_TIMEOUT_S)
+            if provider in providers and model.startswith(f"{prefix}claude-haiku-")
+        ),
+        key=lambda model: [int(n) for n in re.findall(r"\d+", model)],
+    )
+    return haikus[-1] if haikus else judge
 
 
 def _claude_region() -> str | None:
@@ -167,6 +207,11 @@ class PiAdapter:
         model = _pi_default_model()
         return f"global.{model}" if model.startswith("anthropic.") else model
 
+    @property
+    def user_model(self) -> str:
+        """Return the newest Claude Haiku pi lists on the judge model's provider with its id prefix, or the judge model when pi lists none."""
+        return _haiku_for(self.judge_model)
+
     def point_memory(self, home: Path, url: str) -> None:
         config_path = home / self.mcp_config
         config = read_json(config_path)
@@ -188,6 +233,22 @@ class PiAdapter:
         (agent_dir / "bench-guard.json").write_text(
             json.dumps({"argv": GUARD_ARGV}, indent=2) + "\n"
         )
+
+    def install_user(self, home: Path, scenario: Scenario) -> None:
+        """Install the extension that answers ask_user with a model playing the user, given the task, the brief and the model."""
+        agent_dir = home / ".pi" / "agent"
+        (agent_dir / "extensions").mkdir(parents=True, exist_ok=True)
+        extension = resources.files("llm_prompts.benchmark.guard") / "user.ts"
+        name = Path(USER_CONFIG).with_suffix(".ts").name
+        (agent_dir / "extensions" / name).write_text(extension.read_text())
+        config = {
+            "argv": USER_ARGV,
+            "prompt": scenario.ask,
+            "follow_up": "" if scenario.prompt == scenario.ask else scenario.prompt,
+            "brief": scenario.user_brief,
+            "model": scenario.user_model or self.user_model,
+        }
+        write_json(agent_dir / USER_CONFIG, config)
 
     def install_features(self, home: Path, features: Mapping[str, bool]) -> None:
         """Drop the extensions of the features that ``features`` turns off, turn cache warming off when it turns that off, and run every fork warm, cold, or cold with a summary as ``features`` sets the warm fork."""
@@ -238,19 +299,8 @@ class PiAdapter:
         env = host_env()
         if "AWS_REGION" in env:
             return env
-        listing = subprocess.run(
-            ["pi", "-ne", "--offline", "--list-models", model],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=timeout_s,
-        )
-        rows = listing.stdout.splitlines()[1:2]
-        if (
-            rows
-            and rows[0].split()[0] == BEDROCK_PROVIDER
-            and (region := _claude_region())
-        ):
+        rows = _listed_models(model, timeout_s)
+        if rows and rows[0][0] == BEDROCK_PROVIDER and (region := _claude_region()):
             env["AWS_REGION"] = region
         return env
 

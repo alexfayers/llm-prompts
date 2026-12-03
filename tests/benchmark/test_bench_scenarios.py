@@ -155,6 +155,22 @@ def test_delegation_is_parsed_inherited_by_a_follow_up_and_open_to_every_agent(
     )
 
 
+def test_user_brief_and_model_are_parsed_and_default_to_empty(data_dir: Path) -> None:
+    briefed = scenarios.parse(
+        add(
+            data_dir,
+            "briefed",
+            REQUIRED.replace(
+                '"light"', '"light"\nuser_brief = "Pick 5s."\nuser_model = "m"'
+            ),
+        )
+    )
+    plain = scenarios.parse(add(data_dir, "plain"))
+
+    assert (briefed.user_brief, briefed.user_model) == ("Pick 5s.", "m")
+    assert (plain.user_brief, plain.user_model) == ("", "")
+
+
 FOLLOW_UP = """\
 id = "demo"
 level = "light"

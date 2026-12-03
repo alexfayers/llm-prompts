@@ -84,6 +84,10 @@ class Scenario:
     covers: tuple[str, ...] = ()
     wait_s: int = 0
     mcp: tuple[McpServer, ...] = ()
+    user_brief: str = ""
+    """Guidance for the model that answers the agent's ask_user calls, such as which option to pick."""
+    user_model: str = ""
+    """The model that answers ask_user calls, the agent's user_model when empty."""
 
     @property
     def ask(self) -> str:
