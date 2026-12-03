@@ -48,7 +48,7 @@
 | src/llm\_prompts/benchmark/types.py                                      |      243 |        0 |    100% |           |
 | src/llm\_prompts/claude\_models.py                                       |       23 |        0 |    100% |           |
 | src/llm\_prompts/cli.py                                                  |     1010 |       60 |     94% |125-126, 152-153, 160-173, 281-282, 307, 718, 721, 763, 788, 794, 833, 841, 880, 1032, 1244-1246, 1259-1262, 1334-1343, 1996-1998, 2001-2007, 2019-2021, 2032-2038, 2048, 2053, 2065, 2302-2303, 2308 |
-| src/llm\_prompts/clones.py                                               |      199 |       10 |     95% |68, 86-87, 116, 118, 151-152, 224-226 |
+| src/llm\_prompts/clones.py                                               |      247 |       11 |     96% |74, 92-93, 166, 168, 199-200, 210, 315-317 |
 | src/llm\_prompts/collection\_size.py                                     |      133 |        3 |     98% |295-296, 500 |
 | src/llm\_prompts/colors.py                                               |        6 |        0 |    100% |           |
 | src/llm\_prompts/config\_edit.py                                         |       58 |        1 |     98% |        74 |
@@ -158,7 +158,7 @@
 | tests/test\_claude\_models.py                                            |       25 |        0 |    100% |           |
 | tests/test\_cli.py                                                       |     1211 |        1 |     99% |      1485 |
 | tests/test\_cli\_uninstall.py                                            |       15 |        0 |    100% |           |
-| tests/test\_clones.py                                                    |      404 |        0 |    100% |           |
+| tests/test\_clones.py                                                    |      546 |        0 |    100% |           |
 | tests/test\_commit\_guard.py                                             |      642 |        7 |     99% |559-560, 577, 1082-1083, 1095-1096 |
 | tests/test\_config\_edit.py                                              |       99 |        0 |    100% |           |
 | tests/test\_conftest.py                                                  |       94 |        4 |     96% |194-196, 209 |
@@ -225,7 +225,7 @@
 | tests/watch/test\_runner.py                                              |      120 |        0 |    100% |           |
 | tests/watch/test\_watch\_cli.py                                          |       57 |        0 |    100% |           |
 | tests/worker\_share.py                                                   |       54 |        1 |     98% |        21 |
-| **TOTAL**                                                                | **43671** |  **777** | **98%** |           |
+| **TOTAL**                                                                | **43861** |  **778** | **98%** |           |
 
 
 ## Setup coverage badge
