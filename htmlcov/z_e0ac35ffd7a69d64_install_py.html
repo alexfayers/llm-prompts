@@ -65,7 +65,7 @@
             <a id="nextFileLink" class="nav" href="z_e0ac35ffd7a69d64_jsonfile_py.html">&#xbb; next</a>
             &nbsp; &nbsp; &nbsp;
             <a class="nav" href="https://coverage.readthedocs.io/en/7.17.5">coverage.py v7.17.5</a>,
-            created at 2026-12-03 19:42 +0000
+            created at 2026-12-03 19:45 +0000
         </p>
         <aside class="hidden">
             <button type="button" class="button_next_chunk" data-shortcut="j"></button>
@@ -3020,7 +3020,7 @@
     <p class="run run2"><span class="n"><a id="t2938" href="#t2938">2938</a></span><span class="t">    <span class="op">]</span> <span class="op">+</span> <span class="nam">sorted</span><span class="op">(</span><span class="op">[</span><span class="op">*</span><span class="nam">extensions</span><span class="op">.</span><span class="nam">glob</span><span class="op">(</span><span class="str">&quot;*.[tj]s&quot;</span><span class="op">)</span><span class="op">,</span> <span class="op">*</span><span class="nam">extensions</span><span class="op">.</span><span class="nam">glob</span><span class="op">(</span><span class="str">&quot;*/index.[tj]s&quot;</span><span class="op">)</span><span class="op">]</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t2939" href="#t2939">2939</a></span><span class="t">&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t2940" href="#t2940">2940</a></span><span class="t">&nbsp;</span><span class="r"></span></p>
-    <p class="run"><span class="n"><a id="t2941" href="#t2941">2941</a></span><span class="t"><span class="key">def</span> <span class="nam">_pi_provider_extensions</span><span class="op">(</span><span class="nam">agent_dir</span><span class="op">:</span> <span class="nam">Path</span><span class="op">)</span> <span class="op">-&gt;</span> <span class="nam">list</span><span class="op">[</span><span class="nam">str</span><span class="op">]</span><span class="op">:</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run"><span class="n"><a id="t2941" href="#t2941">2941</a></span><span class="t"><span class="key">def</span> <span class="nam">pi_provider_extensions</span><span class="op">(</span><span class="nam">agent_dir</span><span class="op">:</span> <span class="nam">Path</span><span class="op">)</span> <span class="op">-&gt;</span> <span class="nam">list</span><span class="op">[</span><span class="nam">str</span><span class="op">]</span><span class="op">:</span>&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t2942" href="#t2942">2942</a></span><span class="t">    <span class="str">&quot;&quot;&quot;Find the extension files that register a model provider.</span>&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t2943" href="#t2943">2943</a></span><span class="t">&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t2944" href="#t2944">2944</a></span><span class="t"><span class="str">    Args:</span>&nbsp;</span><span class="r"></span></p>
@@ -3417,7 +3417,7 @@
     <p class="run run2"><span class="n"><a id="t3335" href="#t3335">3335</a></span><span class="t">                <span class="op">+</span> <span class="nam">_pi_base_extensions</span><span class="op">(</span>&nbsp;</span><span class="r"></span></p>
     <p class="run run2"><span class="n"><a id="t3336" href="#t3336">3336</a></span><span class="t">                    <span class="op">[</span><span class="nam">d</span> <span class="op">/</span> <span class="str">&quot;pi&quot;</span> <span class="op">/</span> <span class="str">&quot;agent-extensions.json&quot;</span> <span class="key">for</span> <span class="nam">d</span> <span class="key">in</span> <span class="nam">overlay_dirs</span><span class="op">]</span>&nbsp;</span><span class="r"></span></p>
     <p class="run run2"><span class="n"><a id="t3337" href="#t3337">3337</a></span><span class="t">                <span class="op">)</span><span class="op">,</span>&nbsp;</span><span class="r"></span></p>
-    <p class="run run2"><span class="n"><a id="t3338" href="#t3338">3338</a></span><span class="t">                <span class="nam">providers</span><span class="op">=</span><span class="nam">_pi_provider_extensions</span><span class="op">(</span><span class="nam">_pi_agent_dir</span><span class="op">(</span><span class="op">)</span><span class="op">)</span><span class="op">,</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run run2"><span class="n"><a id="t3338" href="#t3338">3338</a></span><span class="t">                <span class="nam">providers</span><span class="op">=</span><span class="nam">pi_provider_extensions</span><span class="op">(</span><span class="nam">_pi_agent_dir</span><span class="op">(</span><span class="op">)</span><span class="op">)</span><span class="op">,</span>&nbsp;</span><span class="r"></span></p>
     <p class="run run2"><span class="n"><a id="t3339" href="#t3339">3339</a></span><span class="t">                <span class="nam">strict</span><span class="op">=</span><span class="nam">strict_skills</span><span class="op">,</span>&nbsp;</span><span class="r"></span></p>
     <p class="run run2"><span class="n"><a id="t3340" href="#t3340">3340</a></span><span class="t">            <span class="op">)</span><span class="op">,</span>&nbsp;</span><span class="r"></span></p>
     <p class="run run2"><span class="n"><a id="t3341" href="#t3341">3341</a></span><span class="t">        <span class="op">)</span><span class="op">,</span>&nbsp;</span><span class="r"></span></p>
@@ -6328,7 +6328,7 @@
             <a class="nav" href="z_e0ac35ffd7a69d64_jsonfile_py.html">&#xbb; next</a>
             &nbsp; &nbsp; &nbsp;
             <a class="nav" href="https://coverage.readthedocs.io/en/7.17.5">coverage.py v7.17.5</a>,
-            created at 2026-12-03 19:42 +0000
+            created at 2026-12-03 19:45 +0000
         </p>
     </div>
 </footer>
