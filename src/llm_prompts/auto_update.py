@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import sys
 import time
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
 from pathlib import Path
@@ -18,7 +18,7 @@ from cline_hooks.plugins.checkout_lock import LOCK_TTL_SECONDS
 from cline_hooks.state.paths import get_data_dir
 
 from . import home, telemetry
-from .main_sync import UPSTREAM, run_git, unreleased
+from .main_sync import run_git
 from .plugins import _checkout_dir
 from .python_argv import python_argv
 from .setup import _expand, _is_local_path, config_path, read_config
@@ -79,8 +79,8 @@ def _blocked(fingerprint: str) -> tuple[str, str] | None:
     if failure(fingerprint) is not None:
         return "failed", ""
     held = _held_git_dirs()
-    checkouts = [
-        (str(tool.get("name")), _expand(str(tool["source"])), _has_local_changes)
+    checkouts: list[tuple[str, Path, Callable[[Path], bool] | None]] = [
+        (str(tool.get("name")), _expand(str(tool["source"])), None)
         for tool in config.get("tools", [])
         if _is_local_path(str(tool.get("source", "")))
     ]
@@ -95,7 +95,7 @@ def _blocked(fingerprint: str) -> tuple[str, str] | None:
         git_dir = (repo / ".git").resolve()
         if any(path == git_dir or git_dir in path.parents for path in held):
             return "session", name
-        if has_changes(repo):
+        if has_changes is not None and has_changes(repo):
             return "local-changes", name
     return None
 
@@ -126,14 +126,6 @@ def _alive(lock: dict[str, object]) -> bool:
         except PermissionError:
             pass
     return True
-
-
-def _has_local_changes(repo: Path) -> bool:
-    """Whether a local checkout holds edits, or commits the release it follows lacks."""
-    if run_git(repo, "status", "--porcelain", "--untracked-files=no").stdout.strip():
-        return True
-    ahead = run_git(repo, "rev-list", f"{UPSTREAM}..HEAD")
-    return ahead.returncode != 0 or bool(set(ahead.stdout.split()) - unreleased(repo))
 
 
 def _has_unpushed_changes(repo: Path) -> bool:

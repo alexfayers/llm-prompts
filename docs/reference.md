@@ -51,7 +51,7 @@ test = "just test"  # optional, local checkouts: run after update rebases local 
 - `setup` and `update` clone a `git+` source without a `ref` into `~/.llm-prompts/<name>` and point `source` at the clone.
 - A local path is installed as a copy. `update` keeps its local commits on top of the newest release.
   When some conflict with it, `update` saves `main` on a `llm-prompts/conflict-<sha>` branch, keeps only the commits that apply cleanly on `main` and prints how to reapply the rest.
-  `update` stashes uncommitted edits and untracked files while it syncs and restores them after. Edits that conflict stay in the stash, and `update` prints how to reapply them.
+  `update` stashes uncommitted edits and untracked files while it syncs and restores them after. When they would not apply on the synced main, main stays at its version with the edits in place, and `update` holds that source. Edits that change while it syncs stay in the stash, and `update` prints how to reapply them.
 - `setup` and `update` stop while an installed copy has edits a reinstall would lose.
 - When a source, a plugin or the tool env cannot update, `update` keeps it at its installed version and updates the rest. It then prints `Updated except:` with each cause and exits 3.
 - When a reinstall leaves the tools unable to start or missing a script, `setup` and `update` put back the previous install. If an update is killed before it ends, run `llm-prompts-recover` to put it back.
@@ -60,7 +60,7 @@ test = "just test"  # optional, local checkouts: run after update rebases local 
 
 ### Automatic updates
 
-At session start, llm-prompts runs `llm-prompts update` in the background when updates exist, and logs to `auto-update.log` in the data dir. It skips while a session uses a local checkout or that checkout has unpublished commits or edits. The start-up note then names the skipped source. A source whose update check failed stays at its installed version, and the others still update. A held tool reinstalls at its installed commit. A run that would fetch a held git dependency, or a held tool with no installed commit, keeps the tool env at its installed version. Reload the session when it finishes. Turn it off with:
+At session start, llm-prompts runs `llm-prompts update` in the background when updates exist, and logs to `auto-update.log` in the data dir. It syncs local commits and edits the way `llm-prompts update` does. It skips while a session uses a local checkout, or a plugin checkout has unpushed commits or edits. The start-up note then names the skipped source. A source whose update check failed stays at its installed version, and the others still update. A held tool reinstalls at its installed commit. A run that would fetch a held git dependency, or a held tool with no installed commit, keeps the tool env at its installed version. Reload the session when it finishes. Turn it off with:
 
 ```toml
 [update]

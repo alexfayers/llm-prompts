@@ -81,6 +81,7 @@ _REASON_ERROR_KINDS = {
     "source_merge_failed": "conflict",
     "copy_failed": "conflict",
     "copy_blocked": "dirty",
+    "source_edits_held": "dirty",
     "size_guard_failed": "size_guard",
     "pi_package_failed": "npm_exit",
 }
