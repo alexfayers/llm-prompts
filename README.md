@@ -105,15 +105,16 @@
 | src/llm\_prompts/watch/\_\_init\_\_.py                                   |        0 |        0 |    100% |           |
 | src/llm\_prompts/watch/core/\_\_init\_\_.py                              |        0 |        0 |    100% |           |
 | src/llm\_prompts/watch/core/condition.py                                 |       50 |        3 |     94% | 61, 88-89 |
-| src/llm\_prompts/watch/core/registry.py                                  |       13 |        0 |    100% |           |
+| src/llm\_prompts/watch/core/registry.py                                  |       14 |        0 |    100% |           |
 | src/llm\_prompts/watch/core/runner.py                                    |       91 |        1 |     99% |       100 |
 | src/llm\_prompts/watch/core/source.py                                    |       29 |        0 |    100% |           |
 | src/llm\_prompts/watch/core/store.py                                     |       61 |        1 |     98% |        43 |
 | src/llm\_prompts/watch/sources/\_\_init\_\_.py                           |        0 |        0 |    100% |           |
 | src/llm\_prompts/watch/sources/command.py                                |       36 |        1 |     97% |        55 |
-| src/llm\_prompts/watch/sources/github\_pr.py                             |      254 |        5 |     98% |93, 140, 161, 261, 263 |
+| src/llm\_prompts/watch/sources/github\_issue.py                          |       72 |        3 |     96% |27, 119, 121 |
+| src/llm\_prompts/watch/sources/github\_pr.py                             |      180 |        4 |     98% |85, 140, 231, 233 |
 | src/llm\_prompts/watch/sources/github\_triage.py                         |      107 |        6 |     94% |136, 164, 241, 252-253, 255 |
-| src/llm\_prompts/watch/sources/rest.py                                   |       20 |        2 |     90% |     27-28 |
+| src/llm\_prompts/watch/sources/rest.py                                   |       90 |        3 |     97% | 60-61, 83 |
 | src/llm\_prompts/worktrees.py                                            |       90 |        3 |     97% |121, 150-151 |
 | tests/benchmark/\_\_init\_\_.py                                          |        0 |        0 |    100% |           |
 | tests/benchmark/conftest.py                                              |      192 |        0 |    100% |           |
@@ -215,12 +216,13 @@
 | tests/test\_uninstall.py                                                 |      186 |        0 |    100% |           |
 | tests/test\_worker\_share.py                                             |       74 |        0 |    100% |           |
 | tests/test\_worktrees.py                                                 |       82 |        0 |    100% |           |
+| tests/watch/sources/test\_github\_issue.py                               |       69 |        0 |    100% |           |
 | tests/watch/sources/test\_github\_pr.py                                  |      401 |        0 |    100% |           |
 | tests/watch/sources/test\_github\_triage.py                              |       92 |        0 |    100% |           |
 | tests/watch/test\_runner.py                                              |      120 |        0 |    100% |           |
-| tests/watch/test\_watch\_cli.py                                          |       54 |        0 |    100% |           |
+| tests/watch/test\_watch\_cli.py                                          |       57 |        0 |    100% |           |
 | tests/worker\_share.py                                                   |       54 |        1 |     98% |        21 |
-| **TOTAL**                                                                | **42803** |  **794** | **98%** |           |
+| **TOTAL**                                                                | **42944** |  **797** | **98%** |           |
 
 
 ## Setup coverage badge
