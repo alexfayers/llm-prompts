@@ -139,6 +139,14 @@ def test_pi_argv_starts_and_forks_named_sessions(
     assert fork[fork.index("--session-id") + 1] == "bench-next"
 
 
+def test_claude_argv_offers_ask_user_question_through_a_prompt_tool(
+    cell: tuple[PreparedCell, Scenario],
+) -> None:
+    argv = ClaudeAdapter().command(*cell, "m")
+
+    assert argv[argv.index("--permission-prompt-tool") + 1] == "stdio"
+
+
 def test_claude_argv_starts_and_resumes_forked_sessions(
     cell: tuple[PreparedCell, Scenario],
 ) -> None:

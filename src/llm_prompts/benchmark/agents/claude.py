@@ -3,13 +3,20 @@
 from __future__ import annotations
 
 import json
+import re
 import shlex
 import sys
 import uuid
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 
-from llm_prompts.benchmark.agents.adapter import GUARD_ARGV, VariantBuildError
+from llm_prompts.benchmark.agents.adapter import (
+    GUARD_ARGV,
+    USER_ARGV,
+    USER_CONFIG,
+    VariantBuildError,
+    user_config,
+)
 from llm_prompts.benchmark.agents.files import (
     copy_login,
     merge_json,
@@ -17,6 +24,7 @@ from llm_prompts.benchmark.agents.files import (
     run_steps,
     write_json,
 )
+from llm_prompts.benchmark.agents.pi import USER_USAGE, with_user_usage
 from llm_prompts.benchmark.cell.audit import live_markers
 from llm_prompts.benchmark.cell.env import host_env
 from llm_prompts.benchmark.paths import live_home
@@ -27,6 +35,7 @@ from llm_prompts.benchmark.runner.events import (
     count,
     mcp_name,
     parse_line,
+    result_texts,
 )
 from llm_prompts.benchmark.types import (
     JsonValue,
@@ -38,6 +47,15 @@ from llm_prompts.benchmark.types import (
 )
 
 DELEGATION_TOOLS = "Agent,Task"
+ASK_TOOL = "AskUserQuestion"
+USER_HOOK_TIMEOUT_S = 150
+USER_SETTINGS = "bench-user-settings.json"
+USER_ANSWER = (
+    "The user answered your question: {}. Use this answer and do not ask again."
+)
+_HOOK_ANSWER = re.compile(
+    re.escape(USER_ANSWER).replace(re.escape("{}"), "(.*)") + r"\s*\Z", re.DOTALL
+)
 
 
 def _session_uuid(name: str) -> str:
@@ -75,6 +93,12 @@ def _claude_json(live: Path, home: Path) -> Path | None:
 
 def _points_into_live(value: JsonValue) -> bool:
     return isinstance(value, str) and any(marker in value for marker in live_markers())
+
+
+def login_settings(config_dir: Path) -> dict[str, JsonValue]:
+    """Return the login keys and env of the Claude settings in ``config_dir``."""
+    settings = read_json(config_dir / "settings.json", strict=False)
+    return {k: settings[k] for k in (*CLAUDE_SETTINGS_KEYS, "env") if k in settings}
 
 
 def _claude_settings(live: Path, home: Path) -> Path | None:
@@ -130,7 +154,22 @@ class ClaudeAdapter:
         """Do nothing: the measured features are pi extensions."""
 
     def install_user(self, home: Path, scenario: Scenario) -> None:
-        """Do nothing: only pi cells get a model playing the user."""
+        """Add the hook that denies AskUserQuestion with the answer of a model playing the user, given the task, the brief and the model."""
+        write_json(
+            home / ".claude" / USER_CONFIG, user_config(scenario, self.user_model)
+        )
+        (home / ".claude" / USER_USAGE).unlink(missing_ok=True)
+        settings_path = home / ".claude" / "settings.json"
+        settings = read_json(settings_path)
+        entries = settings.setdefault("hooks", {}).setdefault("PreToolUse", [])
+        hook = {
+            "type": "command",
+            "command": shlex.join([*USER_ARGV, "claude"]),
+            "timeout": USER_HOOK_TIMEOUT_S,
+        }
+        if not any(hook in entry.get("hooks", []) for entry in entries):
+            entries.append({"matcher": ASK_TOOL, "hooks": [hook]})
+        write_json(settings_path, settings)
 
     def install_guard(self, template_dir: Path) -> None:
         settings_path = template_dir / ".claude" / "settings.json"
@@ -201,11 +240,14 @@ class ClaudeAdapter:
             "--model",
             model,
             "--dangerously-skip-permissions",
+            "--permission-prompt-tool",
+            "stdio",
             *session_args,
         ]
 
     def add_delegates(self, trace: Trace, home: Path, since: float) -> Trace:
-        return trace
+        """Return ``trace`` with the usage of the model playing the user."""
+        return with_user_usage(trace, home / ".claude" / USER_USAGE)
 
     def replied(self, line: str) -> bool:
         event = parse_line(line)
@@ -231,6 +273,7 @@ class ClaudeAdapter:
         exit_code = 1
         injected: list[str] = []
         turn_ids: set[str] = set()
+        ask_ids: set[str] = set()
         error = ""
         cost_usd: float | None = None
         for received, line in lines:
@@ -265,6 +308,8 @@ class ClaudeAdapter:
                     )
                 for block in _blocks(event):
                     if block.get("type") == "tool_use":
+                        if block.get("name") == ASK_TOOL:
+                            ask_ids.add(str(block.get("id")))
                         log.start(
                             str(block.get("id")),
                             str(block.get("name", "")),
@@ -275,10 +320,16 @@ class ClaudeAdapter:
             elif kind == "user":
                 for block in _blocks(event):
                     if block.get("type") == "tool_result":
+                        content = block.get("content")
+                        answer = str(
+                            block.get("tool_use_id")
+                        ) in ask_ids and _HOOK_ANSWER.search(
+                            "\n".join(result_texts(content))
+                        )
                         log.end(
                             str(block.get("tool_use_id")),
-                            block.get("is_error"),
-                            block.get("content"),
+                            block.get("is_error") and not answer,
+                            f"User answered: {answer[1]}" if answer else content,
                         )
             elif kind == "result":
                 usage = event.get("usage")

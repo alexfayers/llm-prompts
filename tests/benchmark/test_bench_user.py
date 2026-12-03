@@ -18,7 +18,8 @@ from benchmark.test_bench_guard_pi import _node_supported
 from benchmark.traces import make_trace
 from llm_prompts.benchmark.agents import AGENTS
 from llm_prompts.benchmark.agents import pi as pi_agent
-from llm_prompts.benchmark.agents.pi import USER_CONFIG
+from llm_prompts.benchmark.agents.adapter import USER_CONFIG
+from llm_prompts.benchmark.agents.claude import USER_SETTINGS
 from llm_prompts.benchmark.guard import user
 from llm_prompts.benchmark.types import DEFAULT_GATE, Scenario, Tokens
 
@@ -403,3 +404,178 @@ def test_a_failed_user_answer_still_counts_its_usage(
 
     assert _run_main(monkeypatch, tmp_path / ".pi/agent", run) == 1
     assert AGENTS["pi"].add_delegates(make_trace(), tmp_path, 0).user_tokens == 73
+
+
+ASK = {
+    "questions": [
+        {"question": "Which timeout?", "options": [{"label": "5s"}, {"label": "30s"}]}
+    ]
+}
+
+
+def test_claude_answers_ask_user_question_with_a_hook_running_the_benchmark_user(
+    tmp_path: Path,
+) -> None:
+    for _ in range(2):
+        AGENTS["claude"].install_user(
+            tmp_path, replace(SCENARIO, user_brief="Pick 5s.")
+        )
+    claude_dir = tmp_path / ".claude"
+    config = json.loads((claude_dir / USER_CONFIG).read_text())
+    settings = json.loads((claude_dir / "settings.json").read_text())
+
+    assert config == {
+        "prompt": "Add a timeout to fetch().",
+        "follow_up": "",
+        "brief": "Pick 5s.",
+        "model": "haiku",
+    }
+    [entry] = settings["hooks"]["PreToolUse"]
+    assert entry["matcher"] == "AskUserQuestion"
+    assert entry["hooks"][0]["command"].endswith(
+        "-m llm_prompts.benchmark.guard.user claude"
+    )
+
+
+@pytest.mark.parametrize(
+    ("stdout", "reason"),
+    [
+        (
+            json.dumps({"type": "result", "result": "Pick 5s."}),
+            "The user answered your question: Pick 5s. Use this answer and do not ask again.",
+        ),
+        (
+            json.dumps({"type": "result", "is_error": True, "result": "throttled"}),
+            "throttled",
+        ),
+    ],
+)
+def test_the_benchmark_user_denies_ask_user_question_with_the_answer(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    stdout: str,
+    reason: str,
+) -> None:
+    (tmp_path / USER_CONFIG).write_text(json.dumps({"prompt": "x", "model": "haiku"}))
+    login = {"awsCredentialExport": "creds", "env": {"AWS_REGION": "r"}}
+    (tmp_path / "settings.json").write_text(json.dumps({**login, "hooks": {}}))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setattr(sys, "argv", ["user.py", "claude"])
+    payload = {"tool_name": "AskUserQuestion", "tool_input": ASK}
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(payload)))
+    calls: list[tuple[list[str], str]] = []
+
+    def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        calls.append((argv, kwargs["input"]))
+        return subprocess.CompletedProcess(argv, 0, stdout, "")
+
+    monkeypatch.setattr(subprocess, "run", run)
+
+    assert user.main() == 0
+    output = json.loads(capsys.readouterr().out)["hookSpecificOutput"]
+    assert output["permissionDecision"] == "deny"
+    assert reason in output["permissionDecisionReason"]
+    argv, prompt = calls[0]
+    assert argv[:2] == ["claude", "-p"]
+    settings = tmp_path / USER_SETTINGS
+    assert argv[-4:] == ["--settings", str(settings), "--model", "haiku"]
+    assert json.loads(settings.read_text()) == login
+    assert settings.stat().st_mode & 0o777 == 0o600
+    assert "Which timeout?" in prompt and "30s" in prompt
+
+
+def test_a_timed_out_benchmark_user_denies_without_the_settings(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / USER_CONFIG).write_text(json.dumps({"prompt": "x", "model": "haiku"}))
+    (tmp_path / "settings.json").write_text(json.dumps({"apiKeyHelper": "secret"}))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setattr(sys, "argv", ["user.py", "claude"])
+    payload = {"tool_name": "AskUserQuestion", "tool_input": ASK}
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(payload)))
+    monkeypatch.setattr(subprocess, "run", _timeout)
+
+    assert user.main() == 0
+    reason = json.loads(capsys.readouterr().out)["hookSpecificOutput"][
+        "permissionDecisionReason"
+    ]
+    assert "TimeoutExpired" in reason
+    assert "secret" not in reason and "settings" not in reason
+
+
+@pytest.mark.parametrize(
+    ("name", "reason", "ok", "output"),
+    [
+        (
+            "AskUserQuestion",
+            "The user answered your question: Pick 5s. Use this answer and do not ask again.",
+            True,
+            "User answered: Pick 5s",
+        ),
+        (
+            "AskUserQuestion",
+            "The benchmark user could not answer: throttled",
+            False,
+            "",
+        ),
+        (
+            "Bash",
+            "The user answered your question: Pick 5s. Use this answer and do not ask again.",
+            False,
+            "",
+        ),
+    ],
+)
+def test_the_claude_trace_records_the_question_and_the_hook_answer(
+    name: str, reason: str, ok: bool, output: str
+) -> None:
+    result = {
+        "type": "tool_result",
+        "tool_use_id": "1",
+        "is_error": True,
+        "content": f"PreToolUse:AskUserQuestion hook error: {reason}",
+    }
+    events = [
+        {"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "id": "1", "name": name, "input": ASK}
+        ]}},
+        {"type": "user", "message": {"content": [result]}},
+    ]  # fmt: skip
+    trace = AGENTS["claude"].parse(((0.0, json.dumps(e)) for e in events), 0.0)
+
+    [call] = trace.tool_calls
+    assert (call.name, call.args, call.ok, call.output) == (
+        name,
+        ASK,
+        ok,
+        output,
+    )
+
+
+def test_the_claude_user_model_usage_counts_in_the_cell_totals_apart_from_the_agent(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    claude_dir = tmp_path / ".claude"
+    AGENTS["claude"].install_user(tmp_path, SCENARIO)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(claude_dir))
+    monkeypatch.setattr(sys, "argv", ["user.py", "claude"])
+    reply = {
+        "type": "result",
+        "result": "Pick 5s.",
+        "usage": {"input_tokens": 140, "output_tokens": 6},
+        "total_cost_usd": 0.25,
+    }
+    payload = json.dumps({"tool_name": "AskUserQuestion", "tool_input": ASK})
+    monkeypatch.setattr(subprocess, "run", _reply(json.dumps(reply)))
+    for _ in range(2):
+        monkeypatch.setattr(sys, "stdin", io.StringIO(payload))
+        assert user.main() == 0
+    trace = make_trace(tokens=Tokens(input=1000), cost_usd=1.0)
+
+    counted = AGENTS["claude"].add_delegates(trace, tmp_path, 0)
+
+    assert (counted.tokens, counted.cost_usd) == (Tokens(input=1280, output=12), 1.5)
+    assert (counted.user_tokens, counted.user_cost_usd) == (292, 0.5)
+    AGENTS["claude"].install_user(tmp_path, SCENARIO)
+    assert AGENTS["claude"].add_delegates(trace, tmp_path, 0) == trace

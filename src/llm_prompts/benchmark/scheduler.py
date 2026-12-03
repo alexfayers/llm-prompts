@@ -357,7 +357,12 @@ def _run_cell(
                 record(cell, _row(cell, settings, error, scored, retries=retries))
                 if after:
                     cost = scored.trace.cost_usd if scored else None
-                    offset = cost or 0.0 if AGENTS[cell.agent].cumulative_cost else 0.0
+                    user_cost = scored.trace.user_cost_usd if scored else None
+                    offset = (
+                        cost - (user_cost or 0.0)
+                        if cost is not None and AGENTS[cell.agent].cumulative_cost
+                        else 0.0
+                    )
                     after(
                         prepared, error, ended, offset, scored.trace if scored else None
                     )
