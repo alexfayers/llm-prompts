@@ -659,12 +659,11 @@ def test_agent_launches_are_spaced_out_so_parallel_cells_do_not_ask_for_credenti
     go: Go, fake_agent: FakeAgent, pauses: list[float], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(transient, "STAGGER_S", 3.0)
+    monkeypatch.setattr(transient, "time", SimpleNamespace(monotonic=lambda: 100.0))
 
     scheduler.run(go.cells("one", "two", "three"), 1, DEFAULT_MODELS, go.run_dir, False)
 
-    assert len(pauses) == 2
-    assert 2.5 < pauses[0] <= 3
-    assert 5.5 < pauses[1] <= 6
+    assert sorted(pauses) == [3.0, 6.0]
 
 
 def test_a_startup_warning_is_not_the_failure_reason(tmp_path: Path) -> None:
