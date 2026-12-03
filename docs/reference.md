@@ -60,7 +60,7 @@ test = "just test"  # optional, local checkouts: run after update rebases local 
 
 ### Automatic updates
 
-At session start, llm-prompts runs `llm-prompts update` in the background when updates exist, and logs to `auto-update.log` in the data dir. It syncs local commits and edits the way `llm-prompts update` does. It skips while a session uses a local checkout, or a plugin checkout has unpushed commits or edits. The start-up note then names the skipped source. A source whose update check failed stays at its installed version, and the others still update. A held tool reinstalls at its installed commit. A run that would fetch a held git dependency, or a held tool with no installed commit, keeps the tool env at its installed version. Reload the session when it finishes. Turn it off with:
+At session start, llm-prompts runs `llm-prompts update` in the background when updates exist, and logs to `auto-update.log` in the data dir. It syncs local commits and edits the way `llm-prompts update` does. It holds a local checkout a live session uses, and a plugin checkout with unpushed commits or edits, at its installed version, and the others still update. The start-up note names each held source. A source whose update check failed stays at its installed version, and the others still update. A held tool reinstalls at its installed commit. A run that would fetch a held git dependency, or a held tool with no installed commit, keeps the tool env at its installed version. Reload the session when it finishes. Turn it off with:
 
 ```toml
 [update]

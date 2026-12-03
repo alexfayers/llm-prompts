@@ -47,10 +47,13 @@ _AUTO_UPDATE_STARTED = (
     "Reload once it finishes to use the new version."
 )
 _AUTO_UPDATE_SKIPPED = {
+    "check-failed": "its update check failed. Run `llm-prompts update`.",
+}
+_AUTO_UPDATE_HELD = {
     "session": "a live agent session holds its checkout. "
     "Run `llm-prompts update` once that session ends.",
-    "local-changes": "its checkout has local edits or commits. Run `llm-prompts update`.",
-    "check-failed": "its update check failed. Run `llm-prompts update`.",
+    "local-changes": "its checkout has unpushed commits or edits, which an update would reset. "
+    "Push or drop them, then run `llm-prompts update`.",
 }
 _HEADLESS_ENTRYPOINTS = frozenset({"sdk-cli", "sdk-ts", "sdk-py"})
 _REFRESH = (
@@ -395,13 +398,14 @@ def refresh_update_check(stamp: str) -> None:
             if failures:
                 run.check_failed_source = _reported_source(failures[0].source)
             blocked_source = ""
+            holds: list[tuple[str, str]] = []
             if failures and (not updates or not all(f.source for f in failures)):
                 run.auto_update = "check-failed"
                 names = {next(iter(f.source), "") for f in failures}
                 blocked_source = names.pop() if len(names) == 1 else ""
             elif messages:
                 held = sorted({_hold_name(f.source) for f in failures})
-                run.auto_update, blocked_source = _start_auto_update(fingerprint, held)
+                run.auto_update, holds = _start_auto_update(fingerprint, held)
             else:
                 run.auto_update = "no-update"
             if run.auto_update == "started":
@@ -413,6 +417,11 @@ def refresh_update_check(stamp: str) -> None:
                     else f"Auto-update skipped: {reason}"
                 )
                 messages = [*messages, note]
+            run.auto_update_held = sorted({kind for kind, _ in holds}) or None
+            messages += [
+                f"[{name.removeprefix('plugin:')}] held at its installed version: {_AUTO_UPDATE_HELD[kind]}"
+                for kind, name in holds
+            ]
             debouncer.store_notice(messages, fingerprint)
 
 
@@ -430,10 +439,12 @@ def _reported_source(identity: list[str]) -> str:
     return identity[0] if identity and identity[0] in TRACKED else "overlay"
 
 
-def _start_auto_update(fingerprint: str, held: list[str]) -> tuple[str, str]:
+def _start_auto_update(
+    fingerprint: str, held: list[str]
+) -> tuple[str, list[tuple[str, str]]]:
     """Start the automatic update, holding the ``held`` sources at their installed versions.
 
-    Returns ``started`` or what blocked it, with the source it names, logging instead of raising.
+    Returns ``started`` or what blocked it, with the kind and name of each checkout it held, logging instead of raising.
     """
     from . import auto_update
 
@@ -441,7 +452,7 @@ def _start_auto_update(fingerprint: str, held: list[str]) -> tuple[str, str]:
         return auto_update.start(fingerprint, held)
     except (Exception, SystemExit):
         logger.warning("Failed to start the automatic llm-prompts update")
-        return "error", ""
+        return "error", []
 
 
 def _auto_update_failure(fingerprint: str) -> str | None:

@@ -63,21 +63,22 @@ def blocker(fingerprint: str) -> str | None:
     Args:
         fingerprint: The installed versions, as ``_installed_fingerprint`` returns them.
     """
-    blocked = _blocked(fingerprint)
-    return blocked[0] if blocked else None
-
-
-def _blocked(fingerprint: str) -> tuple[str, str] | None:
-    """Return the kind of what blocks an automatic update and the source it names, or None."""
     if not config_path().exists():
-        return "off", ""
-    config = read_config()
-    settings = config.get("update", {})
+        return "off"
+    settings = read_config().get("update", {})
     auto = settings.get("auto", True) if isinstance(settings, dict) else None
     if auto is not True:
-        return "off", ""
-    if failure(fingerprint) is not None:
-        return "failed", ""
+        return "off"
+    return "failed" if failure(fingerprint) is not None else None
+
+
+def held_checkouts() -> list[tuple[str, str]]:
+    """Return the kind and ``update --hold`` name of each checkout the automatic update leaves alone.
+
+    A live session holds its tool or plugin checkout. A plugin update resets its
+    checkout, so a plugin checkout with unpushed commits or edits is held too.
+    """
+    config = read_config()
     held = _held_git_dirs()
     checkouts: list[tuple[str, Path, Callable[[Path], bool] | None]] = [
         (str(tool.get("name")), _expand(str(tool["source"])), None)
@@ -86,18 +87,19 @@ def _blocked(fingerprint: str) -> tuple[str, str] | None:
     ]
     plugins = config.get("plugins", [])
     checkouts += [
-        (str(plugin.get("name")), checkout, _has_unpushed_changes)
+        (f"plugin:{plugin.get('name')}", checkout, _has_unpushed_changes)
         for plugin in plugins
         if isinstance(plugins, list) and isinstance(plugin, dict)
         if ((checkout := _checkout_dir(str(plugin.get("name", "")))) / ".git").is_dir()
     ]
+    kinds = []
     for name, repo, has_changes in checkouts:
         git_dir = (repo / ".git").resolve()
         if any(path == git_dir or git_dir in path.parents for path in held):
-            return "session", name
-        if has_changes is not None and has_changes(repo):
-            return "local-changes", name
-    return None
+            kinds.append(("session", name))
+        elif has_changes is not None and has_changes(repo):
+            kinds.append(("local-changes", name))
+    return kinds
 
 
 def _held_git_dirs() -> list[Path]:
@@ -130,7 +132,8 @@ def _alive(lock: dict[str, object]) -> bool:
 
 def _has_unpushed_changes(repo: Path) -> bool:
     """Whether a plugin checkout holds edits, or commits no remote branch has."""
-    if run_git(repo, "status", "--porcelain").stdout.strip():
+    status = run_git(repo, "status", "--porcelain")
+    if status.returncode != 0 or status.stdout.strip():
         return True
     unpushed = run_git(repo, "rev-list", "HEAD", "--not", "--remotes")
     return unpushed.returncode != 0 or bool(unpushed.stdout.strip())
@@ -205,7 +208,8 @@ def run(fingerprint: str, hold: Sequence[str] = ()) -> None:
 
     Args:
         fingerprint: The installed versions the update was started at.
-        hold: Names of sources whose update check failed, kept at their installed versions.
+        hold: Names of sources whose update check failed, kept at their installed versions
+            with each checkout ``held_checkouts`` names.
     """
     from .cli import PARTIAL_UPDATE_EXIT, _get_installed_version
 
@@ -218,6 +222,7 @@ def run(fingerprint: str, hold: Sequence[str] = ()) -> None:
             report.begin("update", ["--auto"])
             report.outcome, report.auto_update = "blocked", blocked
             return
+        hold = [*dict.fromkeys([*hold, *(name for _, name in held_checkouts())])]
         log = state_dir() / "auto-update.log"
         started = f"Started at {datetime.now(tz=UTC).isoformat()}\n"
         log.write_text(started, encoding="utf-8")
@@ -250,25 +255,28 @@ def _script() -> str:
     )
 
 
-def start(fingerprint: str, hold: Sequence[str] = ()) -> tuple[str, str]:
-    """Start ``run`` in a detached process unless something blocks it.
+def start(
+    fingerprint: str, hold: Sequence[str] = ()
+) -> tuple[str, list[tuple[str, str]]]:
+    """Start ``run`` in a detached process unless something blocks it, holding each checkout it must leave alone.
 
     Returns:
-        ``started``, or the blocker's kind, and the name of the source it blocks on or "".
+        ``started``, or the blocker's kind, and the kind and hold name of each held checkout.
     """
-    if (blocked := _blocked(fingerprint)) is not None:
-        return blocked
+    if (blocked := blocker(fingerprint)) is not None:
+        return blocked, []
+    held = held_checkouts()
     subprocess.Popen(
         [
             *python_argv(),
             "-c",
             "import sys; from llm_prompts.auto_update import run; run(sys.argv[1], sys.argv[2:])",
             fingerprint,
-            *hold,
+            *dict.fromkeys([*hold, *(name for _, name in held)]),
         ],
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         start_new_session=True,
     )
-    return "started", ""
+    return "started", held
