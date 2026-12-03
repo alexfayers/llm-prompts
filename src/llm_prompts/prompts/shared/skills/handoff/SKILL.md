@@ -82,7 +82,7 @@ Then include, in order:
 - MUST point the resuming session at the workspace's governing rules file (if any) and the effort's authoritative memory entity, not only the doc.
 - For multi-step work, MUST tell the resuming session to track steps {% if AGENT == "pi" %}as memory `task/` entities{% else %}with the harness task tools
   (TaskCreate/TaskUpdate/TaskList){% endif %} and update status as it goes.
-- For multi-phase work, MUST carry context or references (file:line, gate) for EVERY remaining phase.
+- For multi-phase work, MUST list EVERY remaining phase or slice with its status, scope and context or references (file:line, gate).
 {% if AGENT == "pi" %}
 - Unless the doc went to `compact_now`, after writing the doc, run `session-end` except its step 4 task review.
   If you came from `session-end`, do not run it again. Then tell the user where the doc lives.
