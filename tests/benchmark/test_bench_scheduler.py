@@ -212,6 +212,18 @@ def test_follow_ups_fork_the_finished_base_each_in_its_own_copy(
     assert len((go.run_dir / "results.jsonl").read_text().splitlines()) == 3
 
 
+def test_a_follow_up_costs_only_its_own_turn_after_a_base_that_asked_the_user(
+    go: Go, fake_agent: FakeAgent, fake_sandbox: FakeSandbox
+) -> None:
+    fake_sandbox.present("bwrap")
+    fake_agent.script("root", trace=trace(cost_usd=0.5, user_cost_usd=0.2))
+    fake_agent.script("one", trace=trace(cost_usd=0.6))
+
+    rows = scheduler.run(_chain(go, "one"), 1, DEFAULT_MODELS, go.run_dir, True)
+
+    assert [r.cost_usd for r in rows] == pytest.approx([0.5, 0.3])
+
+
 def test_a_follow_up_waits_for_the_rest_of_its_wait_after_the_base_ended(
     go: Go, fake_agent: FakeAgent, pauses: list[float]
 ) -> None:

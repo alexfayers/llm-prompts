@@ -11,6 +11,17 @@ from llm_prompts.python_argv import python_argv
 
 GUARD_ARGV = [*python_argv(), "-m", "llm_prompts.benchmark.guard.claude"]
 USER_ARGV = [*python_argv(), "-m", "llm_prompts.benchmark.guard.user"]
+USER_CONFIG = "bench-user.json"
+
+
+def user_config(scenario: Scenario, model: str) -> dict[str, str]:
+    """Return what the model playing the user needs: the task, the follow-up, the brief and the model."""
+    return {
+        "prompt": scenario.ask,
+        "follow_up": "" if scenario.prompt == scenario.ask else scenario.prompt,
+        "brief": scenario.user_brief,
+        "model": scenario.user_model or model,
+    }
 
 
 class VariantBuildError(Exception):

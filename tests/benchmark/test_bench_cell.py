@@ -99,7 +99,9 @@ def test_claude_cell_gets_isolated_home_workspace_memory_and_logins(
         assert config["mcpServers"] == {
             "memory": {"type": "http", "url": prepared.memory.url}
         }
-        assert _json(home / ".claude/settings.json") == {
+        written = _json(home / ".claude/settings.json")
+        assert '"matcher": "AskUserQuestion"' in json.dumps(written.pop("hooks"))
+        assert written == {
             "awsCredentialExport": "export-cmd",
             "env": {"TEMPLATE": "1", "AWS_REGION": "us-west-2"},
             "permissions": {"allow": ["mcp__memory__*"]},

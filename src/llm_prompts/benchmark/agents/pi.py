@@ -12,7 +12,13 @@ from datetime import datetime
 from importlib import resources
 from pathlib import Path
 
-from llm_prompts.benchmark.agents.adapter import GUARD_ARGV, USER_ARGV, ModelNotSet
+from llm_prompts.benchmark.agents.adapter import (
+    GUARD_ARGV,
+    USER_ARGV,
+    USER_CONFIG,
+    ModelNotSet,
+    user_config,
+)
 from llm_prompts.benchmark.agents.files import (
     copy_login,
     read_json,
@@ -56,7 +62,6 @@ FEATURE_OFF_ENV = {
     "delegate-checkpoint-nudge": {"PI_CONTEXT_CHECKPOINT_NUDGE": "off"},
 }
 CACHE_WARMING = "cache-warming"
-USER_CONFIG = "bench-user.json"
 USER_USAGE = "bench-user-usage.jsonl"
 FEATURES = (
     *FEATURE_EXTENSIONS,
@@ -106,6 +111,32 @@ def _add_usage(
     if (total := _cost(call_usage)) is not None:
         return (cost_usd or 0.0) + total
     return cost_usd
+
+
+def with_user_usage(trace: Trace, path: Path) -> Trace:
+    """Return ``trace`` with the usage the model playing the user wrote to ``path`` added to its totals and kept apart in its user fields."""
+    lines = path.read_text().splitlines() if path.exists() else []
+    if not lines:
+        return trace
+    usage = list(dataclasses.astuple(trace.tokens))
+    user_usage = [0, 0, 0, 0]
+    user_cost: float | None = 0.0
+    for line in lines:
+        entry = json.loads(line)
+        _add_usage(usage, entry, None)
+        _add_usage(user_usage, entry, None)
+        user_cost = _plus(user_cost, entry)
+    return dataclasses.replace(
+        trace,
+        tokens=Tokens(*usage),
+        cost_usd=(
+            trace.cost_usd + user_cost
+            if trace.cost_usd is not None and user_cost is not None
+            else trace.cost_usd
+        ),
+        user_tokens=sum(user_usage),
+        user_cost_usd=user_cost,
+    )
 
 
 def _written_at(entry: Mapping[str, object]) -> float:
@@ -242,14 +273,10 @@ class PiAdapter:
         extension = resources.files("llm_prompts.benchmark.guard") / "user.ts"
         name = Path(USER_CONFIG).with_suffix(".ts").name
         (agent_dir / "extensions" / name).write_text(extension.read_text())
-        config = {
-            "argv": USER_ARGV,
-            "prompt": scenario.ask,
-            "follow_up": "" if scenario.prompt == scenario.ask else scenario.prompt,
-            "brief": scenario.user_brief,
-            "model": scenario.user_model or self.user_model,
-        }
-        write_json(agent_dir / USER_CONFIG, config)
+        write_json(
+            agent_dir / USER_CONFIG,
+            {"argv": USER_ARGV, **user_config(scenario, self.user_model)},
+        )
         (agent_dir / USER_USAGE).unlink(missing_ok=True)
 
     def install_features(self, home: Path, features: Mapping[str, bool]) -> None:
@@ -341,23 +368,13 @@ class PiAdapter:
     def add_delegates(self, trace: Trace, home: Path, since: float) -> Trace:
         """Return ``trace`` with the usage of the model playing the user, and the usage and tool calls that forks wrote to their sessions in ``home`` since ``since``, with the summary call each started with, and the seconds from each fork's spawn, when it wrote its handshake, to its first model call."""
         log = CallLog(BUILTIN_TOOLS)
+        trace = with_user_usage(trace, home / ".pi" / "agent" / USER_USAGE)
         usage = list(dataclasses.astuple(trace.tokens))
         cost_usd = trace.cost_usd
         start_contexts = []
         start_s = []
         fork_costs = []
         fork_calls = []
-        user_usage = [0, 0, 0, 0]
-        user_file = home / ".pi" / "agent" / USER_USAGE
-        user_lines = user_file.read_text().splitlines() if user_file.exists() else []
-        user_cost: float | None = 0.0 if user_lines else None
-        for line in user_lines:
-            entry = json.loads(line)
-            _add_usage(usage, entry, None)
-            _add_usage(user_usage, entry, None)
-            user_cost = _plus(user_cost, entry)
-        if cost_usd is not None and user_cost is not None:
-            cost_usd += user_cost
         for handshake in sorted((home / FORK_FILES).glob("*/handshake.json")):
             spawned_ms = handshake.stat().st_mtime * 1000
             calls = []
@@ -420,8 +437,6 @@ class PiAdapter:
             fork_start_s=tuple(start_s),
             fork_costs_usd=tuple(fork_costs),
             fork_calls=tuple(fork_calls),
-            user_tokens=sum(user_usage),
-            user_cost_usd=user_cost,
         )
 
     def replied(self, line: str) -> bool:
