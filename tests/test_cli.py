@@ -3013,6 +3013,50 @@ class TestUpdateOnly:
         mock_reconfigure.assert_not_called()
         assert exit_code == 0
 
+    def test_repeated_only_reinstalls_each_mapped_source(self) -> None:
+        sources = [Path("/synthetic/a.md"), Path("/synthetic/b.md")]
+        with (
+            patch(
+                "sys.argv",
+                ["llm-prompts", "update", "--only", "/x/a.md", "--only", "/x/b.md"],
+            ),
+            patch(
+                "llm_prompts.manifest.read_manifest",
+                return_value={"kiro": {"files": []}},
+            ),
+            patch("llm_prompts.install.partial_source", side_effect=sources),
+            patch("llm_prompts.install.main", return_value=False) as mock_install,
+            patch("llm_prompts.cli._pull_local_sources") as mock_pull_local,
+        ):
+            exit_code = run_capturing_exit(main)
+
+        assert [c.kwargs["only"] for c in mock_install.call_args_list] == sources
+        mock_pull_local.assert_not_called()
+        assert exit_code == 0
+
+    def test_mixed_rule_and_unmapped_extension_installs_the_rule_then_reports(
+        self,
+    ) -> None:
+        rule = Path("/synthetic/a.md")
+        with (
+            patch(
+                "sys.argv",
+                ["llm-prompts", "update", "--only", "/x/a.md", "--only", "/x/n/e.ts"],
+            ),
+            patch(
+                "llm_prompts.manifest.read_manifest",
+                return_value={"pi": {"files": []}},
+            ),
+            patch("llm_prompts.install.partial_source", side_effect=[rule, None]),
+            patch("llm_prompts.install.main", return_value=False) as mock_install,
+            patch("llm_prompts.cli._pull_local_sources") as mock_pull_local,
+        ):
+            exit_code = run_capturing_exit(main)
+
+        mock_install.assert_called_once_with(["pi"], only=rule, verbose=False)
+        mock_pull_local.assert_not_called()
+        assert "/x/n/e.ts" in str(exit_code)
+
     def test_refuses_an_unmapped_extension_instead_of_running_a_full_update(
         self,
     ) -> None:

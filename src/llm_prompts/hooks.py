@@ -18,6 +18,7 @@ from typing import Any
 
 from cline_hooks.core.plugin import HookResult, HooksPlugin, UserFacingNote
 from cline_hooks.core.protocol import get_protocol
+from cline_hooks.core.vocabulary import CanonicalTool
 
 from . import tool_paths
 from .manifest import read_manifest
@@ -60,6 +61,39 @@ _REFRESH = (
     "import sys; from llm_prompts.hooks import refresh_update_check; "
     "refresh_update_check(*sys.argv[1:])"
 )
+
+
+# Update prompts/shared/rules/hooks-llm-prompts.md if this note's behavior changes.
+def _size_warning(path: Path) -> str | None:
+    """Return a warning when the gated prompt file at `path` is over a prompt-size threshold.
+
+    Args:
+        path: A file a shell call changed.
+
+    Returns:
+        The warning naming each breached metric, or None when the file is not
+        a gated prompt source, passes, or cannot be read or measured.
+    """
+    if not _looks_like_prompt_source(path):
+        return None
+    try:
+        content = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+
+    from .size_guard import check_source, format_report
+
+    try:
+        result = check_source(path, content)
+    except (Exception, SystemExit):
+        logger.warning("Failed to measure prompt size for %s", path)
+        return None
+    if result.passed:
+        return None
+    return (
+        "Warning: a shell call put this prompt file over the prompt-size guard.\n"
+        + format_report(result.violations)
+    )
 
 
 def _is_headless() -> bool:
@@ -619,8 +653,39 @@ class AutoReinstallPlugin(HooksPlugin):
         if hook_name == "PreToolUse":
             return self._gate_edit(kwargs)
 
-        edited = self._edited_installed_file(hook_name, kwargs)
-        return self._run_update(edited) if edited else None
+        if hook_name != "PostToolUse":
+            return None
+
+        if kwargs.get("tool_name") == CanonicalTool.SHELL:
+            return self._after_shell(kwargs.get("changed_paths"))
+
+        edited = self._edited_installed_file(kwargs)
+        return self._run_update([edited]) if edited else None
+
+    def _after_shell(self, changed_paths: object) -> HookResult | None:
+        """Reinstall the prompt files a shell call changed, and warn on any now over budget.
+
+        Args:
+            changed_paths: The PostToolUse hook's ``changed_paths``.
+
+        Returns:
+            A HookResult with the reinstall and size notes, or None when the
+            call changed no tracked or gated prompt file.
+        """
+        if not isinstance(changed_paths, list):
+            return None
+        paths: dict[Path, None] = {}
+        for changed in changed_paths:
+            try:
+                paths[Path(str(changed)).resolve()] = None
+            except (OSError, ValueError):
+                continue
+        tracked = [
+            path for path in paths if path.exists() and self._is_tracked_path(path)
+        ]
+        notes = self._run_update(tracked).notes if tracked else []
+        notes += [warning for path in paths if (warning := _size_warning(path))]
+        return HookResult(notes=notes) if notes else None
 
     def _gate_edit(self, kwargs: dict[str, object]) -> HookResult | None:
         """Deny a write, or an edit with SEARCH text, that would newly breach or worsen a prompt-size threshold.
@@ -713,13 +778,8 @@ class AutoReinstallPlugin(HooksPlugin):
             + format_report(worsened)
         )
 
-    def _edited_installed_file(
-        self, hook_name: str, kwargs: dict[str, object]
-    ) -> Path | None:
-        """Return the resolved path if this hook is a write to a file the manifest tracks."""
-        if hook_name != "PostToolUse":
-            return None
-
+    def _edited_installed_file(self, kwargs: dict[str, object]) -> Path | None:
+        """Return the resolved path if this PostToolUse is a write to a file the manifest tracks."""
         if kwargs.get("tool_name") not in _WRITE_TOOLS:
             return None
 
@@ -743,11 +803,16 @@ class AutoReinstallPlugin(HooksPlugin):
         return resolved
 
     # Update prompts/shared/rules/hooks-llm-prompts.md if this note's behavior changes.
-    def _run_update(self, path: Path) -> HookResult:
-        """Reinstall one edited prompt file, reporting the outcome as a hook note."""
+    def _run_update(self, paths: list[Path]) -> HookResult:
+        """Reinstall the edited prompt files, reporting the outcome as a hook note."""
+        command = [
+            "llm-prompts",
+            "update",
+            *(arg for path in paths for arg in ("--only", str(path))),
+        ]
         try:
             completed = subprocess.run(
-                ["llm-prompts", "update", "--only", str(path)],
+                command,
                 check=False,
                 capture_output=True,
                 text=True,
@@ -766,7 +831,7 @@ class AutoReinstallPlugin(HooksPlugin):
                     notes=[
                         (
                             "Failed to auto-reinstall prompt files: an llm-prompts update"
-                            f" check is running. Rerun `llm-prompts update --only {path}`"
+                            f" check is running. Rerun `{' '.join(command)}`"
                             " in a few seconds."
                         )
                     ]
