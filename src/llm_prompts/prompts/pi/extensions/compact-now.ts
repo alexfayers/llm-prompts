@@ -1,4 +1,5 @@
 // Adds the compact_now tool, which ends the turn, replaces the session context with a summary and then continues the task.
+// Env: PI_CONTEXT_CHILD (set in a delegate, which replies to its lead instead of with an emoji)
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
@@ -9,7 +10,9 @@ const PARAMETERS = Type.Object({
 });
 
 const CONTINUE_MESSAGE =
-	"Compaction finished. Before acting, re-read each in-progress memory `task/` entity the summary names. Then continue the task from the summary. If nothing is open, reply with one emoji. A delegate replies in its required format instead.";
+	"Compaction finished. Before acting, re-read each in-progress memory `task/` entity the summary names. Then continue the task from the summary. If nothing is open, ";
+const continueMessage = () =>
+	CONTINUE_MESSAGE + (process.env.PI_CONTEXT_CHILD ? "reply to your lead in your required format." : "reply with one emoji.");
 
 export default function (pi: ExtensionAPI) {
 	let pendingSummary: string | undefined;
@@ -53,7 +56,7 @@ export default function (pi: ExtensionAPI) {
 			customInstructions: instructions,
 			onComplete: () => {
 				notify(ctx, "Compaction completed");
-				pi.sendUserMessage(CONTINUE_MESSAGE, { deliverAs: "followUp" });
+				pi.sendUserMessage(continueMessage(), { deliverAs: "followUp" });
 			},
 			onError: (error) => {
 				pendingSummary = undefined;

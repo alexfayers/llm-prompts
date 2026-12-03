@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { loadExtension } from "./helpers.ts";
+import { loadExtension, useEnv } from "./helpers.ts";
 
 const entry = (id: string, type = "message", role = "user") => ({ id, type, message: { role } });
 const turnEnd = { toolResults: [{ toolName: "compact_now" }], toolResultEntryIds: ["result"] };
@@ -21,7 +21,23 @@ const beforeCompact = (ext: any, branchEntries: any[], firstKeptEntryId: string)
 		preparation: { firstKeptEntryId, tokensBefore: 7 },
 	});
 
+useEnv({ PI_CONTEXT_CHILD: "" });
+
 describe("compact_now", () => {
+	test("tells the main session to reply with one emoji when nothing is open", async () => {
+		const { ext } = await compactRequest();
+		await ext.fire("turn_end", turnEnd);
+		assert.match(String(ext.pi.sent[0][0]), /If nothing is open, reply with one emoji\.$/);
+	});
+
+	test("tells a delegate to reply to its lead in its required format instead of an emoji", async () => {
+		process.env.PI_CONTEXT_CHILD = "/tmp/handshake.json";
+		const { ext } = await compactRequest();
+		await ext.fire("turn_end", turnEnd);
+		assert.match(String(ext.pi.sent[0][0]), /If nothing is open, reply to your lead in your required format\.$/);
+		assert.doesNotMatch(String(ext.pi.sent[0][0]), /emoji/);
+	});
+
 	test("compacts at the end of the turn that called it, then continues", async () => {
 		const { ext, compacts } = await compactRequest();
 		assert.equal(compacts.length, 0);
