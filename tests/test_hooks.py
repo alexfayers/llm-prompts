@@ -405,6 +405,154 @@ class TestAutoReinstallPlugin:
         fake_subprocess.assert_sequence()
 
 
+class TestShellChangedPaths:
+    """Tests for the reinstall and size warning after a shell call changes files."""
+
+    @patch("llm_prompts.hooks.read_manifest")
+    def test_shell_change_to_a_managed_file_triggers_reinstall(
+        self,
+        mock_manifest: MagicMock,
+        manifest_data: dict[str, Any],
+        fake_subprocess: FakeSubprocess,
+    ) -> None:
+        mock_manifest.return_value = manifest_data
+        fake_subprocess.on(*_UPDATE_COMMAND)
+        result = AutoReinstallPlugin().on_hook(
+            "PostToolUse",
+            tool_name="execute_command",
+            parameters={"command": "sed -i s/a/b/ rule.md"},
+            changed_paths=[manifest_data["kiro"]["files"][0]],
+        )
+        assert result is not None
+        assert any("Auto-reinstalled" in note for note in result.notes)
+        fake_subprocess.assert_sequence(_UPDATE_VERB)
+
+    @patch("llm_prompts.hooks.read_manifest")
+    def test_shell_change_to_several_managed_files_runs_one_update(
+        self,
+        mock_manifest: MagicMock,
+        manifest_data: dict[str, Any],
+        fake_subprocess: FakeSubprocess,
+    ) -> None:
+        mock_manifest.return_value = manifest_data
+        files = manifest_data["kiro"]["files"]
+        fake_subprocess.on(*_UPDATE_COMMAND)
+        result = AutoReinstallPlugin().on_hook(
+            "PostToolUse",
+            tool_name="execute_command",
+            parameters={"command": "git pull"},
+            changed_paths=[*files, files[0]],
+        )
+        assert result is not None
+        assert result.notes == ["Auto-reinstalled prompt files"]
+        fake_subprocess.assert_sequence(_UPDATE_VERB)
+        assert fake_subprocess.commands == [
+            ["llm-prompts", "update"]
+            + [arg for file in files for arg in ("--only", str(Path(file).resolve()))]
+        ]
+
+    @patch("llm_prompts.hooks.read_manifest")
+    def test_shell_deleted_managed_file_runs_no_update(
+        self,
+        mock_manifest: MagicMock,
+        manifest_data: dict[str, Any],
+        tmp_path: Path,
+        fake_subprocess: FakeSubprocess,
+    ) -> None:
+        mock_manifest.return_value = manifest_data
+        missing = tmp_path / "gone.md"
+        manifest_data["kiro"]["files"].append(str(missing))
+        result = AutoReinstallPlugin().on_hook(
+            "PostToolUse",
+            tool_name="execute_command",
+            parameters={"command": "rm gone.md"},
+            changed_paths=[str(missing)],
+        )
+        assert result is None
+        fake_subprocess.assert_sequence()
+
+    @patch("llm_prompts.hooks.read_manifest")
+    def test_shell_without_changed_paths_runs_no_update(
+        self,
+        mock_manifest: MagicMock,
+        manifest_data: dict[str, Any],
+        fake_subprocess: FakeSubprocess,
+    ) -> None:
+        mock_manifest.return_value = manifest_data
+        result = AutoReinstallPlugin().on_hook(
+            "PostToolUse",
+            tool_name="execute_command",
+            parameters={"command": "sed -i s/a/b/ rule.md"},
+        )
+        assert result is None
+        fake_subprocess.assert_sequence()
+
+    @patch("llm_prompts.hooks.read_manifest", return_value={})
+    @patch("llm_prompts.install._discover_overlay_paths", return_value=[])
+    def test_shell_change_to_other_files_does_nothing(
+        self,
+        mock_overlays: MagicMock,
+        mock_manifest: MagicMock,
+        tmp_path: Path,
+        fake_subprocess: FakeSubprocess,
+    ) -> None:
+        other = tmp_path / "notes.txt"
+        other.write_text("hello")
+        result = AutoReinstallPlugin().on_hook(
+            "PostToolUse",
+            tool_name="execute_command",
+            parameters={"command": "echo hello > notes.txt"},
+            changed_paths=[str(other)],
+        )
+        assert result is None
+        fake_subprocess.assert_sequence()
+
+    @patch("llm_prompts.hooks.read_manifest", return_value={})
+    def test_shell_write_over_budget_warns(
+        self, mock_manifest: MagicMock, tmp_path: Path
+    ) -> None:
+        root = tmp_path / "size-root"
+        for target in CHECKED_TARGETS:
+            _write(root / target / "vars.json", "{}")
+        path = root / "shared" / "rules" / "big.md"
+        _write(path, "x" * (FINALS[RULE_BYTES] + 50) + "\n")
+
+        with patch("llm_prompts.size_guard._own_root_dir", return_value=root):
+            result = AutoReinstallPlugin().on_hook(
+                "PostToolUse",
+                tool_name="execute_command",
+                parameters={"command": "cat draft > big.md"},
+                changed_paths=[str(path)],
+            )
+
+        assert result is not None
+        assert result.block is None
+        warning = "\n".join(result.notes)
+        assert "over the prompt-size guard" in warning
+        assert RULE_BYTES in warning
+        assert "big.md" in warning
+
+    @patch("llm_prompts.hooks.read_manifest", return_value={})
+    def test_shell_write_within_budget_does_not_warn(
+        self, mock_manifest: MagicMock, tmp_path: Path
+    ) -> None:
+        root = tmp_path / "size-root"
+        for target in CHECKED_TARGETS:
+            _write(root / target / "vars.json", "{}")
+        path = root / "shared" / "rules" / "small.md"
+        _write(path, "# Small\n")
+
+        with patch("llm_prompts.size_guard._own_root_dir", return_value=root):
+            result = AutoReinstallPlugin().on_hook(
+                "PostToolUse",
+                tool_name="execute_command",
+                parameters={"command": "cat draft > small.md"},
+                changed_paths=[str(path)],
+            )
+
+        assert result is None
+
+
 class TestPromptSizeGate:
     """Tests for the PreToolUse prompt-size gate added by `_gate_edit`."""
 

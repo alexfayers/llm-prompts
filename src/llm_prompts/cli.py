@@ -1549,8 +1549,11 @@ def _run_command(
     update_parser.add_argument(
         "--only",
         type=Path,
+        action="append",
+        default=[],
         metavar="PATH",
-        help="Reinstall only the prompt or pi extension (.ts file) built from this edited file.",
+        help="Reinstall only the prompt or pi extension (.ts file) built from this edited file. "
+        "Repeatable. Any file that cannot be reinstalled alone runs a full update.",
     )
     uninstall_parser = subparsers.add_parser(
         "uninstall",
@@ -2097,19 +2100,21 @@ def _run_command(
         from .install import main as install_main
         from .install import partial_source
 
-        only_source = partial_source(args.only) if args.only else None
-        if only_source is not None:
-            if failure := install_main(
-                list(manifest), only=only_source, verbose=args.verbose
-            ):
-                run.fail_install(failure)
-                sys.exit(1)
+        only_sources = dict(zip(args.only, map(partial_source, args.only), strict=True))
+        unmapped = [path for path, source in only_sources.items() if source is None]
+        if args.only and all(path.suffix == ".ts" for path in unmapped):
+            for only_source in dict.fromkeys(filter(None, only_sources.values())):
+                if failure := install_main(
+                    list(manifest), only=only_source, verbose=args.verbose
+                ):
+                    run.fail_install(failure)
+                    sys.exit(1)
+            if unmapped:
+                raise ExitReason(
+                    "other",
+                    f"{unmapped[0]} is not a source an extension can be reinstalled from alone.",
+                )
             sys.exit(0)
-        if args.only and args.only.suffix == ".ts":
-            raise ExitReason(
-                "other",
-                f"{args.only} is not a source an extension can be reinstalled from alone.",
-            )
 
         resumed = os.environ.pop(_UPDATE_RESUME_ENV, None)
         if resumed is None:
