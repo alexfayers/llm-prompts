@@ -63,6 +63,7 @@ PARTIAL_UPDATE_EXIT = 3
 _HELD_CAUSES = {
     "source_fetch_failed": "could not fetch upstream",
     "source_merge_failed": "could not merge upstream",
+    "source_edits_held": "its uncommitted edits would not apply on the update",
     "source_release_failed": "could not move to the latest release",
     "source_cleanup_failed": "could not clean up the checkout",
     "copy_failed": "a worktree copy failed",
@@ -752,6 +753,7 @@ def _sync_local_source(
         UPSTREAM,
         SyncResult,
         empty_merged_copies,
+        keep_edits,
         point_upstream,
         rebuild_local,
         run_git,
@@ -783,9 +785,26 @@ def _sync_local_source(
     if result.returncode != 0:
         return fetch_failure if fetch_failed else unchanged
     count = int(result.stdout.strip())
+
+    def held(synced: SyncResult, pending: Sequence[str] = ()) -> _PullOutcome:
+        return _PullOutcome(
+            name,
+            False,
+            [
+                f"[{name}] held at its version: {_HELD_CAUSES['source_edits_held']}",
+                f"  {synced.detail}",
+                *pending,
+            ],
+            failed="source_edits_held",
+        )
+
     if not fetch_failed and (drops := unreleased(repo)):
         release = run_git(repo, "symbolic-ref", "--short", UPSTREAM).stdout.strip()
-        synced = rebuild_local(repo, UPSTREAM, {}, drops, {}, [])
+        synced = keep_edits(
+            repo, lambda: rebuild_local(repo, UPSTREAM, {}, drops, {}, [])
+        )
+        if synced.mode == "held":
+            return held(synced)
         if synced.mode == "stopped":
             return _PullOutcome(
                 name, False, [f"[{name}] main not updated: {synced.detail}"]
@@ -812,7 +831,11 @@ def _sync_local_source(
             )
         ):
             return unchanged
-        synced = rebuild_local(repo, UPSTREAM, {}, empty, {}, [])
+        synced = keep_edits(
+            repo, lambda: rebuild_local(repo, UPSTREAM, {}, empty, {}, [])
+        )
+        if synced.mode == "held":
+            return held(synced)
         if synced.mode == "stopped":
             return _PullOutcome(
                 name, False, [f"[{name}] main not updated: {synced.detail}"]
@@ -835,6 +858,8 @@ def _sync_local_source(
     else:
         synced = sync_diverged(repo, UPSTREAM)
         pending = [f"[{name}] {line}" for line in saved_conflicts(repo)]
+    if synced.mode == "held":
+        return held(synced, pending)
     if synced.mode == "failed":
         return _PullOutcome(
             name,

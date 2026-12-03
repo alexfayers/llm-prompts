@@ -34,6 +34,7 @@ Reason = Literal[
     "source_release_failed",
     "source_cleanup_failed",
     "source_merge_failed",
+    "source_edits_held",
     "record_locked",
     "record_corrupt",
     "update_running",

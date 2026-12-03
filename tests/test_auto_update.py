@@ -1,13 +1,14 @@
 """Tests for the automatic update at session start."""
 
 import fcntl
+import io
 import json
 import os
 import subprocess
 import sys
 import time
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -68,27 +69,96 @@ def test_a_clean_local_checkout_does_not_block(
     assert auto_update.blocker("") is None
 
 
-@pytest.mark.real_io
-def test_a_checkout_with_commits_from_an_older_version_blocks(
-    tmp_path: Path, isolated_config_dir: Path
-) -> None:
-    clone = _checkout(tmp_path)
-    _git(clone, "commit", "-q", "--allow-empty", "-m", "local change")
-    _config(isolated_config_dir, clone)
-    assert auto_update.blocker("") == "local-changes"
-    assert auto_update.start("") == ("local-changes", "llm-prompts")
+def _diverged(tmp_path: Path, edit: str) -> list[Path]:
+    """Return two clones holding the same local commit and uncommitted edit of ``edit``, behind a new release."""
+    remote = tmp_path / "remote"
+    remote.mkdir()
+    _git(remote, "init", "-q", "-b", "main")
+    (remote / "shared.txt").write_text("base\n")
+    _git(remote, "add", "shared.txt")
+    _git(remote, "commit", "-q", "-m", "base")
+    _git(remote, "tag", "v0.1.0")
+    clones = []
+    for name in ("manual", "auto"):
+        clone = tmp_path / name
+        subprocess.run(
+            ["git", "clone", "-q", str(remote), str(clone)],
+            check=True,
+            capture_output=True,
+        )
+        (clone / "local.txt").write_text("local\n")
+        _git(clone, "add", "local.txt")
+        _git(clone, "commit", "-q", "-m", "local change")
+        (clone / edit).write_text("edited\n")
+        clones.append(clone)
+    (remote / "shared.txt").write_text("up\n")
+    _git(remote, "commit", "-q", "-am", "upstream change")
+    _git(remote, "tag", "v0.2.0")
+    return clones
+
+
+def _state(repo: Path) -> tuple[str, ...]:
+    return (
+        _git(repo, "log", "--format=%s"),
+        _git(repo, "status", "--porcelain"),
+        _git(repo, "stash", "list"),
+        *(p.read_text() for p in sorted(repo.glob("*.txt"))),
+    )
 
 
 @pytest.mark.real_io
-def test_uncommitted_edits_block_but_untracked_files_do_not(
-    tmp_path: Path, isolated_config_dir: Path
+@pytest.mark.parametrize("edit", ["local.txt", "shared.txt"])
+def test_auto_and_manual_update_give_the_same_result_on_the_same_checkout(
+    tmp_path: Path,
+    isolated_config_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    edit: str,
 ) -> None:
-    clone = _checkout(tmp_path)
-    (clone / "scratch.txt").write_text("x", encoding="utf-8")
-    _config(isolated_config_dir, clone)
-    assert auto_update.blocker("") is None
-    _git(clone, "add", "scratch.txt")
-    assert auto_update.blocker("") == "local-changes"
+    for role in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{role}_DATE", "2026-01-01T00:00:00Z")
+    monkeypatch.setattr(auto_update, "state_dir", lambda: tmp_path)
+    monkeypatch.setattr(auto_update, "_fingerprint", lambda: "")
+    manual, auto = _diverged(tmp_path, edit)
+    _config(isolated_config_dir, manual)
+    manual_code, manual_output = _update()
+    _config(isolated_config_dir, auto)
+    run = subprocess.run
+
+    def update_in_process(
+        argv: list[str], **kwargs: object
+    ) -> subprocess.CompletedProcess[str]:
+        if argv[1:3] != ["update", "--auto"]:
+            return run(argv, **kwargs)  # type: ignore[call-overload,no-any-return]
+        code, output = _update(*argv[2:])
+        return subprocess.CompletedProcess(argv, int(code or 0), output, "")
+
+    monkeypatch.setattr(subprocess, "run", update_in_process)
+    auto_update.run("")
+    log = (tmp_path / "auto-update.log").read_text(encoding="utf-8")
+    assert log.partition("\n")[2] == manual_output.replace(str(manual), str(auto))
+    assert auto_update.failure("") == (
+        None if manual_code is None else manual_output.strip().splitlines()[-1]
+    )
+    assert _state(manual) == _state(auto)
+
+
+def _update(*args: str) -> tuple[int | str | None, str]:
+    """Run ``llm-prompts update`` in this process with the install mocked, and return its exit code and output."""
+    output = io.StringIO()
+    with (
+        patch("sys.argv", ["llm-prompts", "update", *args]),
+        patch(
+            "llm_prompts.manifest.read_manifest", return_value={"kiro": {"files": []}}
+        ),
+        patch("llm_prompts.setup.detect_stale_local_tools", return_value=set()),
+        patch("llm_prompts.setup.run_setup", return_value=False),
+        patch("llm_prompts.install.main", return_value=frozenset()),
+        patch("llm_prompts.plugins.pull_plugin_sources", return_value={}),
+        redirect_stdout(output),
+        redirect_stderr(output),
+    ):
+        code = run_capturing_exit(cli.main)
+    return code, output.getvalue()
 
 
 def test_turning_it_off_blocks(isolated_config_dir: Path) -> None:

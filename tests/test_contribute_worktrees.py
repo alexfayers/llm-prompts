@@ -737,6 +737,23 @@ def test_update_moves_a_main_ahead_of_the_release_back_onto_it_keeping_local_com
     assert "[tool] moved to release v0.2.0" in capsys.readouterr().out
 
 
+def test_update_holds_a_source_whose_edits_would_not_apply_on_the_release(
+    project: Project, capsys: pytest.CaptureFixture[str]
+) -> None:
+    configure_sources(project)
+    _publish_release(project)
+    git(project.repo, "pull", "-q", "--ff-only")
+    head = git(project.repo, "rev-parse", "HEAD")
+    (project.repo / "later.txt").write_text("edited\n")
+
+    run_update(project, exit_code=cli.PARTIAL_UPDATE_EXIT)
+
+    assert git(project.repo, "rev-parse", "HEAD") == head
+    assert (project.repo / "later.txt").read_text() == "edited\n"
+    assert git(project.repo, "stash", "list") == ""
+    assert cli._HELD_CAUSES["source_edits_held"] in capsys.readouterr().out
+
+
 def test_a_worktree_on_the_release_is_copied_when_origin_main_is_ahead_of_it(
     project: Project,
 ) -> None:

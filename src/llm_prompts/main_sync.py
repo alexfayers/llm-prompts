@@ -33,6 +33,7 @@ _RERERE = ("-c", "rerere.enabled=true", "-c", "rerere.autoUpdate=true")
 UPSTREAM = "refs/llm-prompts/upstream"
 CONFLICT_BRANCH_PREFIX = "llm-prompts/conflict-"
 KEPT_STASH = "llm-prompts: edits from before a sync"
+EDITS_HELD = "commit the edits, then rerun"
 _EARLIER_MAINS_IDENTITY = {
     f"GIT_{role}_{field}": value
     for role in ("AUTHOR", "COMMITTER")
@@ -53,7 +54,14 @@ class SyncResult(NamedTuple):
     """How a diverged local main was brought onto its upstream."""
 
     mode: Literal[
-        "reset", "rebased", "squash-synced", "saved", "rebuilt", "stopped", "failed"
+        "reset",
+        "rebased",
+        "squash-synced",
+        "saved",
+        "rebuilt",
+        "stopped",
+        "held",
+        "failed",
     ]
     replayed: int = 0
     detail: str = ""
@@ -195,8 +203,17 @@ def sync_diverged(repo: Path, upstream: str = "@{u}") -> SyncResult:
         ):
             detail += f"; the state before the last sync is saved as {PRE_SYNC_REF}"
         return SyncResult("failed", detail=detail)
-    created = ""
+    return keep_edits(repo, lambda: _sync_clean(repo, upstream))
+
+
+def keep_edits(repo: Path, sync: Callable[[], SyncResult]) -> SyncResult:
+    """Stash the edits of ``repo`` while ``sync`` moves its main, then put them back.
+
+    Edits that would not apply on the moved main put main back where it was, with the edits, and the result is ``held``.
+    """
+    created = head = ""
     if run_git(repo, "status", "--porcelain").stdout.strip():
+        head = run_git(repo, "rev-parse", "HEAD").stdout.strip()
         before = _stash_tip(repo)
         stash = run_git(
             repo,
@@ -211,25 +228,40 @@ def sync_diverged(repo: Path, upstream: str = "@{u}") -> SyncResult:
             return SyncResult("failed", detail=stash.stderr.strip())
         created = _stash_tip(repo)
         created = "" if created == before else created
+    synced = SyncResult("failed")
     try:
-        return _sync_clean(repo, upstream)
+        synced = sync()
     finally:
         if (
             created
             and _operation_in_progress(repo) is None
             and _stash_tip(repo) == created
-            and run_git(
-                repo,
-                "merge-tree",
-                "--write-tree",
-                f"--merge-base={created}^",
-                "HEAD",
-                created,
-            ).returncode
-            == 0
-            and not _untracked_collisions(repo, created)
         ):
-            run_git(repo, "stash", "pop", "--index", "--quiet", "stash@{0}")
+            if _reapplies(repo, created):
+                run_git(repo, "stash", "pop", "--index", "--quiet", "stash@{0}")
+            elif (
+                synced.mode != "failed"
+                and not run_git(repo, "status", "--porcelain").stdout.strip()
+                and run_git(repo, "reset", "--quiet", "--keep", head).returncode == 0
+            ):
+                run_git(repo, "stash", "pop", "--index", "--quiet", "stash@{0}")
+                if synced.mode == "saved" and _branch_at(repo, synced.detail, head):
+                    run_git(repo, "branch", "--delete", "--force", synced.detail)
+                synced = SyncResult("held", detail=EDITS_HELD)
+    return synced
+
+
+def _branch_at(repo: Path, branch: str, sha: str) -> bool:
+    tip = run_git(repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}")
+    return tip.stdout.strip() == sha
+
+
+def _reapplies(repo: Path, stash: str) -> bool:
+    """Whether the stashed edits apply on HEAD without a conflict or an overwritten file."""
+    merged = run_git(
+        repo, "merge-tree", "--write-tree", f"--merge-base={stash}^", "HEAD", stash
+    )
+    return merged.returncode == 0 and not _untracked_collisions(repo, stash)
 
 
 def _untracked_collisions(repo: Path, stash: str) -> str:

@@ -10,6 +10,7 @@ import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 import pytest
 
@@ -436,28 +437,63 @@ class TestPullLocalSourceE2E:
         assert subjects(clone) == ["local change", "upstream change", "base"]
         assert git(clone, "stash", "list") == ""
 
-    def test_e2e_conflicting_uncommitted_edits_are_kept_in_the_stash(
+    def test_e2e_edits_that_would_not_apply_keep_main_at_its_version(
         self, clone: Path, other: Path
     ) -> None:
         commit_file(clone, "local.txt", "local\n", "local change")
+        local = git(clone, "rev-parse", "HEAD")
         (clone / "shared.txt").write_text("edited\n")
         push_commit(other, "upstream change", "up\n")
 
         outcome = cli._pull_one_local_source("core", str(clone))
 
-        kept = (
-            "[core] uncommitted edits that a sync set aside are kept in"
-            f" stash@{{0}}; reapply them with: cd {clone}"
-            " && git stash apply --index stash@{0} && git stash drop stash@{0}"
-        )
-        assert outcome.failed is None
-        assert outcome.messages[:2] == [
-            "[core] rebased local commits onto 1 new commit(s)",
-            kept,
+        assert outcome.failed == "source_edits_held"
+        assert outcome.messages == [
+            f"[core] held at its version: {cli._HELD_CAUSES['source_edits_held']}",
+            f"  {main_sync.EDITS_HELD}",
         ]
-        assert cli._waiting_conflict_messages("core", str(clone)) == [kept]
-        assert git(clone, "status", "--porcelain") == ""
-        assert (clone / "shared.txt").read_text() == "up\n"
+        assert git(clone, "rev-parse", "HEAD") == local
+        assert (clone / "shared.txt").read_text() == "edited\n"
+        assert git(clone, "stash", "list") == ""
+
+    def test_e2e_a_held_sync_drops_the_conflict_branch_it_saved(
+        self, clone: Path, other: Path
+    ) -> None:
+        commit_file(clone, "shared.txt", "local\n", "local change")
+        local = git(clone, "rev-parse", "HEAD")
+        (clone / "shared.txt").write_text("edited\n")
+        push_commit(other, "upstream change", "up\n")
+
+        outcome = cli._pull_one_local_source("core", str(clone))
+
+        assert outcome.failed == "source_edits_held"
+        assert not any("set aside" in message for message in outcome.messages)
+        assert git(clone, "branch", "--list", "llm-prompts/conflict-*") == ""
+        assert git(clone, "rev-parse", "HEAD") == local
+        assert (clone / "shared.txt").read_text() == "edited\n"
+        assert git(clone, "stash", "list") == ""
+
+    def test_e2e_an_edit_made_before_the_held_reset_is_never_overwritten(
+        self, clone: Path, other: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        commit_file(clone, "local.txt", "local\n", "local change")
+        (clone / "shared.txt").write_text("edited\n")
+        push_commit(other, "upstream change", "up\n")
+        git(clone, "fetch", "-q")
+        run_git = main_sync.run_git
+
+        def write_then_run(
+            repo: Path, *args: str, **kwargs: Any
+        ) -> subprocess.CompletedProcess[str]:
+            if args[:1] == ("reset",) and "--soft" not in args:
+                (clone / "shared.txt").write_text("written before the reset\n")
+            return run_git(repo, *args, **kwargs)
+
+        monkeypatch.setattr(main_sync, "run_git", write_then_run)
+
+        main_sync.sync_diverged(clone)
+
+        assert (clone / "shared.txt").read_text() == "written before the reset\n"
         assert git(clone, "show", "stash@{0}:shared.txt") == "edited"
 
     def test_e2e_kept_stashes_are_listed_highest_first_so_each_command_holds(
@@ -482,22 +518,23 @@ class TestPullLocalSourceE2E:
         assert (clone / "local.txt").read_text() == "second\n"
         assert git(clone, "stash", "list", "--format=%s").endswith("own work")
 
-    def test_e2e_untracked_files_are_set_aside_while_upstream_adds_them(
+    def test_e2e_untracked_files_upstream_adds_keep_main_at_its_version(
         self, clone: Path, other: Path
     ) -> None:
         (clone / "new.txt").write_text("mine\n")
         commit_file(clone, "local.txt", "local\n", "local change")
+        local = git(clone, "rev-parse", "HEAD")
         (clone / "local.txt").write_text("edited\n")
         commit_file(other, "new.txt", "theirs\n", "upstream adds new.txt")
         git(other, "push", "-q", "origin", "main")
 
         outcome = cli._pull_one_local_source("core", str(clone))
 
-        assert outcome.failed is None
-        assert (clone / "new.txt").read_text() == "theirs\n"
-        assert git(clone, "status", "--porcelain") == ""
-        assert git(clone, "show", "stash@{0}^3:new.txt") == "mine"
-        assert git(clone, "show", "stash@{0}:local.txt") == "edited"
+        assert outcome.failed == "source_edits_held"
+        assert git(clone, "rev-parse", "HEAD") == local
+        assert (clone / "new.txt").read_text() == "mine\n"
+        assert (clone / "local.txt").read_text() == "edited\n"
+        assert git(clone, "stash", "list") == ""
 
     def test_e2e_edits_made_during_the_sync_are_never_overwritten(
         self, clone: Path, other: Path, monkeypatch: pytest.MonkeyPatch
