@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import multiprocessing
@@ -11,10 +12,13 @@ import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from cline_hooks.core.plugin import HookResult
+from conftest import run_capturing_exit
 
+from llm_prompts import cli
 from llm_prompts.guards import commit_guard
 from llm_prompts.guards.commit_guard import CommitGuard, PrimaryCheckoutGuard
 from llm_prompts.guards.receipts import ReceiptStore, tree_fingerprint
@@ -95,15 +99,12 @@ def _with_remote(repo: Path) -> list[str]:
     return git
 
 
-def _reviewed(hook: RunHook, findings: str = "[]", cd: str = "") -> None:
-    """Report a pr-review run, after ``cd`` where given: the scope call, then findings piped through the filter printing ``findings``."""
-    prefix = f"cd {cd} && " if cd else ""
-    ran(hook, f'{prefix}python3 "/skills/pr-review/filter_findings.py" --scope')
-    ran(
-        hook,
-        f"{prefix}python3 /skills/pr-review/filter_findings.py <<'JSON'\n[]\nJSON",
-        tool_result=findings,
-    )
+def _reviewed(repo: Path, *receipts: str) -> None:
+    """Run `llm-prompts review-receipt` in the repo for each receipt, both by default."""
+    with contextlib.chdir(repo):
+        for receipt in receipts or ("scope", "clean"):
+            with patch("sys.argv", ["llm-prompts", "review-receipt", receipt]):
+                assert run_capturing_exit(cli.main) is None
 
 
 @pytest.mark.real_io
@@ -804,7 +805,7 @@ class TestCommitGuard:
         subprocess.run([*git, "checkout", "-q", "pr"], check=True)
         (repo / "a.txt").write_text("two", encoding="utf-8")
         subprocess.run([*git, "commit", "-qam", "work"], check=True)
-        _reviewed(hook)
+        _reviewed(repo)
         assert hook("PreShell", command="git push") is None
         assert hook("PreShell", command="git push origin origin/main:pr") is not None
 
@@ -813,7 +814,7 @@ class TestCommitGuard:
         )
         assert hook("PreShell", command="git push origin origin/main:pr") is None
 
-    def test_a_pr_push_needs_a_clean_review_of_its_diff(
+    def test_a_pr_push_needs_both_review_receipts_for_its_diff(
         self, hook: RunHook, repo: Path
     ) -> None:
         (repo / "justfile").unlink()
@@ -824,11 +825,10 @@ class TestCommitGuard:
         for command in ("git push", "gh pr create --fill"):
             blocked = hook("PreShell", command=command)
             assert blocked is not None and "pr-review" in (blocked.block or "")
-        _reviewed(hook, findings='[{"severity": 2}]')
-        ran(hook, "python3 /skills/pr-review/filter_findings.py", tool_result="[]")
+        _reviewed(repo, "clean")
         assert hook("PreShell", command="git push") is not None
 
-        _reviewed(hook)
+        _reviewed(repo, "scope")
         assert hook("PreShell", command="git push") is None
         assert hook("PreShell", command="gh pr create --fill") is None
         assert hook("PreShell", command="git push origin main") is None
@@ -836,34 +836,26 @@ class TestCommitGuard:
         (repo / "a.txt").write_text("three", encoding="utf-8")
         subprocess.run([*git, "commit", "-qam", "fix"], check=True)
         assert hook("PreShell", command="git push") is not None
-
-        elsewhere = repo.parent / "elsewhere"
-        elsewhere.mkdir()
-
-        def from_elsewhere(hook_name: str, **kwargs: object) -> HookResult | None:
-            return CommitGuard().on_hook(
-                hook_name, logger=LOGGER, workspace_roots=[str(elsewhere)], **kwargs
-            )
-
-        _reviewed(from_elsewhere, findings="[]\n", cd=str(repo))
+        _reviewed(repo, "scope")
+        assert hook("PreShell", command="git push") is not None
+        _reviewed(repo, "clean")
         assert hook("PreShell", command="git push") is None
 
-    @pytest.mark.parametrize(
-        ("command", "output", "pushes"),
-        [
-            ("{f} --scope; {f} <<'JSON'\n[]\nJSON", "+two\n[]\n", True),
-            ("{f} --scope; {f} <<'JSON'\n[]\nJSON", '+two\n[\n  {"s": 2}\n]', False),
-            ("{f} --scope; {f} <<'JSON'\n[]\nJSON", "[]\n+two\n", False),
-            ("{f} --scope >/dev/null; echo '[]'; {f} f.json >/dev/null", "[]", False),
-            ("{f} --scope; {f} f.json >/dev/null", "## Untracked\n[]\n", False),
-            ("{f} --scope; {f} f.json | echo '[]'", "+two\n[]", False),
-            ("echo 'run filter_findings.py --scope'; {f} f.json", "run\n[]", False),
-            ("{f} f.json >/dev/null; echo '[]'", "[]", False),
-            ("{f} f.json | echo '[]'", "[]", False),
-        ],
-    )
-    def test_only_the_last_filter_call_printing_its_own_brackets_counts(
-        self, hook: RunHook, repo: Path, command: str, output: str, pushes: bool
+    def test_review_receipts_from_a_subdirectory_count_for_the_repo(
+        self, hook: RunHook, repo: Path
+    ) -> None:
+        (repo / "justfile").unlink()
+        git = _with_remote(repo)
+        subprocess.run([*git, "checkout", "-q", "pr"], check=True)
+        (repo / "sub").mkdir()
+        (repo / "sub" / "b.txt").write_text("two", encoding="utf-8")
+        subprocess.run([*git, "add", "-A"], check=True)
+        subprocess.run([*git, "commit", "-qm", "work"], check=True)
+        _reviewed(repo / "sub")
+        assert hook("PreShell", command="git push") is None
+
+    def test_a_filter_call_in_the_shell_line_writes_no_receipt(
+        self, hook: RunHook, repo: Path
     ) -> None:
         (repo / "justfile").unlink()
         git = _with_remote(repo)
@@ -871,10 +863,9 @@ class TestCommitGuard:
         (repo / "a.txt").write_text("two", encoding="utf-8")
         subprocess.run([*git, "commit", "-qam", "work"], check=True)
         filter_call = "python3 /skills/pr-review/filter_findings.py"
-        if command.startswith("{f} f.json"):
-            ran(hook, f"{filter_call} --scope")
-        ran(hook, command.format(f=filter_call), tool_result=output)
-        assert (hook("PreShell", command="git push") is None) is pushes
+        ran(hook, f"{filter_call} --scope")
+        ran(hook, f"{filter_call} <<'JSON'\n[]\nJSON", tool_result="[]")
+        assert hook("PreShell", command="git push") is not None
 
     def test_the_push_check_leaves_the_index_unwritten(
         self, hook: RunHook, repo: Path
