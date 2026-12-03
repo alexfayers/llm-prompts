@@ -63,19 +63,21 @@ def blocker(fingerprint: str) -> str | None:
     Args:
         fingerprint: The installed versions, as ``_installed_fingerprint`` returns them.
     """
+    blocked = _blocked(fingerprint)
+    return blocked[0] if blocked else None
+
+
+def _blocked(fingerprint: str) -> tuple[str, str] | None:
+    """Return the kind of what blocks an automatic update and the source it names, or None."""
     if not config_path().exists():
-        return "off"
+        return "off", ""
     config = read_config()
     settings = config.get("update", {})
-    if not isinstance(settings, dict):
-        return "off"
-    auto = settings.get("auto", True)
-    if not isinstance(auto, bool):
-        return "off"
-    if not auto:
-        return "off"
+    auto = settings.get("auto", True) if isinstance(settings, dict) else None
+    if auto is not True:
+        return "off", ""
     if failure(fingerprint) is not None:
-        return "failed"
+        return "failed", ""
     held = _held_git_dirs()
     checkouts = [
         (str(tool.get("name")), _expand(str(tool["source"])), _has_local_changes)
@@ -92,9 +94,9 @@ def blocker(fingerprint: str) -> str | None:
     for name, repo, has_changes in checkouts:
         git_dir = (repo / ".git").resolve()
         if any(path == git_dir or git_dir in path.parents for path in held):
-            return "session"
+            return "session", name
         if has_changes(repo):
-            return "local-changes"
+            return "local-changes", name
     return None
 
 
@@ -256,9 +258,13 @@ def _script() -> str:
     )
 
 
-def start(fingerprint: str, hold: Sequence[str] = ()) -> str:
-    """Start ``run`` in a detached process unless something blocks it, and return ``started`` or the blocker's kind."""
-    if (blocked := blocker(fingerprint)) is not None:
+def start(fingerprint: str, hold: Sequence[str] = ()) -> tuple[str, str]:
+    """Start ``run`` in a detached process unless something blocks it.
+
+    Returns:
+        ``started``, or the blocker's kind, and the name of the source it blocks on or "".
+    """
+    if (blocked := _blocked(fingerprint)) is not None:
         return blocked
     subprocess.Popen(
         [
@@ -273,4 +279,4 @@ def start(fingerprint: str, hold: Sequence[str] = ()) -> str:
         stderr=subprocess.DEVNULL,
         start_new_session=True,
     )
-    return "started"
+    return "started", ""

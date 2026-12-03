@@ -76,6 +76,7 @@ def test_a_checkout_with_commits_from_an_older_version_blocks(
     _git(clone, "commit", "-q", "--allow-empty", "-m", "local change")
     _config(isolated_config_dir, clone)
     assert auto_update.blocker("") == "local-changes"
+    assert auto_update.start("") == ("local-changes", "llm-prompts")
 
 
 @pytest.mark.real_io
@@ -122,10 +123,10 @@ def test_start_spawns_a_detached_update_only_when_nothing_blocks(
     monkeypatch.setattr(
         subprocess, "Popen", lambda argv, **kwargs: spawned.append(kwargs)
     )
-    monkeypatch.setattr(auto_update, "blocker", lambda fingerprint: "off")
-    assert auto_update.start("v1") == "off"
-    monkeypatch.setattr(auto_update, "blocker", lambda fingerprint: None)
-    assert auto_update.start("v1") == "started"
+    monkeypatch.setattr(auto_update, "_blocked", lambda fingerprint: ("off", ""))
+    assert auto_update.start("v1") == ("off", "")
+    monkeypatch.setattr(auto_update, "_blocked", lambda fingerprint: None)
+    assert auto_update.start("v1") == ("started", "")
     assert len(spawned) == 1 and spawned[0]["start_new_session"] is True
 
 
@@ -310,6 +311,7 @@ def test_a_live_session_holding_a_configured_checkout_blocks(
     assert auto_update.blocker("") is None
     locks.write_text(json.dumps([{**held, "at": time.time()}]))
     assert auto_update.blocker("") == "session"
+    assert auto_update.start("") == ("session", "llm-prompts")
 
 
 @pytest.mark.parametrize(

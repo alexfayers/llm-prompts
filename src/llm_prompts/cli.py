@@ -518,7 +518,9 @@ def _local_source_messages(
         repo, "describe", "--tags", "--abbrev=0", "--match", "v*", "HEAD"
     ).stdout.strip()
     if not (release_version(new) and release_version(old)):
-        return _format_update_message(name, subjects)
+        heads = run_git(repo, "rev-parse", "--short=8", "HEAD", UPSTREAM).stdout.split()
+        local, remote = (heads + ["", ""])[:2]
+        return _format_update_message(name, subjects, local, remote)
     changelog = run_git(repo, "show", f"{UPSTREAM}:CHANGELOG.md").stdout
     return _format_update_message(
         name,

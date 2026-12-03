@@ -936,7 +936,9 @@ class TestUpdateCheckOnTaskStart:
         messages = ["[pkg] update available:\n- did a thing", _UPDATE_INSTRUCTION]
         with (
             patch("llm_prompts.cli._collect_update_messages", return_value=messages),
-            patch("llm_prompts.auto_update.start", return_value="started") as start,
+            patch(
+                "llm_prompts.auto_update.start", return_value=("started", "")
+            ) as start,
         ):
             result = self._check(plugin, background)
         start.assert_called_once()
@@ -987,7 +989,7 @@ class TestUpdateCheckOnTaskStart:
         messages = ["[pkg] update available:\n- did a thing", _UPDATE_INSTRUCTION]
         with (
             patch("llm_prompts.cli._collect_update_messages", return_value=messages),
-            patch("llm_prompts.auto_update.start", return_value="failed"),
+            patch("llm_prompts.auto_update.start", return_value=("failed", "")),
             patch("llm_prompts.auto_update.failure", return_value="could not fetch"),
         ):
             result = self._check(plugin, background)
@@ -1225,7 +1227,9 @@ class TestUpdateCheckOnTaskStart:
         monkeypatch.setattr(
             "llm_prompts.cli._get_installed_version", lambda _: (None, None, False)
         )
-        monkeypatch.setattr("llm_prompts.auto_update.blocker", lambda _: blocker)
+        monkeypatch.setattr(
+            "llm_prompts.auto_update._blocked", lambda _: blocker and (blocker, "")
+        )
         monkeypatch.setattr(
             "llm_prompts.auto_update.subprocess.Popen",
             MagicMock(side_effect=spawn_error),
@@ -1284,7 +1288,7 @@ class TestUpdateCheckOnTaskStart:
         monkeypatch.setattr(
             "llm_prompts.cli._get_installed_version", lambda _: (None, None, False)
         )
-        monkeypatch.setattr("llm_prompts.auto_update.blocker", lambda _: None)
+        monkeypatch.setattr("llm_prompts.auto_update._blocked", lambda _: None)
         spawn = MagicMock()
         monkeypatch.setattr("llm_prompts.auto_update.subprocess.Popen", spawn)
         messages = [
@@ -1321,6 +1325,69 @@ class TestUpdateCheckOnTaskStart:
         properties = spooled_events(telemetry_popen)[-1]["properties"]
         assert properties["auto_update"] == "check-failed"
         spawn.assert_not_called()
+
+    @pytest.mark.parametrize(
+        ("blocked", "note"),
+        [
+            ("session", "[cline-hooks] auto-update skipped: a live agent session"),
+            ("local-changes", "[cline-hooks] auto-update skipped: its checkout has"),
+            ("off", None),
+            ("failed", None),
+            ("error", None),
+        ],
+    )
+    def test_refresh_names_why_the_update_was_skipped(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        blocked: str,
+        note: str | None,
+    ) -> None:
+        monkeypatch.setattr(
+            "llm_prompts.cli._get_installed_version", lambda _: (None, None, False)
+        )
+        stamp = tmp_path / "update-stamp"
+        with (
+            patch(
+                "llm_prompts.cli._collect_update_messages",
+                return_value=["[pkg] update available:\n- did a thing"],
+            ),
+            patch(
+                "llm_prompts.auto_update.start", return_value=(blocked, "cline-hooks")
+            ),
+        ):
+            refresh_update_check(str(stamp))
+        notice = _ReinstallDebouncer(stamp).cached_notice()
+        skipped = [m for m in notice if "auto-update skipped" in str(m)]
+        if note is None:
+            assert skipped == []
+        else:
+            assert len(skipped) == 1 and skipped[0].startswith(note)
+
+    @pytest.mark.parametrize(
+        ("sources", "note"),
+        [
+            ([[]], "Auto-update skipped: its update check failed."),
+            ([["pkg", "d"]], "[pkg] auto-update skipped: its update check failed."),
+            ([["pkg", "d"], []], "Auto-update skipped: its update check failed."),
+        ],
+    )
+    def test_refresh_says_a_failed_check_skipped_the_update(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        sources: list[list[str]],
+        note: str,
+    ) -> None:
+        monkeypatch.setattr(
+            "llm_prompts.cli._get_installed_version", lambda _: (None, None, False)
+        )
+        stamp = tmp_path / "update-stamp"
+        failures = [UpdateCheckFailure("update check failed", s) for s in sources]
+        with patch("llm_prompts.cli._collect_update_messages", return_value=failures):
+            refresh_update_check(str(stamp))
+        notice = _ReinstallDebouncer(stamp).cached_notice()
+        assert notice[-1].startswith(note)
 
     def test_refresh_reports_a_crashed_check(
         self,
@@ -1619,7 +1686,7 @@ class TestUpdateCheckOnTaskStart:
                 "llm_prompts.cli._collect_update_messages",
                 return_value=["[pkg] update available"],
             ),
-            patch("llm_prompts.auto_update.blocker", return_value=None),
+            patch("llm_prompts.auto_update._blocked", return_value=None),
         ):
             mock_config.return_value.exists.return_value = True
             refresh_update_check(str(stamp))
@@ -1653,8 +1720,10 @@ class TestUpdateCheckOnTaskStart:
                 "llm_prompts.cli._installed_fingerprint",
                 return_value=json.dumps([[*core, "d"], pkg]),
             ),
-            patch("llm_prompts.auto_update.blocker", return_value=None),
-            patch("llm_prompts.auto_update.start", return_value=True) as start,
+            patch("llm_prompts.auto_update._blocked", return_value=None),
+            patch(
+                "llm_prompts.auto_update.start", return_value=("started", "")
+            ) as start,
         ):
             mock_config.return_value.exists.return_value = True
             rebuilt = self._check(plugin, background)
