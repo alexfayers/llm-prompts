@@ -470,7 +470,7 @@ def _local_source_messages(
     Args:
         name: The tool name.
         source: The configured source.
-        ref: A remote branch to follow instead of the latest release tag.
+        ref: A remote branch, tag or commit to follow instead of the latest release tag.
         fetch: Whether to fetch before comparing against the remote refs.
 
     Returns:
@@ -741,7 +741,7 @@ def _sync_local_source(
         name: The source name, used in the messages.
         source: The configured source string.
         test: Optional command run in the source after local commits are rebased or replayed.
-        ref: A remote branch to follow instead of the latest release tag.
+        ref: A remote branch, tag or commit to follow instead of the latest release tag.
 
     Returns:
         Whether the source moved, and message lines describing the pull outcome.
