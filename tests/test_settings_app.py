@@ -6,10 +6,13 @@ import asyncio
 from pathlib import Path
 
 import pytest
-from textual.widgets import Button, Input, Static
+from textual.widgets import Button, Input, Label, Select, Static
 
+from llm_prompts import config_edit
 from llm_prompts.config_edit import load_doc
+from llm_prompts.jsonfile import write_text_atomic
 from llm_prompts.settings_app import SettingsApp
+from llm_prompts.tool_settings import Tool, scalar_settings
 
 _TOOL = '[[tools]]\nname = "a"\nsource = "https://github.com/example/a.git"\n'
 
@@ -393,3 +396,248 @@ def test_an_inline_tools_array_is_saved_as_tables(isolated_config_dir: Path) -> 
     _edit_entries("tools", ("type", "#tools-0-ref=main"))
 
     assert path.read_text(encoding="utf-8") == f'\n{_TOOL}ref = "main"\n'
+
+
+def _tool(path: Path) -> Tool:
+    schema = {
+        "properties": {
+            "max_memory_mb": {
+                "default": 640,
+                "description": "Memory cap",
+                "exclusiveMinimum": 0,
+                "type": "integer",
+            },
+            "enabled": {"default": False, "type": "boolean"},
+            "markers": {"default": [], "items": {"type": "string"}, "type": "array"},
+            "limits": {"additionalProperties": {"type": "integer"}, "type": "object"},
+            "flags": {"default": [], "items": {"type": "boolean"}, "type": "array"},
+        }
+    }
+    return Tool("cline-hooks", path, scalar_settings(schema))
+
+
+def _edit_tool(
+    config_dir: Path,
+    tool_file: Path,
+    text: str | None,
+    *,
+    enabled: object = None,
+    markers: str | None = None,
+) -> str:
+    """Type ``text`` into the tool's first setting (and pick ``enabled``, type ``markers``), review, save and return the review text."""
+
+    async def edit() -> str:
+        app = SettingsApp(load_doc(), [_tool(tool_file)])
+        async with app.run_test() as pilot:
+            if text is not None:
+                app.query_one("#tool-0-0", Input).value = text
+            if enabled is not None:
+                app.query_one("#tool-0-1", Select).value = enabled
+            if markers is not None:
+                app.query_one("#tool-0-2", Input).value = markers
+            await pilot.click("#review")
+            await pilot.pause()
+            review = "\n".join(str(s.render()) for s in app.screen.query(Static))
+            if app.screen.query("#save"):
+                await pilot.click("#save")
+            return review
+
+    return asyncio.run(edit())
+
+
+def test_a_tool_setting_is_saved_to_the_tools_own_file(
+    isolated_config_dir: Path, tmp_path: Path
+) -> None:
+    config = _write_config(isolated_config_dir, _TOOL)
+    tool_file = tmp_path / "hooks" / "config.toml"
+    tool_file.parent.mkdir()
+    tool_file.write_text("# mine\nmax_memory_mb = 100\n", encoding="utf-8")
+
+    review = _edit_tool(isolated_config_dir, tool_file, "700", enabled="true")
+
+    assert "cline-hooks max_memory_mb = 700\ncline-hooks enabled = true" in review
+    assert tool_file.read_text(encoding="utf-8") == (
+        "# mine\nmax_memory_mb = 700\nenabled = true\n"
+    )
+    assert len(list(tool_file.parent.glob("config.toml.bak-*"))) == 1
+    assert config.read_text(encoding="utf-8") == _TOOL
+
+
+def test_a_missing_tool_file_is_created_with_only_the_edit(
+    isolated_config_dir: Path, tmp_path: Path
+) -> None:
+    _write_config(isolated_config_dir, _TOOL)
+    tool_file = tmp_path / "config.toml"
+
+    _edit_tool(isolated_config_dir, tool_file, "8")
+
+    assert tool_file.read_text(encoding="utf-8") == "max_memory_mb = 8\n"
+
+
+def test_a_tool_value_its_schema_rejects_stays_on_the_editor(
+    isolated_config_dir: Path, tmp_path: Path
+) -> None:
+    _write_config(isolated_config_dir, _TOOL)
+    tool_file = tmp_path / "config.toml"
+
+    review = _edit_tool(isolated_config_dir, tool_file, "0")
+
+    assert "max_memory_mb is out of range" in review
+    assert not tool_file.exists()
+
+
+def test_a_tool_without_an_export_shows_its_update_line(
+    isolated_config_dir: Path,
+) -> None:
+    _write_config(isolated_config_dir, _TOOL)
+
+    async def labels() -> list[str]:
+        app = SettingsApp(load_doc(), ["mcp-memory: update it to show its settings"])
+        async with app.run_test():
+            return [str(label.render()) for label in app.query(Label)]
+
+    assert "mcp-memory: update it to show its settings" in asyncio.run(labels())
+
+
+def test_a_list_setting_is_saved_as_a_toml_array(
+    isolated_config_dir: Path, tmp_path: Path
+) -> None:
+    _write_config(isolated_config_dir, _TOOL)
+    tool_file = tmp_path / "config.toml"
+
+    review = _edit_tool(isolated_config_dir, tool_file, None, markers="a, b")
+
+    assert 'cline-hooks markers = ["a", "b"]' in review
+    assert tool_file.read_text(encoding="utf-8") == 'markers = ["a", "b"]\n'
+
+
+def test_a_bool_set_back_to_its_default_is_removed_from_the_file(
+    isolated_config_dir: Path, tmp_path: Path
+) -> None:
+    _write_config(isolated_config_dir, _TOOL)
+    tool_file = tmp_path / "config.toml"
+    tool_file.write_text("enabled = true\nmax_memory_mb = 5\n", encoding="utf-8")
+
+    _edit_tool(isolated_config_dir, tool_file, None, enabled=Select.NULL)
+
+    assert tool_file.read_text(encoding="utf-8") == "max_memory_mb = 5\n"
+
+
+def test_a_setting_it_cannot_edit_is_shown_read_only(
+    isolated_config_dir: Path, tmp_path: Path
+) -> None:
+    _write_config(isolated_config_dir, _TOOL)
+    tool_file = tmp_path / "config.toml"
+    tool_file.write_text('enabled = "yes"\n', encoding="utf-8")
+
+    async def labels() -> list[str]:
+        app = SettingsApp(load_doc(), [_tool(tool_file)])
+        async with app.run_test():
+            return [str(label.render()) for label in app.query(Label)]
+
+    shown = asyncio.run(labels())
+    assert "limits = unset (default), not editable here" in shown
+    assert "enabled (invalid: enabled must be boolean)" in shown
+
+
+def test_a_failed_tool_save_leaves_the_own_config_unsaved(
+    isolated_config_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = _write_config(isolated_config_dir, _TOOL)
+
+    def fail(path: Path, text: str) -> None:
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(config_edit, "write_text_atomic", fail)
+
+    async def edit() -> str:
+        app = SettingsApp(load_doc(), [_tool(tmp_path / "config.toml")])
+        async with app.run_test() as pilot:
+            await pilot.click("#update-auto")
+            app.query_one("#tool-0-0", Input).value = "7"
+            await pilot.click("#review")
+            await pilot.click("#save")
+            await pilot.pause()
+            return str(app.screen.query_one("#errors", Static).render())
+
+    assert "Could not save" in asyncio.run(edit())
+    assert config.read_text(encoding="utf-8") == _TOOL
+
+
+def test_a_saved_tool_file_saves_again_after_back(
+    isolated_config_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = _write_config(isolated_config_dir, _TOOL)
+    tool_file = tmp_path / "config.toml"
+    write = write_text_atomic
+    failures = [config]
+
+    def fail_once(path: Path, text: str) -> None:
+        if path in failures:
+            failures.remove(path)
+            raise PermissionError(13, "Permission denied")
+        write(path, text)
+
+    monkeypatch.setattr(config_edit, "write_text_atomic", fail_once)
+
+    async def edit() -> bool | None:
+        app = SettingsApp(load_doc(), [_tool(tool_file)])
+        async with app.run_test() as pilot:
+            await pilot.click("#update-auto")
+            app.query_one("#tool-0-0", Input).value = "7"
+            for _ in range(2):
+                await pilot.click("#review")
+                await pilot.click("#save")
+                await pilot.pause()
+                if app.return_value is None:
+                    await pilot.click("#back")
+        return app.return_value
+
+    assert asyncio.run(edit()) is True
+    assert tool_file.read_text(encoding="utf-8") == "max_memory_mb = 7\n"
+    assert config.read_text(encoding="utf-8") != _TOOL
+
+
+def test_a_list_input_shows_its_items_as_toml(
+    isolated_config_dir: Path, tmp_path: Path
+) -> None:
+    _write_config(isolated_config_dir, _TOOL)
+    tool_file = tmp_path / "config.toml"
+    tool_file.write_text(
+        'flags = [true, false]\nmarkers = ["a,b", "c"]\n', encoding="utf-8"
+    )
+
+    async def values() -> list[str]:
+        app = SettingsApp(load_doc(), [_tool(tool_file)])
+        async with app.run_test():
+            return [app.query_one(f"#tool-0-{i}", Input).value for i in (4, 2)]
+
+    assert asyncio.run(values()) == ["true, false", '["a,b", "c"]']
+
+
+def test_a_list_input_keeps_its_credentials(
+    isolated_config_dir: Path, tmp_path: Path
+) -> None:
+    _write_config(isolated_config_dir, _TOOL)
+    tool_file = tmp_path / "config.toml"
+    tool_file.write_text(
+        'markers = ["https://h/x?token=abc", "a,b"]\n', encoding="utf-8"
+    )
+
+    async def value() -> str:
+        app = SettingsApp(load_doc(), [_tool(tool_file)])
+        async with app.run_test():
+            return app.query_one("#tool-0-2", Input).value
+
+    assert asyncio.run(value()) == '["https://h/x?token=abc", "a,b"]'
+
+
+def test_an_own_config_problem_does_not_block_a_tool_save(
+    isolated_config_dir: Path, tmp_path: Path
+) -> None:
+    _write_config(isolated_config_dir, f"{_TOOL}[benchmark]\njobs = 0\n")
+    tool_file = tmp_path / "config.toml"
+
+    _edit_tool(isolated_config_dir, tool_file, "9")
+
+    assert tool_file.read_text(encoding="utf-8") == "max_memory_mb = 9\n"

@@ -14,6 +14,7 @@ from typing import NamedTuple
 
 import tomlkit
 from tomlkit import TOMLDocument
+from tomlkit.exceptions import TOMLKitError
 
 from .exit_reason import ExitReason
 from .jsonfile import write_text_atomic
@@ -31,17 +32,24 @@ def _read_text(path: Path) -> str | None:
     return path.read_text(encoding="utf-8") if path.exists() else None
 
 
-def load_doc() -> LoadedConfig:
-    """Return the config file as an editable document, or an empty one if absent.
+def load_doc(path: Path | None = None) -> LoadedConfig:
+    """Return a config file as an editable document, or an empty one if absent.
+
+    Args:
+        path: The file to load. None loads the llm-prompts config file.
 
     Raises:
         ExitReason: ``config_invalid`` when the file is not valid TOML.
     """
-    read_config()
-    text = _read_text(config_path())
-    return LoadedConfig(
-        tomlkit.document() if text is None else tomlkit.parse(text), text
-    )
+    if path is None:
+        read_config()
+        path = config_path()
+    text = _read_text(path)
+    try:
+        doc = tomlkit.document() if text is None else tomlkit.parse(text)
+    except TOMLKitError:
+        raise ExitReason("config_invalid", f"{path} is not valid TOML.") from None
+    return LoadedConfig(doc, text)
 
 
 @contextmanager
@@ -74,8 +82,12 @@ def _reserve_backup(path: Path) -> Path:
     raise AssertionError("unreachable")
 
 
-def save_doc(loaded: LoadedConfig) -> bool:
-    """Write the edited document to the config file, first copying an existing file to a backup.
+def save_doc(loaded: LoadedConfig, path: Path | None = None) -> bool:
+    """Write the edited document to a config file, first copying an existing file to a backup.
+
+    Args:
+        loaded: The edited document and the file text it was loaded from.
+        path: The file to write. None writes the llm-prompts config file.
 
     Returns:
         True if the file changed, False if the document matched it already.
@@ -83,7 +95,7 @@ def save_doc(loaded: LoadedConfig) -> bool:
     Raises:
         ExitReason: ``config_changed`` when the file changed since it was loaded.
     """
-    path = config_path()
+    path = path or config_path()
     text = tomlkit.dumps(loaded.doc)
     with _locked_dir(path.parent):
         current = _read_text(path)
