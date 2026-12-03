@@ -36,9 +36,9 @@ then {% if AGENT == "pi" %}present the plan{% else %}`EnterPlanMode`{% endif %}.
 ## Subagent usage during implementation
 
 {% if AGENT == "pi" %}
-- SHOULD run review `fork`s alongside implementation, push bulk read-only work (audits, memory review, summaries) to `fork` readers, and make about one `fork` call per 50 turns.
+- SHOULD run review `fork`s alongside implementation, push bulk read-only work (audits, summaries) to `fork` readers, and make about one `fork` call per 50 turns.
 {% else %}
-- SHOULD run review agents alongside implementation, push bulk read-only work (audits, memory review, summaries) to subagents, and make about one {{TOOL_AGENT}} call per 50 turns.
+- SHOULD run review agents alongside implementation, push bulk read-only work (audits, summaries) to subagents, and make about one {{TOOL_AGENT}} call per 50 turns.
 {% endif %}
 
 {% if AGENT == "claude-code" %}
