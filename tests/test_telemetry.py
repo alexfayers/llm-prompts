@@ -120,7 +120,7 @@ def test_event_carries_only_allowlisted_properties(
     assert set(properties) == {
         *("command", "from", "to", "agents", "overlay_count", "overlays", "outcome"),
         *("exit_reason", "auto_update", "check_failed_source", "subcommand"),
-        *("pi_failed", "error_kind", "run_id"),
+        *("pi_failed", "error_kind", "run_id", "stages"),
         *("flags", "duration_s", "os", "python", "schema", "$process_person_profile"),
     }
     assert properties["from"]["cline-hooks"] == {
@@ -620,6 +620,24 @@ def test_the_event_lists_sorted_flag_names_and_never_their_values(
 
 
 @pytest.mark.usefixtures("stubbed_cli")
+@pytest.mark.parametrize(
+    ("argv", "stages"),
+    [
+        (["update"], ["pull", "setup", "install", "finish"]),
+        (["setup"], None),
+    ],
+)
+def test_an_update_reports_the_seconds_of_each_stage(
+    telemetry_popen: MagicMock, argv: list[str], stages: list[str] | None
+) -> None:
+    _main(*argv)
+
+    reported = _props(telemetry_popen)["stages"]
+    assert list(reported or {}) == (stages or [])
+    assert all(isinstance(s, float) for s in (reported or {}).values())
+
+
+@pytest.mark.usefixtures("stubbed_cli")
 def test_an_automatic_update_is_marked_in_its_event(telemetry_popen: MagicMock) -> None:
     with contextlib.suppress(SystemExit):
         _main("update", "--auto")
@@ -746,6 +764,9 @@ def test_a_command_that_continues_in_a_new_process_reports_once_from_the_last(
 
         assert telemetry_popen.call_count == 1
         assert _from_to(telemetry_popen) == (A, B)
+        if first == ["update"]:
+            stages = ["pull", "setup", "install", "finish"]
+            assert list(_props(telemetry_popen)["stages"]) == stages
 
 
 def test_the_parent_never_looks_up_versions_unless_the_command_installs(

@@ -2124,33 +2124,27 @@ def _run_command(
         if resumed is None:
             from .size_guard import snapshot_sources
 
-            _print_update_status()
-            size_baseline = snapshot_sources(_size_guard_roots())
             failed_sources: dict[str, Reason] = {}
             kinds: dict[str, str] = {}
             hold = {name for name in args.hold if not name.startswith("plugin:")}
-            changed_sources = _pull_local_sources(failed_sources, hold, kinds)
-            hold |= set(failed_sources)
+            with run.stage("pull"):
+                _print_update_status()
+                size_baseline = snapshot_sources(_size_guard_roots())
+                changed_sources = _pull_local_sources(failed_sources, hold, kinds)
+                hold |= set(failed_sources)
 
-            from .plugins import pull_plugin_sources
+                from .plugins import pull_plugin_sources
 
-            failed_plugins = pull_plugin_sources(
-                {
-                    n.removeprefix("plugin:")
-                    for n in args.hold
-                    if n.startswith("plugin:")
+                failed_plugins = pull_plugin_sources(
+                    {
+                        n.removeprefix("plugin:")
+                        for n in args.hold
+                        if n.startswith("plugin:")
+                    }
+                )
+                failed_sources |= {
+                    f"plugin:{name}": reason for name, reason in failed_plugins.items()
                 }
-            )
-            failed_sources |= {
-                f"plugin:{name}": reason for name, reason in failed_plugins.items()
-            }
-
-            dists_before_setup = {
-                name: _get_installed_dist(name) for name in _RUN_SETUP_TRACKED_TOOLS
-            }
-            standalone_before_setup = _standalone_tool_envs()
-            stale = detect_stale_local_tools()
-            changed_sources |= detect_changed_configured_tools()
 
             def held_reasons() -> dict[str, list[str]]:
                 return {
@@ -2158,18 +2152,25 @@ def _run_command(
                     for name, reason in failed_sources.items()
                 }
 
-            try:
-                upgraded = config_path().exists() and run_setup(
-                    force_reinstall=stale or None, hold=hold, held=failed_sources
-                )
-            except BaseException:
-                _print_held(held_reasons())
-                raise
-            held = held_reasons()
-            for name in _RUN_SETUP_TRACKED_TOOLS:
-                if _get_installed_dist(name) != dists_before_setup[name]:
-                    changed_sources.add(name)
-            changed_sources |= standalone_before_setup - _standalone_tool_envs()
+            with run.stage("setup"):
+                dists_before_setup = {
+                    name: _get_installed_dist(name) for name in _RUN_SETUP_TRACKED_TOOLS
+                }
+                standalone_before_setup = _standalone_tool_envs()
+                stale = detect_stale_local_tools()
+                changed_sources |= detect_changed_configured_tools()
+                try:
+                    upgraded = config_path().exists() and run_setup(
+                        force_reinstall=stale or None, hold=hold, held=failed_sources
+                    )
+                except BaseException:
+                    _print_held(held_reasons())
+                    raise
+                held = held_reasons()
+                for name in _RUN_SETUP_TRACKED_TOOLS:
+                    if _get_installed_dist(name) != dists_before_setup[name]:
+                        changed_sources.add(name)
+                changed_sources |= standalone_before_setup - _standalone_tool_envs()
             if upgraded:
                 _reexec_update(changed_sources, size_baseline, run, held)
         else:
@@ -2181,21 +2182,23 @@ def _run_command(
                 Path(path): h for path, h in state["size_baseline"].items()
             }
 
-        install_failure = install_main(
-            list(manifest), size_baseline=size_baseline, verbose=args.verbose
-        )
+        with run.stage("install"):
+            install_failure = install_main(
+                list(manifest), size_baseline=size_baseline, verbose=args.verbose
+            )
 
         memory_changed = _MEMORY_TOOL in changed_sources
-        if changed_sources:
-            _reconfigure_agents(manifest, memory_changed=memory_changed)
-        if "claude-code" in manifest:
-            from .install import try_enable_task_tools_claude_code
+        with run.stage("finish"):
+            if changed_sources:
+                _reconfigure_agents(manifest, memory_changed=memory_changed)
+            if "claude-code" in manifest:
+                from .install import try_enable_task_tools_claude_code
 
-            try_enable_task_tools_claude_code()
-        if memory_changed:
-            _flush_memory_telemetry()
-            _auto_migrate_memory_db()
-            _restart_memory_service()
+                try_enable_task_tools_claude_code()
+            if memory_changed:
+                _flush_memory_telemetry()
+                _auto_migrate_memory_db()
+                _restart_memory_service()
 
         if install_failure in _PARTIAL_INSTALL_FAILURES:
             run.fail_install(install_failure)
