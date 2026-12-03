@@ -57,6 +57,7 @@ FEATURE_OFF_ENV = {
 }
 CACHE_WARMING = "cache-warming"
 USER_CONFIG = "bench-user.json"
+USER_USAGE = "bench-user-usage.jsonl"
 FEATURES = (
     *FEATURE_EXTENSIONS,
     FORK_MODE,
@@ -249,6 +250,7 @@ class PiAdapter:
             "model": scenario.user_model or self.user_model,
         }
         write_json(agent_dir / USER_CONFIG, config)
+        (agent_dir / USER_USAGE).unlink(missing_ok=True)
 
     def install_features(self, home: Path, features: Mapping[str, bool]) -> None:
         """Drop the extensions of the features that ``features`` turns off, turn cache warming off when it turns that off, and run every fork warm, cold, or cold with a summary as ``features`` sets the warm fork."""
@@ -337,7 +339,7 @@ class PiAdapter:
         ]
 
     def add_delegates(self, trace: Trace, home: Path, since: float) -> Trace:
-        """Return ``trace`` with the usage and tool calls that forks wrote to their sessions in ``home`` since ``since``, with the summary call each started with, and the seconds from each fork's spawn, when it wrote its handshake, to its first model call."""
+        """Return ``trace`` with the usage of the model playing the user, and the usage and tool calls that forks wrote to their sessions in ``home`` since ``since``, with the summary call each started with, and the seconds from each fork's spawn, when it wrote its handshake, to its first model call."""
         log = CallLog(BUILTIN_TOOLS)
         usage = list(dataclasses.astuple(trace.tokens))
         cost_usd = trace.cost_usd
@@ -345,6 +347,17 @@ class PiAdapter:
         start_s = []
         fork_costs = []
         fork_calls = []
+        user_usage = [0, 0, 0, 0]
+        user_file = home / ".pi" / "agent" / USER_USAGE
+        user_lines = user_file.read_text().splitlines() if user_file.exists() else []
+        user_cost: float | None = 0.0 if user_lines else None
+        for line in user_lines:
+            entry = json.loads(line)
+            _add_usage(usage, entry, None)
+            _add_usage(user_usage, entry, None)
+            user_cost = _plus(user_cost, entry)
+        if cost_usd is not None and user_cost is not None:
+            cost_usd += user_cost
         for handshake in sorted((home / FORK_FILES).glob("*/handshake.json")):
             spawned_ms = handshake.stat().st_mtime * 1000
             calls = []
@@ -407,6 +420,8 @@ class PiAdapter:
             fork_start_s=tuple(start_s),
             fork_costs_usd=tuple(fork_costs),
             fork_calls=tuple(fork_calls),
+            user_tokens=sum(user_usage),
+            user_cost_usd=user_cost,
         )
 
     def replied(self, line: str) -> bool:

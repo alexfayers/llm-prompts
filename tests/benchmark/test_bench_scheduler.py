@@ -578,9 +578,18 @@ def test_a_cell_whose_agent_dies_throttled_before_its_first_turn_runs_again_afte
     go: Go, fake_agent: FakeAgent, pauses: list[float]
 ) -> None:
     throttled = trace(
-        exit_code=1, error=THROTTLED, tokens=Tokens(), cost_usd=0.25, tool_calls=()
+        exit_code=1,
+        error=THROTTLED,
+        tokens=Tokens(),
+        cost_usd=0.25,
+        user_cost_usd=0.1,
+        tool_calls=(),
     )
-    fake_agent.script("s0", earlier=(throttled,), trace=trace(turns=1))
+    fake_agent.script(
+        "s0",
+        earlier=(throttled,),
+        trace=trace(turns=1, user_tokens=9, user_cost_usd=0.05),
+    )
 
     row = go("s0")
 
@@ -590,8 +599,20 @@ def test_a_cell_whose_agent_dies_throttled_before_its_first_turn_runs_again_afte
         0.25,
         False,
     )
+    assert (row.user_tokens, row.user_cost_usd, row.retry_user_cost_usd) == (
+        9,
+        0.05,
+        0.1,
+    )
     assert [p.cell.id for p in fake_agent.executed] == ["a-claude-s0-0"] * 2
     assert len(pauses) == 1 and 30 <= pauses[0] <= 60
+
+
+def test_retries_count_the_user_cost_only_of_attempts_with_a_known_cost() -> None:
+    retries = transient.NO_RETRIES.after(trace(cost_usd=None, user_cost_usd=0.1))
+    retries = retries.after(trace(cost_usd=0.25, user_cost_usd=0.05))
+
+    assert (retries.cost_usd, retries.user_cost_usd) == (0.25, 0.05)
 
 
 @pytest.mark.parametrize(

@@ -174,6 +174,8 @@ def _row(
         checks=tuple(outcomes),
         tokens=trace.tokens,
         judge_tokens=sum(outcome.tokens for outcome in outcomes),
+        user_tokens=trace.user_tokens,
+        user_cost_usd=trace.user_cost_usd,
         context=trace.context,
         start_context=trace.start_context,
         fork_start_contexts=trace.fork_start_contexts,
@@ -197,6 +199,7 @@ def _row(
         startup_error=transient.is_startup_error(error),
         retries=retries.count,
         retry_cost_usd=retries.cost_usd,
+        retry_user_cost_usd=retries.user_cost_usd,
     )
 
 

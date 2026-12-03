@@ -307,6 +307,18 @@ def test_report_gives_cache_hit_ratio_and_cost_per_passed_run() -> None:
     assert data["usage"]["cost_per_pass_usd"] == 4.0
 
 
+def test_usage_shows_the_user_model_apart_from_the_agent() -> None:
+    rows = [{**row(cost=1.0), "user_tokens": 40, "user_cost_usd": 0.25}] * 2
+
+    markdown = render(full_report(rows))
+
+    assert (
+        "Actual tokens: 214 (agent 120, user 80, judge 14), agent cost $1.50, user cost $0.50,"
+        in markdown
+    )
+    assert "cost per passed run $1.00" in markdown
+
+
 def test_cost_per_passed_run_is_absent_without_a_pass() -> None:
     report = full_report([row(passed=False)])
 
@@ -789,6 +801,20 @@ def test_usage_adds_the_cost_of_failed_attempts_to_the_agent_cost() -> None:
     rows = [{**row(cost=0.5), "retry_cost_usd": 0.25}, row(cost=0.5)]
 
     assert usage(rows).agent_cost_usd == 1.25
+
+
+def test_usage_keeps_the_user_model_cost_out_of_the_agent_cost() -> None:
+    rows = [
+        {**row(cost=0.5), "user_cost_usd": 0.2, "retry_cost_usd": 0.25, "retry_user_cost_usd": 0.1},
+        {**row(cost=None), "user_cost_usd": 0.2},
+        {**row(cost=2.0), "user_cost_usd": 0.5, "reused_from": "r1"},
+    ]  # fmt: skip
+
+    used = usage(rows)
+
+    assert used.agent_cost_usd == pytest.approx(0.45)
+    assert used.user_cost_usd == 0.5
+    assert used.reused_cost_usd == 1.5
 
 
 def test_usage_has_no_cache_hit_ratio_without_prompt_tokens() -> None:

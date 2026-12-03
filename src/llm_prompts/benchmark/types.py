@@ -215,6 +215,8 @@ class Trace:
     fork_costs_usd: tuple[float | None, ...] = ()
     fork_calls: tuple[int, ...] = ()
     peak_rss_kb: int = 0
+    user_tokens: int = 0
+    user_cost_usd: float | None = None
 
 
 @dataclass(frozen=True)
@@ -263,6 +265,8 @@ class ResultRow:
     checks: tuple[CheckOutcome, ...] = ()
     tokens: Tokens = Tokens()
     judge_tokens: int = 0
+    user_tokens: int = 0
+    user_cost_usd: float | None = None
     context: int = 0
     start_context: int = 0
     fork_start_contexts: tuple[int, ...] = ()
@@ -286,6 +290,7 @@ class ResultRow:
     startup_error: bool = False
     retries: int = 0
     retry_cost_usd: float | None = None
+    retry_user_cost_usd: float | None = None
     skipped: str | None = None
     reused_from: str | None = None
 

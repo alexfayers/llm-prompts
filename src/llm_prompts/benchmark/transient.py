@@ -31,12 +31,18 @@ def backoff() -> float:
     return random.uniform(*BACKOFF_S)
 
 
+def _sum(total: float | None, cost: float | None) -> float | None:
+    """Return ``total`` plus ``cost``, or None while neither is known."""
+    return cost if total is None else total + (cost or 0.0)
+
+
 @dataclass(frozen=True)
 class Retries:
     """The attempts of a cell that failed at startup before its last one."""
 
     count: int = 0
     cost_usd: float | None = None
+    user_cost_usd: float | None = None
 
     @property
     def exhausted(self) -> bool:
@@ -44,10 +50,12 @@ class Retries:
         return self.count >= MAX_RETRIES
 
     def after(self, failed: Trace | None) -> Retries:
-        """Return these retries plus one for the ``failed`` attempt and its cost."""
+        """Return these retries plus one for the ``failed`` attempt and its cost, with its user model part only when that cost is known."""
         cost = failed.cost_usd if failed else None
-        spent = cost if self.cost_usd is None else self.cost_usd + (cost or 0.0)
-        return Retries(self.count + 1, spent)
+        user = failed.user_cost_usd if failed and cost is not None else None
+        return Retries(
+            self.count + 1, _sum(self.cost_usd, cost), _sum(self.user_cost_usd, user)
+        )
 
 
 NO_RETRIES = Retries()
