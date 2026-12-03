@@ -26,6 +26,12 @@ def _last_good(tools_dir: Path) -> Path:
     return tools_dir.with_name(f".{tools_dir.name}-last-good") / "core"
 
 
+def _replace(path: Path, text: str) -> None:
+    """Write a new file in place of the old one, as uv does."""
+    path.unlink()
+    path.write_text(text)
+
+
 @pytest.fixture(autouse=True)
 def _clear_fetch_cache() -> None:
     """Reset the lru_cache on the real remote fetch before each test."""
@@ -760,7 +766,7 @@ class TestRunSetup:
 
         def replace_env(code: int) -> Callable[..., subprocess.CompletedProcess[str]]:
             def run(argv: list[str], kwargs: Any) -> subprocess.CompletedProcess[str]:
-                marker.write_text("new")
+                _replace(marker, "new")
                 return subprocess.CompletedProcess(argv, code, "", "")
 
             return run
@@ -782,6 +788,27 @@ class TestRunSetup:
         assert getattr(raised.value, "reason", None) == reason
         assert marker.read_text() == "old"
         assert not _last_good(tools_dir).exists()
+
+    @pytest.mark.usefixtures("own_package")
+    def test_failed_update_restores_the_receipt_uv_rewrote_in_place(
+        self, tools_dir: Path, fake_subprocess: FakeSubprocess
+    ) -> None:
+        receipt = tools_dir / "core" / "uv-receipt.toml"
+        receipt.write_text("old")
+
+        def rewrite_receipt(
+            argv: list[str], kwargs: Any
+        ) -> subprocess.CompletedProcess[str]:
+            receipt.write_text("new")
+            return subprocess.CompletedProcess(argv, 1, "", "")
+
+        fake_subprocess.on("uv", "tool", "upgrade", side_effect=rewrite_receipt)
+        fake_subprocess.on("uv", "tool", "install", side_effect=rewrite_receipt)
+
+        with pytest.raises(SystemExit):
+            setup.run_setup()
+
+        assert receipt.read_text() == "old"
 
     @pytest.mark.usefixtures("own_package")
     def test_failed_update_after_a_cut_short_one_restores_the_copy_saved_before_it(
@@ -892,7 +919,7 @@ class TestRunSetup:
         marker.write_text("old")
 
         def upgrade(argv: list[str], kwargs: Any) -> subprocess.CompletedProcess[str]:
-            marker.write_text("new")
+            _replace(marker, "new")
             return subprocess.CompletedProcess(argv, 0, "", "")
 
         fake_subprocess.on("uv", "tool", "upgrade", side_effect=upgrade)
@@ -956,8 +983,16 @@ class TestRunSetup:
         (env_dir / "bin" / "python").chmod(0o755)
         (env_dir / "version").write_text("old")
         setup._snapshot(env_dir, _last_good(tools_dir))
-        (env_dir / "version").write_text("new")
+        _replace(env_dir / "version", "new")
         return bin_dir / "llm-prompts-recover"
+
+    def test_snapshot_links_the_env_files(self, tools_dir: Path) -> None:
+        env_dir = tools_dir / "core"
+        (env_dir / "version").write_text("old")
+
+        setup._snapshot(env_dir, _last_good(tools_dir))
+
+        assert (_last_good(tools_dir) / "version").samefile(env_dir / "version")
 
     @pytest.mark.real_io
     def test_recover_script_restores_the_env_an_interrupted_update_replaced(
@@ -1146,7 +1181,7 @@ class TestRunSetup:
         )
 
         def break_env(argv: list[str], kwargs: Any) -> subprocess.CompletedProcess[str]:
-            marker.write_text("new")
+            _replace(marker, "new")
             problem.append("broken")
             return subprocess.CompletedProcess(argv, 1, "", "")
 
@@ -1221,7 +1256,7 @@ class TestRunSetup:
         def half_install(
             argv: list[str], kwargs: Any
         ) -> subprocess.CompletedProcess[str]:
-            marker.write_text("new")
+            _replace(marker, "new")
             entrypoint.unlink()
             return subprocess.CompletedProcess(argv, 1, "", "")
 
@@ -1286,7 +1321,7 @@ class TestRunSetup:
 
         def install(argv: list[str], kwargs: Any) -> subprocess.CompletedProcess[str]:
             code = 1 if marker.read_text() == "new" else 0
-            marker.write_text("new")
+            _replace(marker, "new")
             return subprocess.CompletedProcess(argv, code, "", "")
 
         fake_subprocess.on("uv", "tool", "install", side_effect=install)

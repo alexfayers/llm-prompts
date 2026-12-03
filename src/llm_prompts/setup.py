@@ -1101,8 +1101,11 @@ def _drop_snapshot(env_dir: Path, snapshot: Path) -> None:
 
 
 def _link_or_copy(source: str, destination: str) -> None:
-    """Hard link a file uv shares with its cache, which uv never rewrites in place, and copy the rest."""
-    if os.stat(source).st_nlink > 1:
+    """Hard link a file, copying it where linking fails.
+
+    The uv receipt is always copied, because uv rewrites it in place.
+    """
+    if Path(source).name != "uv-receipt.toml":
         try:
             os.link(source, destination)
         except OSError:
