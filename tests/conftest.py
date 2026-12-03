@@ -794,6 +794,7 @@ def real_teardown(no_companion_teardown: None, monkeypatch: pytest.MonkeyPatch) 
 
 
 _REAL_MIGRATE_CLONES = clones.migrate
+_REAL_CLONE_MISSING = clones.clone_missing
 _REAL_BLOCK_ON_INSTALLED_EDITS = clones.block_on_installed_edits
 
 
@@ -801,6 +802,7 @@ _REAL_BLOCK_ON_INSTALLED_EDITS = clones.block_on_installed_edits
 def no_clone_migration(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep `run_setup` from cloning tool sources into the home dir or reading installed copies."""
     monkeypatch.setattr(clones, "migrate", lambda tools, *, dry_run=False: False)
+    monkeypatch.setattr(clones, "clone_missing", lambda tools, *, dry_run=False: set())
     monkeypatch.setattr(
         clones, "block_on_installed_edits", lambda tools, *, dry_run=False: None
     )
@@ -812,6 +814,7 @@ def real_clone_migration(
 ) -> None:
     """Restore the real clone migration so a test can run it."""
     monkeypatch.setattr(clones, "migrate", _REAL_MIGRATE_CLONES)
+    monkeypatch.setattr(clones, "clone_missing", _REAL_CLONE_MISSING)
     monkeypatch.setattr(
         clones, "block_on_installed_edits", _REAL_BLOCK_ON_INSTALLED_EDITS
     )

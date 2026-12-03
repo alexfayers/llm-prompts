@@ -15,7 +15,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from conftest import FakeSubprocess
 
-from llm_prompts import cli, network, repos, setup
+from llm_prompts import cli, network, setup
 from llm_prompts.exit_reason import Reason
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
@@ -192,32 +192,37 @@ class TestValidatePaths:
     def test_local_path_source_ok(self, tmp_path: Path) -> None:
         assert setup._validate_paths([{"name": "x", "source": str(tmp_path)}]) == []
 
+    def test_a_missing_default_clone_says_how_to_clone_it(self) -> None:
+        errors = setup._validate_paths(
+            [{"name": "mcp-memory", "source": "~/.llm-prompts/mcp-memory"}]
+        )
+
+        assert len(errors) == 1
+        assert errors[0].endswith(
+            "Path does not exist: ~/.llm-prompts/mcp-memory. Check the clone warning above, then rerun setup."
+        )
+
 
 class TestShippedConfig:
-    def test_each_tool_installs_from_its_registry_repo(self) -> None:
+    def test_each_tool_installs_from_its_clone(self) -> None:
         assert {
             "name": "mcp-memory",
-            "source": f"git+{repos.repo_url('mcp-memory')}.git",
-        } in tomllib.loads(setup._DEFAULT_CONFIG)["tools"]
+            "source": "~/.llm-prompts/mcp-memory",
+        } in tomllib.loads(setup._default_config())["tools"]
 
     def test_scripted_tools_are_installed_into_the_first_tools_env(
-        self, monkeypatch: pytest.MonkeyPatch
+        self, isolated_home: Path
     ) -> None:
-        tools: list[dict[str, Any]] = tomllib.loads(setup._DEFAULT_CONFIG)["tools"]
+        tools: list[dict[str, Any]] = tomllib.loads(setup._default_config())["tools"]
         scripts = {
-            "llm-prompts": {"project": {"scripts": {"llm-prompts": "x:main"}}},
-            "cline-hooks": {"project": {"scripts": {"cline-hook": "x:main"}}},
-            "mcp-memory": {"project": {"name": "mcp-memory"}},
+            "llm-prompts": '[project.scripts]\nllm-prompts = "x:main"\n',
+            "cline-hooks": '[project.scripts]\ncline-hook = "x:main"\n',
+            "mcp-memory": '[project]\nname = "mcp-memory"\n',
         }
-        monkeypatch.setattr(
-            setup,
-            "_fetch_remote_pyproject",
-            lambda url: next(
-                v
-                for k, v in scripts.items()
-                if url.removesuffix(".git") == repos.repo_url(k)
-            ),
-        )
+        for name, pyproject in scripts.items():
+            clone = isolated_home / ".llm-prompts" / name
+            clone.mkdir(parents=True)
+            (clone / "pyproject.toml").write_text(pyproject)
 
         env = setup._build_commands(tools, set())
 

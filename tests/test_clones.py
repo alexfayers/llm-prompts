@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from conftest import FakeSubprocess
 
-from llm_prompts import clones, main_sync, setup
+from llm_prompts import clones, main_sync, repos, setup
 from llm_prompts.exit_reason import ExitReason
 
 pytestmark = pytest.mark.usefixtures("real_clone_migration")
@@ -627,3 +627,119 @@ def test_a_ref_that_is_no_branch_tag_or_known_commit_points_nowhere(
     _clone_remote(remote, clone)
     _git(clone, "branch", "gone-branch")
     assert main_sync.point_upstream(clone, ref) is False
+
+
+@pytest.mark.real_io
+def test_a_missing_default_clone_is_cloned_at_its_release(
+    remote: Path,
+    tmp_path: Path,
+    isolated_home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("LLM_PROMPTS_REPO_BASE", f"file://{tmp_path}/")
+    subprocess.run(
+        [
+            "git",
+            "clone",
+            "-q",
+            "--bare",
+            str(remote),
+            repos.clone_url("mcp-memory").removeprefix("file://"),
+        ],
+        check=True,
+    )
+    tools = [{"name": "mcp-memory", "source": "~/.llm-prompts/mcp-memory"}]
+
+    clones.clone_missing(tools)
+
+    clone = isolated_home / ".llm-prompts" / "mcp-memory"
+    assert _git(clone, "rev-parse", "HEAD") == _git(remote, "rev-parse", "v0.1.0")
+    assert f"[mcp-memory] cloned it to {clone}" in capsys.readouterr().out
+    assert setup._validate_paths(tools) == []
+
+
+@pytest.mark.real_io
+def test_a_failed_default_clone_names_the_failure(
+    tmp_path: Path,
+    isolated_home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("LLM_PROMPTS_REPO_BASE", f"file://{tmp_path}")
+
+    clones.clone_missing(
+        [{"name": "mcp-memory", "source": "~/.llm-prompts/mcp-memory"}]
+    )
+
+    assert capsys.readouterr().err.startswith("[mcp-memory] clone failed. ")
+    assert not (isolated_home / ".llm-prompts" / "mcp-memory").exists()
+
+
+def test_a_clone_comes_from_github_unless_the_repo_base_is_set(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("LLM_PROMPTS_REPO_BASE", raising=False)
+    github = repos.clone_url("mcp-memory")
+    monkeypatch.setenv("LLM_PROMPTS_REPO_BASE", "https://example.test/fork/")
+
+    assert github == f"{repos.repo_url('mcp-memory')}.git"
+    assert repos.clone_url("mcp-memory") == "https://example.test/fork/memory.git"
+
+
+def test_a_tool_off_its_default_clone_is_not_cloned(
+    isolated_home: Path, fake_subprocess: FakeSubprocess
+) -> None:
+    (isolated_home / ".llm-prompts" / "llm-prompts").mkdir(parents=True)
+    (isolated_home / ".llm-prompts" / "llm-prompts" / "x").touch()
+
+    clones.clone_missing(
+        [
+            {"name": "mcp-memory", "source": "~/git/mcp-memory"},
+            {"name": "other", "source": "~/.llm-prompts/other"},
+            {"name": "llm-prompts", "source": "~/.llm-prompts/llm-prompts"},
+        ]
+    )
+
+    assert fake_subprocess.calls == []
+
+
+def test_setup_clones_missing_defaults_before_checking_paths(
+    isolated_config_dir: Path,
+    isolated_home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    (isolated_config_dir / "config.toml").write_text(
+        '[[tools]]\nname = "mcp-memory"\nsource = "~/.llm-prompts/mcp-memory"\n',
+        encoding="utf-8",
+    )
+
+    def clone_missing(tools: object, *, dry_run: bool = False) -> set[str]:
+        (isolated_home / ".llm-prompts" / "mcp-memory").mkdir(parents=True)
+        return set()
+
+    monkeypatch.setattr(clones, "clone_missing", clone_missing)
+
+    def stop() -> None:
+        raise ExitReason("uv_missing")
+
+    monkeypatch.setattr(setup, "_require_uv", stop)
+
+    with pytest.raises(ExitReason) as raised:
+        setup.run_setup()
+
+    assert raised.value.reason == "uv_missing"
+
+
+def test_a_dry_run_names_the_clone_it_would_make(
+    isolated_home: Path,
+    fake_subprocess: FakeSubprocess,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    pending = clones.clone_missing(
+        [{"name": "mcp-memory", "source": "~/.llm-prompts/mcp-memory"}], dry_run=True
+    )
+
+    assert pending == {"mcp-memory"}
+    assert fake_subprocess.calls == []
+    assert "[mcp-memory] would clone it to" in capsys.readouterr().out

@@ -177,6 +177,11 @@ def user_home() -> Path:
     return _HOME.user_home()
 
 
+def clones_dir() -> Path:
+    """Return the directory holding one clone per tool."""
+    return user_home() / ".llm-prompts"
+
+
 def tilde(path: Path) -> str:
     """Return ``path`` as ``~/...`` when it is under the user's home directory."""
     try:

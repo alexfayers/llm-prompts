@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse, urlunparse
 
-from . import home
+from . import home, repos
 from .exit_reason import ExitReason
 from .setup import (
     GIT_TIMEOUT,
@@ -32,11 +32,6 @@ CLONE_TIMEOUT = 2 * GIT_TIMEOUT
 _MAX_EDITS_SHOWN = 3
 _REF_FIX = "Set ref to a branch, tag or commit in the repository, then rerun."
 _STRING_VALUE = r"""(?:"(?:[^"\\\n]|\\.)*"|'[^'\n]*')"""
-
-
-def clones_dir() -> Path:
-    """Return the directory holding one clone per migrated tool."""
-    return home.user_home() / ".llm-prompts"
 
 
 def _git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -268,6 +263,36 @@ def block_on_installed_edits(
         raise ExitReason("installed_edits")
 
 
+def clone_missing(tools: list[dict[str, Any]], *, dry_run: bool = False) -> set[str]:
+    """Clone each registry tool whose source is its default clone and that clone is missing.
+
+    Args:
+        tools: The configured tools.
+        dry_run: Print what would be cloned without cloning.
+
+    Returns:
+        The names a dry run would clone.
+    """
+    pending: set[str] = set()
+    for tool in tools:
+        name = str(tool.get("name"))
+        dest = home.clones_dir() / name
+        if (
+            name not in repos.TOOLS
+            or tool.get("source") != home.tilde(dest)
+            or _is_taken(dest)
+        ):
+            continue
+        if dry_run:
+            print(f"[{name}] would clone it to {dest}")
+            pending.add(name)
+        elif failure := _clone(repos.clone_url(name), dest, str(tool.get("ref") or "")):
+            _warn(name, failure)
+        else:
+            print(f"[{name}] cloned it to {dest}")
+    return pending
+
+
 def migrate(tools: list[dict[str, Any]], *, dry_run: bool = False) -> bool:
     """Clone each git-sourced tool into the clones directory and point its config ``source`` at the clone.
 
@@ -298,7 +323,7 @@ def migrate(tools: list[dict[str, Any]], *, dry_run: bool = False) -> bool:
         git_url = urlunparse(parsed._replace(path=path))
         ref = inline or str(tool.get("ref") or "")
         added = inline if inline and inline != tool.get("ref") else None
-        dest = clones_dir() / name
+        dest = home.clones_dir() / name
         new_source = home.tilde(dest)
         if parsed.fragment:
             failures.append(

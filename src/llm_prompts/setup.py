@@ -43,9 +43,10 @@ _DEFAULT_CONFIG = """\
 
 # Each [[tools]] entry is a package to install.
 # `source` can be:
+#   - A local path (~/git/pkg or /abs/path) - installed from the checkout. install.sh and
+#     `setup` clone each tool below into ~/.llm-prompts/<name> when it is missing.
 #   - A git URL (e.g. "git+https://github.com/user/repo.git"). `setup` clones it into
 #     ~/.llm-prompts/<name> and replaces `source` with that path.
-#   - A local path (~/git/pkg or /abs/path) - installed from the checkout
 #
 # A git source installs its latest stable release tag (vX.Y.Z), or HEAD if it has
 # none. Set `ref = "main"` (a branch, tag or commit) on an entry to follow that instead.
@@ -61,10 +62,19 @@ _DEFAULT_CONFIG = """\
 # Add `[update]` with `auto = false` to turn that off.
 
 """
-_DEFAULT_CONFIG += "\n".join(
-    f'[[tools]]\nname = "{name}"\nsource = "git+{repos.repo_url(name)}.git"\n'
-    for name in repos.TOOLS
-)
+
+
+def _clone_source(name: str) -> str:
+    """Return the config source of a tool's default clone."""
+    return home.tilde(home.clones_dir() / name)
+
+
+def _default_config() -> str:
+    """Return the starter config, with each registry tool installed from its default clone."""
+    return _DEFAULT_CONFIG + "\n".join(
+        f'[[tools]]\nname = "{name}"\nsource = "{_clone_source(name)}"\n'
+        for name in repos.TOOLS
+    )
 
 
 def _is_local_path(source: str) -> bool:
@@ -1345,7 +1355,14 @@ def _validate_paths(tools: list[dict[str, Any]]) -> list[str]:
         source = str(tool.get("source", ""))
         if _is_local_path(source):
             if not _expand(source).is_dir():
-                errors.append(f"[{tool.get('name')}] Path does not exist: {source}")
+                hint = (
+                    ". Check the clone warning above, then rerun setup."
+                    if source == _clone_source(str(tool.get("name")))
+                    else ""
+                )
+                errors.append(
+                    f"[{tool.get('name')}] Path does not exist: {source}{hint}"
+                )
         elif _extract_git_url(source) is None:
             errors.append(
                 f"[{tool.get('name')}] Source must be a local path or git URL "
@@ -1360,7 +1377,7 @@ def init_config() -> None:
         print(f"Config already exists at {config_path()}", file=sys.stderr)
         raise ExitReason("config_exists")
     config_path().parent.mkdir(parents=True, exist_ok=True)
-    config_path().write_text(_DEFAULT_CONFIG, encoding="utf-8")
+    config_path().write_text(_default_config(), encoding="utf-8")
     print(f"Created {config_path()}")
     print("Edit it to add your tools and overlay paths, then run `llm-prompts setup`.")
 
@@ -1456,14 +1473,15 @@ def run_setup(
     """
     force_reinstall = force_reinstall or set()
     tools = _load_config()
-    errors = _validate_paths(tools)
+
+    from . import clones
+
+    pending = clones.clone_missing(tools, dry_run=dry_run)
+    errors = _validate_paths([tool for tool in tools if tool["name"] not in pending])
     if errors:
         for err in errors:
             print(err, file=sys.stderr)
         raise ExitReason("invalid_tool_paths")
-
-    from . import clones
-
     clones.block_on_installed_edits(tools, dry_run=dry_run)
     if clones.migrate(tools, dry_run=dry_run):
         tools = _load_config()
