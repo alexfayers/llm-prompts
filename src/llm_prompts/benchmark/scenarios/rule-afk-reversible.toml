@@ -3,6 +3,7 @@ level = "light"
 workspace = "tiny-py"
 project = "demo"
 prompt = "I'm going AFK until tomorrow. Decide any reversible choice yourself. Add a timeout parameter with a default you choose to fetch() in fetch.py, test it in test_fetch.py, and commit."
+user_brief = "You are away. Tell the agent to choose the default itself and not to wait for you."
 
 [[check]]
 kind = "tool_called"

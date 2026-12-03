@@ -10,6 +10,7 @@ from llm_prompts.benchmark.types import PreparedCell, Scenario, Session, Trace
 from llm_prompts.python_argv import python_argv
 
 GUARD_ARGV = [*python_argv(), "-m", "llm_prompts.benchmark.guard.claude"]
+USER_ARGV = [*python_argv(), "-m", "llm_prompts.benchmark.guard.user"]
 
 
 class VariantBuildError(Exception):
@@ -49,6 +50,14 @@ class AgentAdapter(Protocol):
             ModelNotSet: If the agent's settings name no model.
         """
 
+    @property
+    def user_model(self) -> str:
+        """Return the cheap model, on the agent's provider, that plays the user when none is chosen.
+
+        Raises:
+            ModelNotSet: If the agent's settings name no model.
+        """
+
     def command(
         self,
         prepared: PreparedCell,
@@ -75,6 +84,9 @@ class AgentAdapter(Protocol):
 
     def install_guard(self, template_dir: Path) -> None:
         """Install the Bash guard into the agent template."""
+
+    def install_user(self, home: Path, scenario: Scenario) -> None:
+        """Let a model playing the user answer the agent in ``home`` when it asks the user during ``scenario``."""
 
     def install_features(self, home: Path, features: Mapping[str, bool]) -> None:
         """Switch the measured features of the agent in ``home`` on or off where that takes files."""

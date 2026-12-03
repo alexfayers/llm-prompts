@@ -108,6 +108,7 @@ class ClaudeAdapter:
     template_name = "claude-code"
     default_model = "sonnet"
     judge_model = "haiku"
+    user_model = "haiku"
     cumulative_cost = True
     shared_dirs: tuple[Path, ...] = ()
     git_packages: Path | None = None
@@ -127,6 +128,9 @@ class ClaudeAdapter:
 
     def install_features(self, home: Path, features: Mapping[str, bool]) -> None:
         """Do nothing: the measured features are pi extensions."""
+
+    def install_user(self, home: Path, scenario: Scenario) -> None:
+        """Do nothing: only pi cells get a model playing the user."""
 
     def install_guard(self, template_dir: Path) -> None:
         settings_path = template_dir / ".claude" / "settings.json"

@@ -148,6 +148,7 @@ def prepare(
             if cell.scenario.mcp:
                 _add_mcp_servers(home / agent.mcp_config, cell.scenario.mcp)
             agent.install_features(home, cell.variant.features)
+            agent.install_user(home, cell.scenario)
             agent.copy_logins(home)
             if agent.git_packages:
                 stores.link_live(home, live_home(), agent.git_packages)
@@ -223,6 +224,7 @@ def prepare_fork(
             home, None, cell.scenario.project, workspace, host_env
         ) as handle:
             AGENTS[cell.agent].point_memory(home, handle.url)
+            AGENTS[cell.agent].install_user(home, cell.scenario)
             if hits := audit(
                 root,
                 session_dirs(home),

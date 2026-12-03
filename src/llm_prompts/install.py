@@ -2938,7 +2938,7 @@ def _pi_installed_extensions(agent_dir: Path) -> list[Path]:
     ] + sorted([*extensions.glob("*.[tj]s"), *extensions.glob("*/index.[tj]s")])
 
 
-def _pi_provider_extensions(agent_dir: Path) -> list[str]:
+def pi_provider_extensions(agent_dir: Path) -> list[str]:
     """Find the extension files that register a model provider.
 
     Args:
@@ -3335,7 +3335,7 @@ def _pi_agent_dialect(
                 + _pi_base_extensions(
                     [d / "pi" / "agent-extensions.json" for d in overlay_dirs]
                 ),
-                providers=_pi_provider_extensions(_pi_agent_dir()),
+                providers=pi_provider_extensions(_pi_agent_dir()),
                 strict=strict_skills,
             ),
         ),
