@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from conftest import FakeSubprocess
 
-from llm_prompts import clones, setup
+from llm_prompts import clones, main_sync, setup
 from llm_prompts.exit_reason import ExitReason
 
 pytestmark = pytest.mark.usefixtures("real_clone_migration")
@@ -53,6 +53,14 @@ def _write_config(config_dir: Path, *sources: str) -> None:
 
 def _migrate(*, dry_run: bool = False) -> bool:
     return clones.migrate(setup._load_config(), dry_run=dry_run)
+
+
+def _migration_fails(*, dry_run: bool = False) -> str:
+    """Migrate, expecting it to stop, and return the stop's message."""
+    with pytest.raises(ExitReason) as raised:
+        _migrate(dry_run=dry_run)
+    assert raised.value.reason == "source_migration_failed"
+    return str(raised.value.code)
 
 
 def _blocked(*, dry_run: bool = False) -> bool:
@@ -127,12 +135,11 @@ def test_an_existing_clone_with_local_edits_is_reused_untouched(
 
 
 @pytest.mark.real_io
-def test_a_folder_holding_another_repository_keeps_the_git_source(
+def test_a_folder_holding_another_repository_stops_with_how_to_fix_it(
     remote: Path,
     tmp_path: Path,
     isolated_config_dir: Path,
     isolated_home: Path,
-    capsys: pytest.CaptureFixture[str],
 ) -> None:
     other = tmp_path / "other"
     other.mkdir()
@@ -145,50 +152,91 @@ def test_a_folder_holding_another_repository_keeps_the_git_source(
         capture_output=True,
     )
     _write_config(isolated_config_dir, f"git+file://{remote}")
-    assert _migrate() is False
+    message = _migration_fails()
     assert _sources() == [f"git+file://{remote}"]
-    assert "Keeping its git source" in capsys.readouterr().err
+    assert f"[tool0] {clone} is not a clone of its repository" in message
+    assert f"Move {clone} away" in message
 
 
 @pytest.mark.real_io
-def test_a_folder_holding_a_file_keeps_the_git_source(
+def test_a_folder_holding_a_file_stops_the_migration(
     remote: Path, isolated_config_dir: Path, isolated_home: Path
 ) -> None:
     (isolated_home / ".llm-prompts").mkdir()
     (isolated_home / ".llm-prompts" / "tool0").write_text("x", encoding="utf-8")
     _write_config(isolated_config_dir, f"git+file://{remote}")
-    assert _migrate() is False
+    _migration_fails()
     assert _sources() == [f"git+file://{remote}"]
 
 
 @pytest.mark.real_io
-def test_a_failed_clone_keeps_the_git_source_and_migrates_the_rest(
+def test_a_failed_clone_migrates_the_rest_then_stops(
     remote: Path,
     tmp_path: Path,
     isolated_config_dir: Path,
     isolated_home: Path,
-    capsys: pytest.CaptureFixture[str],
 ) -> None:
     missing = f"git+file://{tmp_path / 'missing'}"
     _write_config(isolated_config_dir, missing, f"git+file://{remote}")
-    assert _migrate() is True
+    message = _migration_fails()
     assert _sources() == [missing, "~/.llm-prompts/tool1"]
-    assert "[tool0] clone failed" in capsys.readouterr().err
+    assert "[tool0] clone failed" in message
+    assert "clone it to" in message
 
 
 @pytest.mark.real_io
-def test_pinned_and_local_sources_are_left_alone(
+def test_a_source_with_an_inline_ref_becomes_a_clone_that_keeps_the_ref(
     remote: Path, isolated_config_dir: Path, isolated_home: Path
 ) -> None:
-    pinned = f"git+file://{remote}@v0.1.0"
+    _write_config(isolated_config_dir, f"git+file://{remote}@v0.1.0")
+    assert _migrate() is True
+    clone = isolated_home / ".llm-prompts" / "tool0"
+    assert _git(clone, "rev-parse", "HEAD") == _git(remote, "rev-parse", "v0.1.0")
+    assert setup.read_config()["tools"] == [
+        {"name": "tool0", "source": "~/.llm-prompts/tool0", "ref": "v0.1.0"}
+    ]
+    assert main_sync.point_upstream(clone, "v0.1.0")
+    assert _git(clone, "rev-parse", main_sync.UPSTREAM) == _git(
+        remote, "rev-parse", "v0.1.0"
+    )
+
+
+@pytest.mark.real_io
+def test_a_source_following_a_branch_becomes_a_clone_of_that_branch(
+    remote: Path, isolated_config_dir: Path, isolated_home: Path
+) -> None:
+    _git(remote, "branch", "dev", "v0.1.0")
     (isolated_config_dir / "config.toml").write_text(
-        f'[[tools]]\nname = "a"\nsource = "{pinned}"\n\n'
-        f'[[tools]]\nname = "b"\nsource = "git+file://{remote}"\nref = "main"\n\n'
+        f'[[tools]]\nname = "b"\nsource = "git+file://{remote}"\nref = "dev"\n\n'
         '[[tools]]\nname = "c"\nsource = "~/git/c"\n',
         encoding="utf-8",
     )
-    assert _migrate() is False
-    assert not (isolated_home / ".llm-prompts").exists()
+    assert _migrate() is True
+    clone = isolated_home / ".llm-prompts" / "b"
+    assert _git(clone, "rev-parse", "HEAD") == _git(remote, "rev-parse", "dev")
+    assert [tool["source"] for tool in setup.read_config()["tools"]] == [
+        "~/.llm-prompts/b",
+        "~/git/c",
+    ]
+    assert setup.read_config()["tools"][0]["ref"] == "dev"
+    assert not (isolated_home / ".llm-prompts" / "c").exists()
+    assert main_sync.point_upstream(clone, "dev")
+    assert _git(clone, "rev-parse", main_sync.UPSTREAM) == _git(
+        remote, "rev-parse", "dev"
+    )
+
+
+@pytest.mark.real_io
+def test_a_clone_pinned_to_a_commit_follows_that_commit(
+    remote: Path, isolated_config_dir: Path, isolated_home: Path
+) -> None:
+    sha = _git(remote, "rev-parse", "v0.1.0")
+    _write_config(isolated_config_dir, f"git+file://{remote}@{sha}")
+    assert _migrate() is True
+    clone = isolated_home / ".llm-prompts" / "tool0"
+    assert _git(clone, "rev-parse", "HEAD") == sha
+    assert main_sync.point_upstream(clone, sha)
+    assert _git(clone, "rev-parse", main_sync.UPSTREAM) == sha
 
 
 @pytest.mark.real_io
@@ -392,9 +440,9 @@ def test_credentials_in_a_url_never_reach_the_output(
     url = f"git+file://user:secret@{tmp_path / 'missing'}"
     _write_config(isolated_config_dir, url)
     _migrate(dry_run=True)
-    _migrate()
+    message = _migration_fails()
     out, err = capsys.readouterr()
-    assert "secret" not in out + err
+    assert "secret" not in out + err + message
 
 
 def test_a_failed_clone_logs_a_fixed_warning_without_git_output(
@@ -408,13 +456,13 @@ def test_a_failed_clone_logs_a_fixed_warning_without_git_output(
         stderr="fatal: unable to access 'https://host/r.git/?token=secret'",
     )
     _write_config(isolated_config_dir, "git+https://host/r.git?token=secret")
-    assert _migrate() is False
+    message = _migration_fails()
     out, err = capsys.readouterr()
-    assert "secret" not in out + err
-    assert "[tool0] clone failed. Keeping its git source." in err
+    assert "secret" not in out + err + message
+    assert "[tool0] clone failed." in message
 
 
-def test_a_stalled_clone_is_tried_once_and_keeps_the_git_source(
+def test_a_stalled_clone_is_tried_once_and_stops_the_migration(
     isolated_config_dir: Path,
     isolated_home: Path,
     fake_subprocess: FakeSubprocess,
@@ -425,14 +473,13 @@ def test_a_stalled_clone_is_tried_once_and_keeps_the_git_source(
         side_effect=subprocess.TimeoutExpired(["git", "clone", "https://u:p@h/r"], 1),
     )
     _write_config(isolated_config_dir, "git+https://u:p@example.invalid/r.git")
-    assert _migrate() is False
+    err = _migration_fails()
     assert len(fake_subprocess.matching("clone")) == 1
     _, kwargs = fake_subprocess.calls[0]
     assert kwargs["timeout"] == clones.CLONE_TIMEOUT
     assert kwargs["env"]["GIT_TERMINAL_PROMPT"] == "0"
     assert not (isolated_home / ".llm-prompts" / "tool0").exists()
-    err = capsys.readouterr().err
-    assert "Keeping its git source" in err
+    assert "longer than" in err
     assert "p@" not in err
     assert "h/r" not in err
 
@@ -451,3 +498,132 @@ def test_crlf_line_endings_survive_the_edit(
         config.read_bytes()
         == original.replace(f"git+file://{remote}", "~/.llm-prompts/tool0").encode()
     )
+
+
+def _clone_remote(remote: Path, clone: Path) -> None:
+    subprocess.run(
+        ["git", "clone", "-q", f"file://{remote}", str(clone)],
+        check=True,
+        capture_output=True,
+    )
+
+
+@pytest.mark.real_io
+def test_a_reused_clean_clone_checks_out_the_ref(
+    remote: Path, isolated_config_dir: Path, isolated_home: Path
+) -> None:
+    clone = isolated_home / ".llm-prompts" / "tool0"
+    _clone_remote(remote, clone)
+    _write_config(isolated_config_dir, f"git+file://{remote}@v0.1.0")
+    assert _migrate() is True
+    assert _git(clone, "rev-parse", "HEAD") == _git(remote, "rev-parse", "v0.1.0")
+    assert setup.read_config()["tools"][0]["ref"] == "v0.1.0"
+
+
+@pytest.mark.real_io
+def test_a_reused_clone_with_its_own_work_stops_and_says_to_check_out_the_ref(
+    remote: Path, isolated_config_dir: Path, isolated_home: Path
+) -> None:
+    clone = isolated_home / ".llm-prompts" / "tool0"
+    _clone_remote(remote, clone)
+    _git(clone, "commit", "-q", "--allow-empty", "-m", "local")
+    head = _git(clone, "rev-parse", "HEAD")
+    _write_config(isolated_config_dir, f"git+file://{remote}@v0.1.0")
+    message = _migration_fails()
+    assert f"Check out v0.1.0 in {clone}" in message
+    assert _git(clone, "rev-parse", "HEAD") == head
+    assert _sources() == [f"git+file://{remote}@v0.1.0"]
+
+
+@pytest.mark.real_io
+def test_a_missing_ref_removes_the_new_clone_and_says_to_fix_the_ref(
+    remote: Path, isolated_config_dir: Path, isolated_home: Path
+) -> None:
+    _write_config(isolated_config_dir, f"git+file://{remote}@nope")
+    message = _migration_fails()
+    assert "its ref nope is not in the clone" in message
+    assert "Set ref to a branch, tag or commit in the repository" in message
+    assert "git can reach" not in message
+    assert not (isolated_home / ".llm-prompts" / "tool0").exists()
+
+
+@pytest.mark.real_io
+def test_a_failed_clone_with_a_ref_says_to_check_out_the_ref(
+    tmp_path: Path, isolated_config_dir: Path
+) -> None:
+    _write_config(isolated_config_dir, f"git+file://{tmp_path / 'missing'}@dev")
+    assert "yourself and check out dev, then rerun" in _migration_fails()
+
+
+@pytest.mark.real_io
+def test_the_inline_ref_wins_over_the_ref_field_as_install_does(
+    remote: Path, isolated_config_dir: Path, isolated_home: Path
+) -> None:
+    _git(remote, "branch", "dev")
+    (isolated_config_dir / "config.toml").write_text(
+        f'[[tools]]\nname = "tool0"\nsource = "git+file://{remote}@v0.1.0"\nref = "dev"\n',
+        encoding="utf-8",
+    )
+    assert _migrate() is True
+    clone = isolated_home / ".llm-prompts" / "tool0"
+    assert _git(clone, "rev-parse", "HEAD") == _git(remote, "rev-parse", "v0.1.0")
+    assert setup.read_config()["tools"] == [
+        {"name": "tool0", "source": "~/.llm-prompts/tool0", "ref": "v0.1.0"}
+    ]
+
+
+def test_the_ref_is_cut_from_the_path_and_the_query_kept(
+    isolated_config_dir: Path, fake_subprocess: FakeSubprocess
+) -> None:
+    fake_subprocess.on("clone", returncode=128)
+    _write_config(isolated_config_dir, "git+https://host/r.git@v1?token=s")
+    _migration_fails()
+    assert "https://host/r.git?token=s" in fake_subprocess.matching("clone")[0]
+
+
+@pytest.mark.real_io
+def test_a_source_with_a_fragment_stops_without_cloning(
+    remote: Path, isolated_config_dir: Path, isolated_home: Path
+) -> None:
+    source = f"git+file://{remote}@v0.1.0#subdirectory=x"
+    _write_config(isolated_config_dir, source)
+    assert "#subdirectory=x" in _migration_fails()
+    assert not (isolated_home / ".llm-prompts" / "tool0").exists()
+    assert _sources() == [source]
+
+
+def test_a_dry_run_stops_on_a_source_with_a_fragment(
+    isolated_config_dir: Path, isolated_home: Path
+) -> None:
+    _write_config(isolated_config_dir, "git+https://host/r.git@v1#subdirectory=x")
+    assert "#subdirectory=x" in _migration_fails(dry_run=True)
+    assert not (isolated_home / ".llm-prompts").exists()
+
+
+@pytest.mark.real_io
+def test_a_failed_config_edit_names_the_ref_to_set(
+    remote: Path, isolated_config_dir: Path
+) -> None:
+    (isolated_config_dir / "config.toml").write_text(
+        f'[[tools]]\nname = "tool0"\nsource = """\ngit+file://{remote}@v0.1.0"""\n',
+        encoding="utf-8",
+    )
+    assert 'and ref = "v0.1.0" there' in _migration_fails()
+
+
+def test_a_ref_added_to_crlf_config_keeps_crlf() -> None:
+    text = '[[tools]]\r\nname = "a"\r\nsource = "git+x@v1"\r\n'
+    assert clones._repoint(text, "a", "~/.llm-prompts/a", "v1") == (
+        '[[tools]]\r\nname = "a"\r\nsource = "~/.llm-prompts/a"\r\nref = "v1"\r\n'
+    )
+
+
+@pytest.mark.real_io
+@pytest.mark.parametrize("ref", ["gone-branch", "0123456789abcdef"])
+def test_a_ref_that_is_no_branch_tag_or_known_commit_points_nowhere(
+    remote: Path, tmp_path: Path, ref: str
+) -> None:
+    clone = tmp_path / "clone"
+    _clone_remote(remote, clone)
+    _git(clone, "branch", "gone-branch")
+    assert main_sync.point_upstream(clone, ref) is False

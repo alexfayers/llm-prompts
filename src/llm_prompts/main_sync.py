@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shlex
 import subprocess
 import tempfile
@@ -31,6 +32,8 @@ _RESOLVE_STEPS = "resolve the files there, git add them, then rerun"
 _IGNORED_NAMES = 3
 _RERERE = ("-c", "rerere.enabled=true", "-c", "rerere.autoUpdate=true")
 UPSTREAM = "refs/llm-prompts/upstream"
+_PINNED_REF = "refs/llm-prompts/pinned"
+_COMMIT = re.compile(r"[0-9a-f]{7,40}")
 CONFLICT_BRANCH_PREFIX = "llm-prompts/conflict-"
 KEPT_STASH = "llm-prompts: edits from before a sync"
 EDITS_HELD = "commit the edits, then rerun"
@@ -156,8 +159,12 @@ def latest_release_tag(repo: Path) -> str | None:
     return releases[max(releases)] if releases else None
 
 
+def _resolves(repo: Path, ref: str) -> bool:
+    return run_git(repo, "rev-parse", "--verify", "--quiet", ref).returncode == 0
+
+
 def point_upstream(repo: Path, ref: str = "") -> bool:
-    """Point ``UPSTREAM`` at what local main follows: ``ref`` on the remote, else the latest release tag, else the upstream branch.
+    """Point ``UPSTREAM`` at what local main follows: ``ref`` (a remote branch, a tag or a commit), else the latest release tag, else the upstream branch.
 
     Returns:
         Whether ``UPSTREAM`` now points at a ref.
@@ -165,6 +172,15 @@ def point_upstream(repo: Path, ref: str = "") -> bool:
     if ref:
         remote = run_git(repo, "rev-parse", "--abbrev-ref", "@{u}").stdout
         target = f"refs/remotes/{remote.strip().partition('/')[0]}/{ref}"
+        if not _resolves(repo, target):
+            target = f"refs/tags/{ref}"
+        if not _resolves(repo, target):
+            target = _PINNED_REF
+            if (
+                not _COMMIT.fullmatch(ref)
+                or run_git(repo, "update-ref", target, f"{ref}^{{commit}}").returncode
+            ):
+                return False
     elif tag := latest_release_tag(repo):
         target = f"refs/tags/{tag}"
     else:

@@ -48,7 +48,8 @@ test = "just test"  # optional, local checkouts: run after update rebases local 
 ```
 
 - `source` is a `git+` URL or a local path. A `git+` source installs its newest `vX.Y.Z` tag.
-- `setup` and `update` clone a `git+` source without a `ref` into `~/.llm-prompts/<name>` and point `source` at the clone.
+- `setup` and `update` clone a `git+` source into `~/.llm-prompts/<name>` and point `source` at the clone. A clone of a source with a `ref`, or an `@ref` in its URL, checks out that ref, and `ref` keeps it following that branch, tag or commit.
+- When a `git+` source cannot move to a clone, `setup` and `update` stop and say how to fix it.
 - A local path is installed as a copy. `update` keeps its local commits on top of the newest release.
   When some conflict with it, `update` saves `main` on a `llm-prompts/conflict-<sha>` branch, keeps only the commits that apply cleanly on `main` and prints how to reapply the rest.
   `update` stashes uncommitted edits and untracked files while it syncs and restores them after. When they would not apply on the synced main, main stays at its version with the edits in place, and `update` holds that source. Edits that change while it syncs stay in the stash, and `update` prints how to reapply them.

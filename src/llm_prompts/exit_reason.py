@@ -24,6 +24,7 @@ Reason = Literal[
     "tool_install_failed",
     "tool_unstartable",
     "installed_edits",
+    "source_migration_failed",
     "tool_release_lookup_failed",
     "held_source_needs_install",
     "no_installed_agents",

@@ -14,6 +14,7 @@ import tempfile
 import tomllib
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse, urlunparse
 
 from . import home
 from .exit_reason import ExitReason
@@ -21,7 +22,6 @@ from .setup import (
     GIT_TIMEOUT,
     _dist_infos,
     _extract_git_url,
-    _inline_ref,
     _normalize_origin,
     config_path,
     package_name,
@@ -30,6 +30,8 @@ from .setup import (
 
 CLONE_TIMEOUT = 2 * GIT_TIMEOUT
 _MAX_EDITS_SHOWN = 3
+_REF_FIX = "Set ref to a branch, tag or commit in the repository, then rerun."
+_STRING_VALUE = r"""(?:"(?:[^"\\\n]|\\.)*"|'[^'\n]*')"""
 
 
 def clones_dir() -> Path:
@@ -49,10 +51,6 @@ def _git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
 
 def _warn(name: str, message: str) -> None:
     print(f"[{name}] {message}", file=sys.stderr)
-
-
-def _keep_git_source(name: str, reason: str) -> None:
-    _warn(name, f"{reason}. Keeping its git source.")
 
 
 def _edited_files(dist_info: Path) -> list[str]:
@@ -108,8 +106,40 @@ def _is_taken(path: Path) -> bool:
     return path.exists() and not (path.is_dir() and not any(path.iterdir()))
 
 
-def _clone(name: str, git_url: str, dest: Path) -> bool:
-    """Clone ``git_url`` to ``dest`` at its highest release tag, and return whether it worked."""
+def _ref_commit(repo: Path, ref: str) -> str | None:
+    """Return the commit ``ref``, a remote branch, tag or commit, names in ``repo``, or None if it names none."""
+    for target in (f"refs/remotes/origin/{ref}", ref):
+        result = _git(repo, "rev-parse", "--verify", "--quiet", f"{target}^{{commit}}")
+        if result.returncode == 0:
+            return result.stdout.strip()
+    return None
+
+
+def _follow_ref(clone: Path, ref: str) -> str | None:
+    """Check out ``ref`` in a reused clone that holds no work of its own, and return why it could not, if it could not."""
+    if (commit := _ref_commit(clone, ref)) is None:
+        return f"its ref {ref} is not in {clone}. Fetch it there, or {_REF_FIX[0].lower()}{_REF_FIX[1:]}"
+    if _git(clone, "rev-parse", "HEAD").stdout.strip() == commit:
+        return None
+    status = _git(clone, "status", "--porcelain")
+    if (
+        status.returncode
+        or status.stdout.strip()
+        or _git(
+            clone, "rev-list", "-n1", "HEAD", "--not", "--remotes", "--tags"
+        ).stdout.strip()
+        or _git(clone, "reset", "--hard", "--quiet", commit).returncode
+    ):
+        return f"{clone} holds work of its own. Check out {ref} in {clone}, then rerun."
+    return None
+
+
+def _clone(git_url: str, dest: Path, ref: str) -> str | None:
+    """Clone ``git_url`` to ``dest`` at ``ref``, else at its highest release tag, and return why it failed and how to fix it, if it did."""
+    reach = (
+        "Check that git can reach its repository, or clone it to "
+        f"{dest} yourself{f' and check out {ref}' if ref else ''}, then rerun."
+    )
     dest.parent.mkdir(parents=True, exist_ok=True)
     try:
         result = subprocess.run(
@@ -122,14 +152,20 @@ def _clone(name: str, git_url: str, dest: Path) -> bool:
         )
     except subprocess.TimeoutExpired:
         shutil.rmtree(dest, ignore_errors=True)
-        _keep_git_source(name, f"clone took longer than {CLONE_TIMEOUT} seconds")
-        return False
+        return f"clone took longer than {CLONE_TIMEOUT} seconds. {reach}"
     except OSError:
-        _keep_git_source(name, "clone failed")
-        return False
+        return f"clone failed. {reach}"
     if result.returncode != 0:
-        _keep_git_source(name, "clone failed")
-        return False
+        return f"clone failed. {reach}"
+    if ref:
+        commit = _ref_commit(dest, ref)
+        if (
+            commit is None
+            or _git(dest, "reset", "--hard", "--quiet", commit).returncode
+        ):
+            shutil.rmtree(dest, ignore_errors=True)
+            return f"its ref {ref} is not in the clone. {_REF_FIX}"
+        return None
     releases = {
         version: tag
         for tag in _git(dest, "tag", "--list", "v*").stdout.split()
@@ -137,29 +173,38 @@ def _clone(name: str, git_url: str, dest: Path) -> bool:
     }
     if releases:
         _git(dest, "reset", "--hard", "--quiet", releases[max(releases)])
-    return True
+    return None
 
 
-def _repoint(text: str, name: str, source: str) -> str | None:
-    """Return the config ``text`` with tool ``name``'s source set to ``source``, or ``None`` if only a change to anything else would do it."""
+def _repoint(text: str, name: str, source: str, ref: str | None = None) -> str | None:
+    """Return the config ``text`` with tool ``name``'s source set to ``source`` and any ``ref`` set, or ``None`` if only a change to anything else would do it."""
+    newline = "\r\n" if "\r\n" in text else "\n"
     blocks = re.split(r"(?m)^(?=\[)", text)
     for index, block in enumerate(blocks):
         if block.startswith("[[tools]]") and re.search(
             rf"""(?m)^name\s*=\s*["']{re.escape(name)}["']\s*(?:#.*)?$""", block
         ):
+            ref_line = re.compile(rf"(?m)^(ref\s*=\s*){_STRING_VALUE}")
+            if ref and ref_line.search(block):
+                block = ref_line.sub(lambda match: f'{match[1]}"{ref}"', block, count=1)
+                added = ""
+            else:
+                added = f'{newline}ref = "{ref}"' if ref else ""
             blocks[index], count = re.subn(
-                r"""(?m)^(source\s*=\s*)(?:"(?:[^"\\\n]|\\.)*"|'[^'\n]*')""",
-                lambda match: f'{match[1]}"{source}"',
+                rf"(?m)^(source\s*=\s*){_STRING_VALUE}",
+                lambda match, added=added: f'{match[1]}"{source}"{added}',
                 block,
                 count=1,
             )
             if count:
-                return _checked("".join(blocks), text, name, source)
+                return _checked("".join(blocks), text, name, source, ref)
     return None
 
 
-def _checked(edited: str, original: str, name: str, source: str) -> str | None:
-    """Return ``edited`` if it parses as ``original`` with only tool ``name``'s source changed, else ``None``."""
+def _checked(
+    edited: str, original: str, name: str, source: str, ref: str | None
+) -> str | None:
+    """Return ``edited`` if it parses as ``original`` with only tool ``name``'s source changed and any ``ref`` added, else ``None``."""
     try:
         expected = tomllib.loads(original)
         actual = tomllib.loads(edited)
@@ -168,6 +213,8 @@ def _checked(edited: str, original: str, name: str, source: str) -> str | None:
     for tool in expected.get("tools", []):
         if tool.get("name") == name:
             tool["source"] = source
+            if ref:
+                tool["ref"] = ref
     return edited if actual == expected else None
 
 
@@ -185,13 +232,8 @@ def _write_config(text: str) -> None:
 
 
 def _migratable(tool: dict[str, Any]) -> bool:
-    """Return whether ``tool`` has a git source that follows releases."""
-    source = str(tool.get("source", ""))
-    return (
-        _extract_git_url(source) is not None
-        and not tool.get("ref")
-        and not _inline_ref(source)
-    )
+    """Return whether ``tool`` has a git source."""
+    return _extract_git_url(str(tool.get("source", ""))) is not None
 
 
 def block_on_installed_edits(
@@ -229,8 +271,8 @@ def block_on_installed_edits(
 def migrate(tools: list[dict[str, Any]], *, dry_run: bool = False) -> bool:
     """Clone each git-sourced tool into the clones directory and point its config ``source`` at the clone.
 
-    A tool is left on its git source when it follows a ref, when the clone's folder holds anything but a clone of the same repository,
-    or when the clone or the config edit fails. An existing clone is reused as it is.
+    A clone of a source with a ref checks out that ref, and the config keeps the ref in ``ref`` so updates follow it.
+    An existing clone of the same repository is reused as it is. Every tool that can migrate does, then the run stops if any could not.
 
     Args:
         tools: The configured tools.
@@ -238,35 +280,62 @@ def migrate(tools: list[dict[str, Any]], *, dry_run: bool = False) -> bool:
 
     Returns:
         True if the config file changed.
+
+    Raises:
+        ExitReason: When a tool's folder holds anything but a clone of its repository, or its clone or config edit fails.
     """
     if not any(_migratable(tool) for tool in tools):
         return False
     text = config_path().read_bytes().decode("utf-8")
     changed = False
+    failures: list[str] = []
     for tool in tools:
         if not _migratable(tool):
             continue
         name, source = str(tool["name"]), str(tool["source"])
-        git_url = str(_extract_git_url(source))
+        parsed = urlparse(str(_extract_git_url(source)))
+        path, _, inline = parsed.path.partition("@")
+        git_url = urlunparse(parsed._replace(path=path))
+        ref = inline or str(tool.get("ref") or "")
+        added = inline if inline and inline != tool.get("ref") else None
         dest = clones_dir() / name
         new_source = home.tilde(dest)
+        if parsed.fragment:
+            failures.append(
+                f"[{name}] its source ends in #{parsed.fragment}, which a clone cannot keep. "
+                f"Clone it to {dest} yourself and point its source at the folder it names, then rerun."
+            )
+            continue
         if dry_run:
             print(f'[{name}] would clone it to {dest} and set source = "{new_source}"')
             continue
         if _is_taken(dest):
             if not _same_origin(dest, git_url):
-                _keep_git_source(name, f"{dest} is not a clone of its repository")
+                failures.append(
+                    f"[{name}] {dest} is not a clone of its repository. "
+                    f"Move {dest} away, or point its source at a clone, then rerun."
+                )
+                continue
+            if ref and (failure := _follow_ref(dest, ref)):
+                failures.append(f"[{name}] {failure}")
                 continue
             print(f"[{name}] reusing the clone at {dest}")
-        elif _clone(name, git_url, dest):
-            print(f"[{name}] cloned it to {dest}")
-        else:
+        elif failure := _clone(git_url, dest, ref):
+            failures.append(f"[{name}] {failure}")
             continue
-        if (repointed := _repoint(text, name, new_source)) is None:
-            _keep_git_source(name, f"could not edit its source line in {config_path()}")
+        else:
+            print(f"[{name}] cloned it to {dest}")
+        if (repointed := _repoint(text, name, new_source, added)) is None:
+            ref_hint = f' and ref = "{added}"' if added else ""
+            failures.append(
+                f"[{name}] could not edit its source line in {config_path()}. "
+                f'Set source = "{new_source}"{ref_hint} there, then rerun.'
+            )
             continue
         text, changed = repointed, True
         print(f'[{name}] set source = "{new_source}" in {config_path()}')
     if changed:
         _write_config(text)
+    if failures:
+        raise ExitReason("source_migration_failed", "\n".join(failures))
     return changed
