@@ -27,7 +27,6 @@ from .home import set_root
 from .install import AGENT_CLASSES, REMOVED_AGENTS, prompts_dir, user_binary
 from .network import run_with_retries, stderr_text
 from .setup import (
-    _RELEASE_TAG,
     _UPDATE_INSTRUCTION,
     CHECK_ATTEMPTS,
     CHECK_TIMEOUT,
@@ -37,9 +36,6 @@ from .setup import (
     _commit_subjects_between,
     _extract_git_url,
     _format_update_message,
-    _latest_release_tag,
-    _remote_changes,
-    _remote_head,
     _uv_tools_dir,
     release_notes,
     release_version,
@@ -71,7 +67,6 @@ _HELD_CAUSES = {
     "copy_blocked": "a worktree copy is blocked",
     "record_locked": "another contribute run holds the worktree record",
     "record_corrupt": "the worktree record is corrupt",
-    "tool_release_lookup_failed": "could not list release tags",
     "held_source_needs_install": "a full install would fetch a held source",
     "tool_install_failed": "the install failed",
     "size_guard_failed": "a prompt is over its size limit",
@@ -302,60 +297,15 @@ def _get_installed_version(
     return installed[1], tag, vcs_info.get("requested_revision") == tag
 
 
-def _get_installed_revision(package_name: str) -> str | None:
-    """Get the ref a uv tool env's git install was requested at, if any."""
-    installed = _get_installed_dist(package_name)
-    if not installed:
-        return None
-    vcs_info = json.loads(installed[0].read_text(encoding="utf-8")).get("vcs_info", {})
-    revision: str | None = vcs_info.get("requested_revision")
-    return revision
+# Update prompts/shared/rules/hooks-llm-prompts.md if this message text changes.
+_GIT_SOURCE_NOTE = "its source is a git URL. The next update moves it to a clone."
 
 
-def _remote_source_messages(
-    name: str, source: str, ref: str | None = None
-) -> list[str]:
-    """Return update-availability messages for a remote git source.
-
-    Args:
-        name: The tool name.
-        source: The configured source.
-        ref: A ref to follow instead of the latest release tag.
-
-    Returns:
-        Message lines describing available updates, or an empty list.
-    """
-    git_url = _extract_git_url(source)
-    if not git_url:
+def _remote_source_messages(name: str, source: str) -> list[str]:
+    """Return the note that the next update moves a git source to a clone, or nothing for any other source."""
+    if _extract_git_url(source) is None:
         return []
-
-    installed_commit = _get_installed_commit(name)
-    if not installed_commit:
-        return [f"[{name}] not installed (run `llm-prompts setup` first)"]
-
-    release = None if ref else _latest_release_tag(git_url)
-    remote_commit = release[1] if release else _remote_head(git_url, ref)
-    if remote_commit is None or remote_commit == installed_commit:
-        return []
-
-    subjects, changelog = _remote_changes(
-        git_url, installed_commit, remote_commit, read_changelog=bool(release)
-    )
-    if subjects == []:
-        return []
-    if release:
-        revision = _get_installed_revision(name)
-        installed = revision if revision and _RELEASE_TAG.fullmatch(revision) else None
-        return _format_update_message(
-            name,
-            subjects,
-            release=(installed or installed_commit[:8], release[0]),
-            changelog=_changelog_url(git_url, release[0]),
-            sections=release_notes(changelog, installed or "", release[0]),
-        )
-    return _format_update_message(
-        name, subjects, installed_commit[:8], remote_commit[:8]
-    )
+    return [f"[{name}] {_GIT_SOURCE_NOTE}"]
 
 
 def _source_identity(entry: dict[str, Any], kind: str = "tool") -> list[str]:
@@ -1162,7 +1112,7 @@ def _collect_update_messages(
                 _previous_source_messages, _source_identity(tool), *previous
             )
         else:
-            check = partial(_remote_source_messages, name, source, tool.get("ref"))
+            check = partial(_remote_source_messages, name, source)
         checks.append(partial(_update_check_or_failure, _source_identity(tool), check))
     for plugin in plugins:
         name = str(plugin.get("name", ""))
@@ -1179,7 +1129,7 @@ def _collect_update_messages(
     messages: list[str] = []
     for result in _run_parallel_ordered(checks):
         messages.extend(result)
-    if messages:
+    if any(not m.endswith(f"] {_GIT_SOURCE_NOTE}") for m in messages):
         messages.append(_UPDATE_INSTRUCTION)
     return messages
 

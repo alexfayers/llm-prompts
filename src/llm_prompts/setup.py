@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import contextlib
-import functools
 import hashlib
 import json
 import os
@@ -12,7 +11,6 @@ import shlex
 import shutil
 import subprocess
 import sys
-import tempfile
 import tomllib
 from collections.abc import Callable, Collection, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
@@ -42,14 +40,12 @@ _DEFAULT_CONFIG = """\
 # Run `llm-prompts setup` to install all tools into one shared environment.
 
 # Each [[tools]] entry is a package to install.
-# `source` can be:
-#   - A local path (~/git/pkg or /abs/path) - installed from the checkout. install.sh and
-#     `setup` clone each tool below into ~/.llm-prompts/<name> when it is missing.
-#   - A git URL (e.g. "git+https://github.com/user/repo.git"). `setup` clones it into
-#     ~/.llm-prompts/<name> and replaces `source` with that path.
+# `source` is a local path (~/git/pkg or /abs/path), installed from the checkout.
+# install.sh and `setup` clone each tool below into ~/.llm-prompts/<name> when it is
+# missing. `setup` also moves a git URL source from an older config to such a clone.
 #
-# A git source installs its latest stable release tag (vX.Y.Z), or HEAD if it has
-# none. Set `ref = "main"` (a branch, tag or commit) on an entry to follow that instead.
+# A clone follows its latest stable release tag (vX.Y.Z). Set `ref = "main"`
+# (a branch, tag or commit) on an entry to follow that instead.
 #
 # A local-path entry can set `test = "just test"`. `llm-prompts update` runs it in
 # the checkout after rebasing or replaying local commits or changing main by copying
@@ -184,46 +180,6 @@ def _remote_head(git_url: str, ref: str | None) -> str | None:
 _RELEASE_TAG = re.compile(r"v(\d+)\.(\d+)\.(\d+)")
 
 
-def _latest_release_tag(git_url: str) -> tuple[str, str] | None:
-    """Return the highest stable ``vX.Y.Z`` tag of a remote and its commit, via ls-remote.
-
-    Args:
-        git_url: The remote git URL to query.
-
-    Returns:
-        The tag name and the commit it points at (the peeled commit for an
-        annotated tag), or ``None`` if the remote has no stable ``v*`` tag.
-
-    Raises:
-        subprocess.CalledProcessError: If ``git ls-remote`` exits non-zero.
-    """
-    result = run_with_retries(
-        ["git", "ls-remote", "--tags", git_url, "v*"],
-        capture_output=True,
-        text=True,
-        check=True,
-        attempts=CHECK_ATTEMPTS,
-        timeout=CHECK_TIMEOUT,
-    )
-    releases: dict[str, str] = {}
-    for line in result.stdout.splitlines():
-        sha, _, ref = line.partition("\t")
-        tag = ref.removeprefix("refs/tags/")
-        if tag.endswith("^{}"):
-            releases[tag.removesuffix("^{}")] = sha
-        else:
-            releases.setdefault(tag, sha)
-    versions = {
-        tuple(map(int, match.groups())): tag
-        for tag in releases
-        if (match := _RELEASE_TAG.fullmatch(tag))
-    }
-    if not versions:
-        return None
-    tag = versions[max(versions)]
-    return tag, releases[tag]
-
-
 def release_version(tag: str) -> tuple[int, ...] | None:
     """Return the version numbers of a stable ``vX.Y.Z`` tag, or ``None`` for any other tag."""
     match = _RELEASE_TAG.fullmatch(tag)
@@ -315,71 +271,6 @@ def _commit_subjects_between(
     return [_commit_entry(lines) for lines in messages if lines]
 
 
-def _remote_changes(
-    git_url: str, from_sha: str, to_sha: str, read_changelog: bool = False
-) -> tuple[list[str] | None, str]:
-    """Get commit subjects between two SHAs, and the CHANGELOG at ``to_sha``, by cloning a remote into a temp dir.
-
-    Uses a blobless, no-checkout partial clone, so the path-limited ``git log``
-    reads only local trees. Any failure (git missing, clone/log error, timeout) degrades to ``None`` rather
-    than raising, so the caller can fall back to a bare message.
-
-    Args:
-        git_url: The remote git URL to clone.
-        from_sha: The exclusive lower-bound commit.
-        to_sha: The inclusive upper-bound commit.
-        read_changelog: Whether to read CHANGELOG.md at ``to_sha``.
-
-    Returns:
-        The subject lines newest-first, or ``None`` on any failure, and the
-        CHANGELOG text, or "" when not read or missing.
-    """
-    if not shutil.which("git"):
-        print(
-            f"Warning: git not available; skipping commit subjects for {git_url}",
-            file=sys.stderr,
-        )
-        return None, ""
-    try:
-        with tempfile.TemporaryDirectory() as tmp:
-            result = run_with_retries(
-                ["git", "clone", "--filter=blob:none", "--no-checkout", git_url, tmp],
-                capture_output=True,
-                text=True,
-                check=False,
-                timeout=GIT_TIMEOUT,
-            )
-            if result.returncode != 0:
-                print(
-                    f"Warning: could not clone {git_url} for commit subjects",
-                    file=sys.stderr,
-                )
-                return None, ""
-            subjects = _commit_subjects_between(
-                Path(tmp), from_sha, to_sha, SHIPPED_PATHS
-            )
-            if not read_changelog:
-                return subjects, ""
-            try:
-                changelog = run_with_retries(
-                    ["git", "-C", tmp, "show", f"{to_sha}:CHANGELOG.md"],
-                    capture_output=True,
-                    text=True,
-                    timeout=GIT_TIMEOUT,
-                ).stdout
-            except subprocess.TimeoutExpired:
-                changelog = ""
-            return subjects, changelog
-    except subprocess.TimeoutExpired:
-        print(
-            f"Warning: timed out cloning {git_url} for commit subjects",
-            file=sys.stderr,
-        )
-        return None, ""
-    except Exception:
-        return None, ""
-
-
 def _run_parallel_ordered[T](callables: list[Callable[[], T]]) -> list[T]:
     """Run each callable concurrently, preserving submission order in the result.
 
@@ -395,59 +286,18 @@ def _run_parallel_ordered[T](callables: list[Callable[[], T]]) -> list[T]:
         return list(executor.map(lambda fn: fn(), callables))
 
 
-@functools.cache
-def _fetch_remote_pyproject(git_url: str) -> dict[str, Any] | None:
-    """Shallow-clone a remote git source and return its parsed pyproject.toml, or None."""
-    if not shutil.which("git"):
-        print(
-            f"Warning: git not available; skipping overlay inference for {git_url}",
-            file=sys.stderr,
-        )
+def _read_pyproject(tool: dict[str, Any]) -> dict[str, Any] | None:
+    """Return the parsed pyproject.toml of a tool's local source, or None for any other source."""
+    source = str(tool.get("source", ""))
+    if not _is_local_path(source):
+        return None
+    pyproject = _expand(source) / "pyproject.toml"
+    if not pyproject.exists():
         return None
     try:
-        with tempfile.TemporaryDirectory() as tmp:
-            result = run_with_retries(
-                ["git", "clone", "--depth", "1", git_url, tmp],
-                capture_output=True,
-                text=True,
-                check=False,
-                timeout=GIT_TIMEOUT,
-            )
-            if result.returncode != 0:
-                print(
-                    f"Warning: could not clone {git_url} for overlay inference",
-                    file=sys.stderr,
-                )
-                return None
-            pyproject = Path(tmp) / "pyproject.toml"
-            if not pyproject.exists():
-                return None
-            return tomllib.loads(pyproject.read_text(encoding="utf-8"))
-    except subprocess.TimeoutExpired:
-        print(
-            f"Warning: timed out cloning {git_url} for overlay inference",
-            file=sys.stderr,
-        )
-        return None
+        return tomllib.loads(pyproject.read_text(encoding="utf-8"))
     except Exception:
         return None
-
-
-def _read_pyproject(tool: dict[str, Any]) -> dict[str, Any] | None:
-    """Return the parsed pyproject.toml for a tool's source, local or remote."""
-    source = str(tool.get("source", ""))
-    if _is_local_path(source):
-        pyproject = _expand(source) / "pyproject.toml"
-        if not pyproject.exists():
-            return None
-        try:
-            return tomllib.loads(pyproject.read_text(encoding="utf-8"))
-        except Exception:
-            return None
-    git_url = _extract_git_url(source)
-    if git_url:
-        return _fetch_remote_pyproject(git_url)
-    return None  # unrecognised source: inference not supported, use explicit fields
 
 
 def _pyproject_stamp_path() -> Path:
@@ -636,7 +486,6 @@ class SharedEnv(NamedTuple):
 def _build_commands(
     tools: list[dict[str, Any]],
     changed_local: set[str],
-    pins: Mapping[str, str] | None = None,
     hold: Collection[str] = (),
 ) -> SharedEnv:
     """Build the commands for the uv tool env owned by the first tool.
@@ -645,7 +494,6 @@ def _build_commands(
         tools: The configured tools; the first owns the env and the rest are
             members installed alongside it.
         changed_local: Names of local tools whose upgrade must rebuild them.
-        pins: Tool names mapped to the ref their install source is pinned to.
         hold: Names of sources the upgrade must not reinstall.
 
     Returns:
@@ -658,9 +506,7 @@ def _build_commands(
     scripts = {package_name(tool): _script_names(tool) for tool in tools}
     return SharedEnv(
         name,
-        _build_install_cmd(
-            owner, members, [n for n in member_names if scripts[n]], pins or {}
-        ),
+        _build_install_cmd(owner, members, [n for n in member_names if scripts[n]]),
         _build_upgrade_cmd(
             name,
             member_names,
@@ -680,17 +526,11 @@ def _build_install_cmd(
     owner: dict[str, Any],
     members: list[dict[str, Any]],
     executable_members: list[str],
-    pins: Mapping[str, str],
 ) -> list[str]:
     """Build a full install command."""
-
-    def source(tool: dict[str, Any]) -> str:
-        pin = pins.get(str(tool["name"]))
-        return _install_source(str(tool["source"])) + (f"@{pin}" if pin else "")
-
-    cmd = ["uv", "tool", "install", source(owner)]
+    cmd = ["uv", "tool", "install", _install_source(str(owner["source"]))]
     for member in members:
-        cmd.extend(["--with", source(member)])
+        cmd.extend(["--with", _install_source(str(member["source"]))])
     if executable_members:
         cmd.extend(["--with-executables-from", ",".join(executable_members)])
     for package in [owner, *members]:
@@ -767,75 +607,15 @@ def source_state(source: str) -> str:
     return _checkout_state(_expand(source), include_prompts=True) or "unreadable"
 
 
-def _install_pins(
-    tools: list[dict[str, Any]],
-    hold: Collection[str] = (),
-    held: dict[str, Reason] | None = None,
-) -> dict[str, str]:
-    """Return the ref each remote tool installs at: its configured ref, else its latest release tag.
-
-    Tools without a ref and without release tags install the remote's HEAD, and
-    are left out. So are local tools and sources that already name a ref.
-    A held tool stays at its installed commit, else its installed ref.
-
-    Args:
-        tools: The configured tools.
-        hold: Names of tools to keep at their installed commits.
-        held: When given, collects each installed tool whose release tags could
-            not be listed, which then stays at its installed commit instead of
-            stopping the run.
-
-    Returns:
-        Tool names mapped to the ref to pin their install source to.
-    """
-    from .cli import _get_installed_commit, _get_installed_revision
-
-    pins: dict[str, str] = {}
-    for tool in tools:
-        git_url = _extract_git_url(str(tool.get("source", "")))
-        if not git_url or "@" in urlparse(git_url).path:
-            continue
-        name = str(tool["name"])
-        if name in hold and (
-            commit := _get_installed_commit(name) or _get_installed_revision(name)
-        ):
-            pins[name] = commit
-            continue
-        if ref := tool.get("ref"):
-            pins[name] = str(ref)
-            continue
-        try:
-            release = _latest_release_tag(git_url)
-        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
-            print(f"[{tool['name']}] Could not list release tags.", file=sys.stderr)
-            if held is None or not (
-                commit := _get_installed_commit(name) or _get_installed_revision(name)
-            ):
-                raise ExitReason("tool_release_lookup_failed") from None
-            held[name] = "tool_release_lookup_failed"
-            pins[name] = commit
-            continue
-        if release:
-            pins[name] = release[0]
-    return pins
-
-
-def _pins_drifted(pins: Mapping[str, str]) -> bool:
-    """Check if any pinned tool is installed at a different ref."""
-    from .cli import _get_installed_revision
-
-    return any(_get_installed_revision(name) != ref for name, ref in pins.items())
-
-
 def _normalize_origin(source: str) -> str:
     """Return a source or installed url in a form that equal origins share."""
     if source.startswith("file://"):
         return str(Path(unquote(urlparse(source).path)).resolve())
     if _is_local_path(source):
         return str(_expand(source))
-    parsed = urlparse(source.removeprefix("git+"))
+    parsed = urlparse(source)
     host = parsed.netloc.rpartition("@")[2]
-    path = parsed.path.partition("@")[0].rstrip("/").removesuffix(".git")
+    path = parsed.path.rstrip("/").removesuffix(".git")
     return f"{parsed.scheme}://{host}{path}"
 
 
@@ -859,39 +639,14 @@ def _installed_direct_url(env_name: str, package: str) -> dict[str, Any] | None:
     return None
 
 
-def _inline_ref(source: str) -> str | None:
-    """Return the ref a git source names after its ``@``, if any."""
-    if _extract_git_url(source) is None:
-        return None
-    return urlparse(source.removeprefix("git+")).path.partition("@")[2] or None
-
-
-def _sources_drifted(
-    env_name: str, tools: list[dict[str, Any]], pins: Mapping[str, str]
-) -> bool:
-    """Check if any tool is installed from a different source or ref than configured.
-
-    Args:
-        env_name: The shared uv tool env.
-        tools: The configured tools.
-        pins: Tool names mapped to the ref their install source is pinned to.
-
-    Returns:
-        True if an installed origin or requested ref differs from the configured one,
-        where a tool without a configured ref is expected at the remote's HEAD.
-    """
-    for tool in tools:
-        source = str(tool["source"])
-        installed = _installed_direct_url(env_name, package_name(tool))
-        if installed is None:
-            continue
-        if _normalize_origin(installed["url"]) != _normalize_origin(source):
-            return True
-        vcs_info = installed.get("vcs_info")
-        ref = _inline_ref(source) or pins.get(str(tool["name"]))
-        if vcs_info is not None and vcs_info.get("requested_revision") != ref:
-            return True
-    return False
+def _sources_drifted(env_name: str, tools: list[dict[str, Any]]) -> bool:
+    """Check if any tool is installed from a different source than configured."""
+    return any(
+        (installed := _installed_direct_url(env_name, package_name(tool))) is not None
+        and _normalize_origin(installed["url"])
+        != _normalize_origin(str(tool["source"]))
+        for tool in tools
+    )
 
 
 def _git_dependencies(tools: list[dict[str, Any]]) -> list[str]:
@@ -1365,8 +1120,8 @@ def _validate_paths(tools: list[dict[str, Any]]) -> list[str]:
                 )
         elif _extract_git_url(source) is None:
             errors.append(
-                f"[{tool.get('name')}] Source must be a local path or git URL "
-                f"(PyPI sources are not currently supported): {source}"
+                f"[{tool.get('name')}] Source must be a local path "
+                f"(an old git URL source moves to a clone on update): {source}"
             )
     return [redact_credentials(error) for error in errors]
 
@@ -1458,15 +1213,12 @@ def run_setup(
         dry_run: Print commands without running them.
         force_reinstall: Names of tools whose change must skip the upgrade path
             and run a full reinstall.
-        hold: Names of remote sources to keep at their installed commits. A held
-            tool installed at a tag or branch gets a full install pinned at its
-            commit, since uv cannot upgrade it offline. A run that needs a full
-            install stops instead when it would fetch a held git dependency
-            that is not a configured tool, or a held tool with no installed commit.
+        hold: Names of sources whose update check failed. The upgrade does not
+            reinstall them, and a run that needs a full install stops instead
+            when it would fetch a held git dependency that is not a configured tool.
         held: When given, collects each source or env the run left at its
-            installed version, instead of stopping on a release-tag lookup
-            failure, a full install that would fetch a held source, or a failed
-            install that leaves the old env able to start.
+            installed version, instead of stopping on a full install that would
+            fetch a held source, or a failed install that leaves the old env able to start.
 
     Returns:
         True if any packages were upgraded or installed.
@@ -1485,6 +1237,13 @@ def run_setup(
     clones.block_on_installed_edits(tools, dry_run=dry_run)
     if clones.migrate(tools, dry_run=dry_run):
         tools = _load_config()
+    if dry_run:
+        tools = [
+            {**tool, "source": _clone_source(str(tool["name"]))}
+            if _extract_git_url(str(tool["source"]))
+            else tool
+            for tool in tools
+        ]
 
     _require_uv()
     if tool_filter:
@@ -1496,26 +1255,17 @@ def run_setup(
     force_reinstall = {package_names.get(n, n) for n in force_reinstall}
 
     changed_local = detect_changed_local_tools(tools)
-    pins = _install_pins(tools, hold, held)
     hold = {*hold, *(held or {})}
-    env = _build_commands(tools, changed_local, pins, hold)
+    env = _build_commands(tools, changed_local, hold)
     with _last_good(env, dry_run=dry_run) as keep_env:
         name = env.name
         unheld = [tool for tool in tools if tool["name"] not in hold]
-        # shortcut: a held tool pinned to a non-sha ref holds its whole env, upgrade when envs hold per tool.
-        held_unpinned = {
-            n
-            for n, pin in pins.items()
-            if n in hold and not re.fullmatch(r"[0-9a-f]{40}", pin)
-        }
 
         changed = False
         needs_install = (
             name in force_reinstall
             or any(member in force_reinstall for member in env.members)
-            or bool(held_unpinned)
-            or _pins_drifted(pins)
-            or _sources_drifted(name, unheld, pins)
+            or _sources_drifted(name, unheld)
         )
         if not needs_install:
             print(f"\n[{name}] {' '.join(env.upgrade_cmd)}")
@@ -1545,8 +1295,7 @@ def run_setup(
                 package_names.values()
             )
             held_fetches = sorted(
-                {n for n in hold if _canonical_name(n) in git_dependencies}
-                | held_unpinned
+                n for n in hold if _canonical_name(n) in git_dependencies
             )
         if held_fetches:
             print(

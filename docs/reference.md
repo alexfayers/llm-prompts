@@ -47,9 +47,9 @@ ref = "main"        # optional: follow a branch, tag or commit instead of releas
 test = "just test"  # optional, local checkouts: run after update rebases local commits
 ```
 
-- `source` is a local path or a `git+` URL. `install.sh` clones each tool into `~/.llm-prompts/<name>` at its newest `vX.Y.Z` tag, and the starter config lists those clones. `setup` clones a listed clone that is missing. Both clone from `$LLM_PROMPTS_REPO_BASE/<repo>.git` when it is set, else from `https://github.com/fayers-ai`. A `git+` source installs its newest `vX.Y.Z` tag.
-- `setup` and `update` clone a `git+` source into `~/.llm-prompts/<name>` and point `source` at the clone. A clone of a source with a `ref`, or an `@ref` in its URL, checks out that ref, and `ref` keeps it following that branch, tag or commit.
-- When a `git+` source cannot move to a clone, `setup` and `update` stop and say how to fix it.
+- `source` is a local path. `install.sh` clones each tool into `~/.llm-prompts/<name>` at its newest `vX.Y.Z` tag, and the starter config lists those clones. `setup` clones a listed clone that is missing. Both clone from `$LLM_PROMPTS_REPO_BASE/<repo>.git` when it is set, else from `https://github.com/fayers-ai`.
+- `setup` and `update` move a git URL source from an older config to a clone in `~/.llm-prompts/<name>` and point `source` at the clone. A clone of a source with a `ref`, or an `@ref` in its URL, checks out that ref, and `ref` keeps it following that branch, tag or commit.
+- When a git URL source cannot move to a clone, `setup` and `update` stop and say how to fix it.
 - A local path is installed as a copy. `update` keeps its local commits on top of the newest release.
   When some conflict with it, `update` saves `main` on a `llm-prompts/conflict-<sha>` branch, keeps only the commits that apply cleanly on `main` and prints how to reapply the rest.
   `update` stashes uncommitted edits and untracked files while it syncs and restores them after. When they would not apply on the synced main, main stays at its version with the edits in place, and `update` holds that source. Edits that change while it syncs stay in the stash, and `update` prints how to reapply them.
