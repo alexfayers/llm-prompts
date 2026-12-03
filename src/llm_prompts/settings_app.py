@@ -22,7 +22,7 @@ from .config_edit import LoadedConfig, load_doc, save_doc
 from .exit_reason import ExitReason
 from .settings import SETTINGS, Setting, config_problems
 from .setup import config_errors, config_path
-from .tool_settings import Tool, ToolSetting, shown, value_text
+from .tool_settings import Tool, ToolSetting, shown, toml_text, value_text
 
 
 def _widget_id(setting: Setting) -> str:
@@ -388,11 +388,13 @@ def _tool_widget(
 
 def _list_text(setting: ToolSetting, items: list[Any]) -> str:
     """Return ``items`` as comma-separated TOML values, or as a TOML array when that text would not parse back to them."""
-    text = ", ".join(item if isinstance(item, str) else shown(item) for item in items)
+    text = ", ".join(
+        item if isinstance(item, str) else toml_text(item) for item in items
+    )
     try:
-        return text if setting.parse(text) == items else shown(items)
+        return text if setting.parse(text) == items else toml_text(items)
     except ValueError:
-        return shown(items)
+        return toml_text(items)
 
 
 def _tool_label(setting: ToolSetting, values: dict[str, Any]) -> Label:

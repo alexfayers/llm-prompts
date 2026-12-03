@@ -248,7 +248,12 @@ def shown(value: Any) -> str:
     """Return ``value`` as TOML text with credentials hidden, or ``unset`` for None."""
     if value is None:
         return "unset"
-    return redact_credentials(tomlkit.item(_inline(value)).as_string())
+    return redact_credentials(toml_text(value))
+
+
+def toml_text(value: Any) -> str:
+    """Return ``value`` as one-line TOML text, credentials included."""
+    return str(tomlkit.item(_inline(value)).as_string())
 
 
 def _inline(value: Any) -> Any:

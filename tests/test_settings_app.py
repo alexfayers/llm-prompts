@@ -615,6 +615,23 @@ def test_a_list_input_shows_its_items_as_toml(
     assert asyncio.run(values()) == ["true, false", '["a,b", "c"]']
 
 
+def test_a_list_input_keeps_its_credentials(
+    isolated_config_dir: Path, tmp_path: Path
+) -> None:
+    _write_config(isolated_config_dir, _TOOL)
+    tool_file = tmp_path / "config.toml"
+    tool_file.write_text(
+        'markers = ["https://h/x?token=abc", "a,b"]\n', encoding="utf-8"
+    )
+
+    async def value() -> str:
+        app = SettingsApp(load_doc(), [_tool(tool_file)])
+        async with app.run_test():
+            return app.query_one("#tool-0-2", Input).value
+
+    assert asyncio.run(value()) == '["https://h/x?token=abc", "a,b"]'
+
+
 def test_an_own_config_problem_does_not_block_a_tool_save(
     isolated_config_dir: Path, tmp_path: Path
 ) -> None:
