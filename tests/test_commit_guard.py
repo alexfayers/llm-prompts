@@ -849,15 +849,21 @@ class TestCommitGuard:
         assert hook("PreShell", command="git push") is None
 
     @pytest.mark.parametrize(
-        ("output", "pushes"),
+        ("command", "output", "pushes"),
         [
-            ("diff --git a/a.txt\n+two\n[]\n", True),
-            ('diff --git a/a.txt\n+two\n[\n  {"severity": 2}\n]\n', False),
-            ("[]\ndiff --git a/a.txt\n+two\n", False),
+            ("{f} --scope; {f} <<'JSON'\n[]\nJSON", "+two\n[]\n", True),
+            ("{f} --scope; {f} <<'JSON'\n[]\nJSON", '+two\n[\n  {"s": 2}\n]', False),
+            ("{f} --scope; {f} <<'JSON'\n[]\nJSON", "[]\n+two\n", False),
+            ("{f} --scope >/dev/null; echo '[]'; {f} f.json >/dev/null", "[]", False),
+            ("{f} --scope; {f} f.json >/dev/null", "## Untracked\n[]\n", False),
+            ("{f} --scope; {f} f.json | echo '[]'", "+two\n[]", False),
+            ("echo 'run filter_findings.py --scope'; {f} f.json", "run\n[]", False),
+            ("{f} f.json >/dev/null; echo '[]'", "[]", False),
+            ("{f} f.json | echo '[]'", "[]", False),
         ],
     )
-    def test_a_scope_and_filter_call_in_one_line_both_count(
-        self, hook: RunHook, repo: Path, output: str, pushes: bool
+    def test_only_the_last_filter_call_printing_its_own_brackets_counts(
+        self, hook: RunHook, repo: Path, command: str, output: str, pushes: bool
     ) -> None:
         (repo / "justfile").unlink()
         git = _with_remote(repo)
@@ -865,11 +871,9 @@ class TestCommitGuard:
         (repo / "a.txt").write_text("two", encoding="utf-8")
         subprocess.run([*git, "commit", "-qam", "work"], check=True)
         filter_call = "python3 /skills/pr-review/filter_findings.py"
-        ran(
-            hook,
-            f"{filter_call} --scope; {filter_call} <<'JSON'\n[]\nJSON",
-            tool_result=output,
-        )
+        if command.startswith("{f} f.json"):
+            ran(hook, f"{filter_call} --scope")
+        ran(hook, command.format(f=filter_call), tool_result=output)
         assert (hook("PreShell", command="git push") is None) is pushes
 
     def test_the_push_check_leaves_the_index_unwritten(

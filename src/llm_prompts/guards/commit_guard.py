@@ -58,7 +58,6 @@ _SKIPPED_RUN = (
 _HEREDOC_BODY = re.compile(
     r"(<<-?\s*(['\"]?)(\w+)\2)([^\n]*\n).*?^\t*\3$", re.DOTALL | re.MULTILINE
 )
-_FILTER_FINDINGS = re.compile(r"filter_findings\.py\b['\"]?(?P<args>[^\n|;&<>]*)")
 _UNPARSED_RUN = "\0unparsed"
 _UNPARSED_NOTE = "The test run was not counted: the shell line did not parse (for example, a heredoc). Run the test command alone."
 _BEFORE_RUN = "\0before run"
@@ -939,35 +938,33 @@ class CommitGuard(HooksPlugin):
     def _record_review(
         self, line: str, workspace_roots: list[str], tool_result: str | None
     ) -> None:
-        """Mark the diff each `filter_findings.py --scope` call printed, and store a review receipt where the next filter call on the same diff printed exactly `[]`. A filter call after others in the line counts only as its last command, with `[]` as the output's last line."""
-        calls = [
-            found["args"].split()
-            for found in _FILTER_FINDINGS.finditer(_HEREDOC_BODY.sub(r"\1\4", line))
-        ]
+        """Mark the diff each `filter_findings.py --scope` call printed, and store a review receipt where the next filter call on the same diff is the line's last command, writes its stdout to the tool result, and leaves `[]` as the output's last line."""
         commands = _parse(_HEREDOC_BODY.sub(r"\4", line)) or []
-        indexes = [
-            index
-            for index, cmd in enumerate(commands)
-            if any(word.endswith("filter_findings.py") for word in cmd.words)
-        ]
-        output = (tool_result or "").strip()
         root = _root(workspace_roots)
-        for position, args in enumerate(calls):
-            if "--help" in args or "-h" in args:
-                continue
-            index = indexes[position] if position < len(indexes) else None
-            repo = _repo(
-                root if index is None else effective_cwd(commands, index, root)
+        for index, cmd in enumerate(commands):
+            words = [cmd.name, *cmd.words]
+            script = next(
+                (
+                    position
+                    for position, word in enumerate(words)
+                    if word.endswith("filter_findings.py")
+                ),
+                None,
             )
+            args = [] if script is None else words[script + 1 :]
+            if script is None or "--help" in args or "-h" in args:
+                continue
+            repo = _repo(effective_cwd(commands, index, root))
             if not repo:
                 continue
             key = review_key(repo[0])
             if "--scope" in args:
                 add_review(repo[0], key, REVIEW_SCOPED)
-            elif take_review(repo[0], key, REVIEW_SCOPED) and (
-                output == "[]"
-                if len(calls) == 1
-                else index == len(commands) - 1 and f"\n{output}".endswith("\n[]")
+            elif (
+                take_review(repo[0], key, REVIEW_SCOPED)
+                and index == len(commands) - 1
+                and not cmd.redirect_outputs
+                and (tool_result or "").strip().rsplit("\n", 1)[-1] == "[]"
             ):
                 add_review(repo[0], key)
 
