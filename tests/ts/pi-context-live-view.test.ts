@@ -10,6 +10,7 @@ import { MEMBERS_FILE, Registry, type Run } from "../../src/llm_prompts/prompts/
 delete process.env.PI_CONTEXT_CHILD;
 delete process.env.PI_CACHE_RETENTION;
 
+const PLAIN_PAINT = { fg: (_color: string, text: string) => text, bold: (text: string) => text };
 const run = (patch: Partial<Run> = {}): Run => ({ id: "r1", name: "scout", role: "reader", state: "running", task: "t", startedAt: 1_000, ...patch });
 
 test("the widget follows a background fork's events and clears when it ends", () => {
@@ -170,6 +171,50 @@ test("a fork row with a long command fits in 100 columns and shows the tool with
 	assert.equal(row.length, 100);
 	assert.ok(row.endsWith("..."));
 	assert.equal(plain(view.lines(276_000, undefined, 30)?.[1]), "\u25d0 w-795 [reader \u00b7 sonnet] 4...");
+});
+
+test("a restored team writes its lost members to its run dir, so its lead's widget drops them", () => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "team-"));
+	const file = path.join(dir, MEMBERS_FILE);
+	const registry = new Registry(file);
+	registry.restore([run({ id: "m1", name: "builder", owner: "t" })]);
+	assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")).map((member: Run) => [member.name, member.state]), [["builder", "lost"]]);
+});
+
+test("a fork running for over an hour shows its hours", () => {
+	const registry = new Registry();
+	const view = new LiveView(registry);
+	registry.start(run());
+	assert.match(view.lines(1_000 + 3_725_000)?.[1] ?? "", / 1h02m /);
+});
+
+test("a fork list taller than its row limit collapses until its shortcut expands it", () => {
+	const registry = new Registry();
+	const view = new LiveView(registry);
+	for (let index = 0; index < 9; index++) registry.start(run({ id: `r${index}`, name: `r${index}` }));
+	assert.deepEqual(view.lines(62_000), ["9 forks running: 9 readers \u00b7 ctrl+shift+b expands"]);
+	view.toggle();
+	assert.equal(view.lines(62_000)?.length, 10);
+	view.toggle();
+	assert.equal(view.lines(62_000)?.length, 1);
+});
+
+test("the widget is set only when it shows or hides, and repaints in place in between", () => {
+	const registry = new Registry();
+	const view = new LiveView(registry);
+	const widgets: unknown[] = [];
+	view.bind({ hasUI: true, ui: { setWidget: (_key: string, widget?: unknown) => widgets.push(widget) } } as any);
+	registry.start(run());
+	const count = widgets.length;
+	let repaints = 0;
+	(widgets.at(-1) as any)({ requestRender: () => repaints++ }, PLAIN_PAINT);
+	registry.update("r1", { task: "t2" });
+	view.refresh();
+	assert.equal(widgets.length, count);
+	assert.equal(repaints, 2);
+	registry.update("r1", { state: "done" });
+	assert.equal(widgets.at(-1), undefined);
+	view.release();
 });
 
 test("a team's run dir missing does not stop the registry from updating its runs", () => {

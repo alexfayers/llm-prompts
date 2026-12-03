@@ -25,6 +25,8 @@ const SNIPPET = 60;
 const WATCH_COMMAND = /\bllm-prompts watch\b/;
 const showsUi = (ctx: Pick<ExtensionContext, "hasUI">): boolean => ctx.hasUI && !process.env.PI_CONTEXT_CHILD;
 const CLOCK_MS = 1000;
+/** The most fork rows, not counting the header and summary rows, the widget draws before it collapses to one summary line on its own. */
+const MAX_ROWS = 8;
 
 const short = (text: string, max = SNIPPET): string => {
 	const flat = text.replace(/\s+/g, " ").trim();
@@ -110,7 +112,9 @@ const membersOf = (files: string): Run[] => {
 };
 const elapsed = (ms: number): string => {
 	const seconds = Math.max(0, Math.round(ms / 1000));
-	return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m${String(seconds % 60).padStart(2, "0")}s`;
+	const pad = (count: number) => String(count).padStart(2, "0");
+	if (seconds >= 3600) return `${Math.floor(seconds / 3600)}h${pad(Math.floor(seconds / 60) % 60)}m`;
+	return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m${pad(seconds % 60)}s`;
 };
 
 export class LiveView {
@@ -118,11 +122,15 @@ export class LiveView {
 	private render: (() => void) | undefined;
 	private unbind: (() => void) | undefined;
 	private clock: ReturnType<typeof setInterval> | undefined;
+	/** The mounted widget's TUI, which repaints it in place, its theme and its lines, or undefined while no widget is mounted. */
+	private painted: { tui: { requestRender(): void } | undefined; theme: Paint; lines: string[] } | undefined;
+	private mounted = false;
 
 	private registry: Registry;
 	private modelRegistry: ExtensionContext["modelRegistry"] | undefined;
-	/** Whether the widget shows one summary line in place of the fork rows. */
-	collapsed = false;
+	/** Whether the widget shows one summary line in place of the fork rows, or undefined to collapse only past `MAX_ROWS` rows. */
+	collapsed: boolean | undefined;
+	private tooTall = false;
 	/** The context window shown against each fork's context size, for a run sharing main's model. */
 	window: number | undefined;
 
@@ -188,7 +196,8 @@ export class LiveView {
 			else childrenOf.set(parent, [run]);
 		}
 		const fit = (line: string) => (Number.isFinite(width) ? truncateToWidth(line, width) : line);
-		if (this.collapsed) {
+		this.tooTall = shown.size > MAX_ROWS;
+		if (this.collapsed ?? this.tooTall) {
 			const running = [...shown].filter(isLive);
 			const roles = [...new Set(running.map((run) => run.role))].map((role) => {
 				const count = running.filter((run) => run.role === role).length;
@@ -227,22 +236,36 @@ export class LiveView {
 		if (!showsUi(ctx)) return;
 		this.window = ctx.model?.contextWindow;
 		this.modelRegistry = ctx.modelRegistry;
+		this.mounted = false;
 		this.render = () => {
-			const now = Date.now();
-			ctx.ui.setWidget(
-				WIDGET_KEY,
-				this.visibleRuns()
-					? (_tui, theme) => {
-							const lines = this.lines(now, theme) ?? [];
-							return { render: (width: number) => lines.map((line) => truncateToWidth(line, width)), invalidate: () => undefined };
-						}
-					: undefined,
-			);
+			const visible = Boolean(this.visibleRuns());
+			if (visible !== this.mounted) {
+				this.mounted = visible;
+				this.painted = undefined;
+				ctx.ui.setWidget(
+					WIDGET_KEY,
+					visible
+						? (tui, theme) => {
+								const painted = (this.painted = { tui, theme, lines: this.lines(Date.now(), theme) ?? [] });
+								return { render: (width: number) => painted.lines.map((line) => truncateToWidth(line, width)), invalidate: () => void (painted.lines = this.lines(Date.now(), theme) ?? []) };
+							}
+						: undefined,
+				);
+			} else if (this.painted) {
+				this.painted.lines = this.lines(Date.now(), this.painted.theme) ?? [];
+				this.painted.tui?.requestRender();
+			}
 			this.tick(this.registry.live().length > 0);
 		};
 		this.unbind?.();
 		this.unbind = this.registry.onChange(() => this.render?.());
 		this.render();
+	}
+
+	/** Collapses an expanded fork list or expands a collapsed one, and renders it again. */
+	toggle(): void {
+		this.collapsed = !(this.collapsed ?? this.tooTall);
+		this.refresh();
 	}
 
 	/** Renders the widget again, such as once main has received results. */
@@ -255,6 +278,7 @@ export class LiveView {
 		this.unbind?.();
 		this.unbind = undefined;
 		this.render = undefined;
+		this.painted = undefined;
 		this.tick(false);
 	}
 
@@ -298,9 +322,6 @@ export function registerLiveView(pi: ExtensionAPI, view: LiveView) {
 	pi.on("session_shutdown", () => view.release());
 	pi.registerShortcut(COLLAPSE_SHORTCUT, {
 		description: "Collapse or expand the background fork list",
-		handler: () => {
-			view.collapsed = !view.collapsed;
-			view.refresh();
-		},
+		handler: () => view.toggle(),
 	});
 }
