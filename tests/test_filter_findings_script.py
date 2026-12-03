@@ -7,6 +7,7 @@ import io
 import json
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -144,3 +145,51 @@ def test_scope_git_failure_exits_one_with_one_line_message(
     assert code == 1
     assert captured.out == ""
     assert captured.err == "git diff HEAD failed: fatal: not a repo\n"
+
+
+def test_scope_writes_a_scope_receipt(
+    mod: ModuleType,
+    capsys: pytest.CaptureFixture[str],
+    fake_subprocess: FakeSubprocess,
+) -> None:
+    _run(mod, capsys, "", "--scope")
+    assert fake_subprocess.matching("llm-prompts", "review-receipt", "scope")
+
+
+@pytest.mark.parametrize(
+    ("stdin", "receipts"),
+    [("[]", 1), ('[{"severity": 5}]', 1), ('[{"severity": 2}]', 0)],
+)
+def test_an_empty_result_writes_a_clean_receipt(
+    mod: ModuleType,
+    capsys: pytest.CaptureFixture[str],
+    fake_subprocess: FakeSubprocess,
+    stdin: str,
+    receipts: int,
+) -> None:
+    _run(mod, capsys, stdin)
+    assert (
+        fake_subprocess.matching("llm-prompts")
+        == [["llm-prompts", "review-receipt", "clean"]] * receipts
+    )
+
+
+@pytest.mark.parametrize(
+    "failure", [{"side_effect": FileNotFoundError}, {"returncode": 1}]
+)
+def test_a_failed_receipt_write_keeps_the_output_and_notes_it(
+    mod: ModuleType,
+    capsys: pytest.CaptureFixture[str],
+    fake_subprocess: FakeSubprocess,
+    failure: dict[str, Any],
+) -> None:
+    fake_subprocess.on("llm-prompts", **failure)
+    with (
+        patch("sys.argv", ["filter_findings.py"]),
+        patch("sys.stdin", io.StringIO("[]")),
+    ):
+        code = mod.main()
+    captured = capsys.readouterr()
+    assert code == 0
+    assert json.loads(captured.out) == []
+    assert captured.err == "Could not store the clean review receipt.\n"

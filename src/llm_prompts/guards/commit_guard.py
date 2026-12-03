@@ -25,16 +25,7 @@ from cline_hooks.handlers.search_scope import effective_cwd
 from .. import home
 from ..main_sync import saved_conflicts
 from .gate import guards_active
-from .receipts import (
-    REVIEW_SCOPED,
-    ReceiptStore,
-    add_review,
-    review_block,
-    review_key,
-    reviewed,
-    take_review,
-    tree_fingerprint,
-)
+from .receipts import ReceiptStore, review_block, reviewed, tree_fingerprint
 
 if TYPE_CHECKING:
     import logging
@@ -896,7 +887,6 @@ class CommitGuard(HooksPlugin):
         line = parameters.get("command", "")
         if "action" in parameters:
             return None
-        self._record_review(line, workspace_roots, tool_result)
         commands = _parse(line)
         if commands is None:
             return self._unparsed(line, workspace_roots)
@@ -934,39 +924,6 @@ class CommitGuard(HooksPlugin):
                 )
                 return None
         return None
-
-    def _record_review(
-        self, line: str, workspace_roots: list[str], tool_result: str | None
-    ) -> None:
-        """Mark the diff each `filter_findings.py --scope` call printed, and store a review receipt where the next filter call on the same diff is the line's last command, writes its stdout to the tool result, and leaves `[]` as the output's last line."""
-        commands = _parse(_HEREDOC_BODY.sub(r"\4", line)) or []
-        root = _root(workspace_roots)
-        for index, cmd in enumerate(commands):
-            words = [cmd.name, *cmd.words]
-            script = next(
-                (
-                    position
-                    for position, word in enumerate(words)
-                    if word.endswith("filter_findings.py")
-                ),
-                None,
-            )
-            args = [] if script is None else words[script + 1 :]
-            if script is None or "--help" in args or "-h" in args:
-                continue
-            repo = _repo(effective_cwd(commands, index, root))
-            if not repo:
-                continue
-            key = review_key(repo[0])
-            if "--scope" in args:
-                add_review(repo[0], key, REVIEW_SCOPED)
-            elif (
-                take_review(repo[0], key, REVIEW_SCOPED)
-                and index == len(commands) - 1
-                and not cmd.redirect_outputs
-                and (tool_result or "").strip().rsplit("\n", 1)[-1] == "[]"
-            ):
-                add_review(repo[0], key)
 
     def _mark(self, command: str, workspace_roots: list[str]) -> None:
         """Store the repo's unstaged changes at the start of each step that may decide the shell line, keeping the latest marks per repo, so the record of a test run finds the files it changed."""

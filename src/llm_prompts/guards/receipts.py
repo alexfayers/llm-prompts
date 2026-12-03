@@ -18,6 +18,7 @@ from ..jsonfile import write_json_atomic
 PROBE_TIMEOUT_SECONDS = 5
 REVIEWED = "\0reviewed"
 REVIEW_SCOPED = "\0review scoped"
+REVIEW_RECEIPTS = {"scope": REVIEW_SCOPED, "clean": REVIEWED}
 _REVIEWS_KEPT = 64
 
 
@@ -119,37 +120,40 @@ def _add_id(key: str, old: str | None) -> str:
     return json.dumps([*ids, key][-_REVIEWS_KEPT:])
 
 
-def _drop_id(key: str, old: str | None) -> str:
-    """Return the stored list of review keys without ``key``."""
-    return json.dumps([id_ for id_ in json.loads(old or "[]") if id_ != key])
+def add_review(
+    toplevel: Path, key: str, commands: Iterable[str] = REVIEW_RECEIPTS.values()
+) -> None:
+    """Store the review key under each command for the repo and its worktrees."""
+    for command in commands:
+        ReceiptStore().update(review_store(toplevel), command, partial(_add_id, key))
 
 
-def add_review(toplevel: Path, key: str, command: str = REVIEWED) -> None:
-    """Store the review key under the command for the repo and its worktrees."""
-    ReceiptStore().update(review_store(toplevel), command, partial(_add_id, key))
-
-
-def take_review(toplevel: Path, key: str, command: str) -> bool:
-    """Remove the review key stored under the command for the repo, and report whether it was there."""
-    old = ReceiptStore().update(review_store(toplevel), command, partial(_drop_id, key))
-    return key in json.loads(old or "[]")
+def record_review(directory: Path, command: str) -> None:
+    """Store the review key of the repo holding the directory under the command."""
+    toplevel = _git(directory, "rev-parse", "--show-toplevel")
+    if toplevel:
+        top = Path(toplevel.strip())
+        add_review(top, review_key(top), [command])
 
 
 def reviewed(toplevel: Path, rev: str = "HEAD") -> bool:
-    """Report whether the revision's diff against `origin/HEAD` is empty or had a clean review.
+    """Report whether the revision's diff against `origin/HEAD` is empty or has both a scope and a clean review receipt.
 
     shortcut: a repo without `origin/HEAD` counts as reviewed, upgrade when such a repo pushes PRs unreviewed.
     """
     if _git(toplevel, "rev-parse", "--verify", "-q", "origin/HEAD") is None:
         return True
     key = review_key(toplevel, rev)
-    stored = ReceiptStore().stored(review_store(toplevel), REVIEWED)
-    return not key or key in json.loads(stored or "[]")
+    store, receipts = review_store(toplevel), ReceiptStore()
+    return not key or all(
+        key in json.loads(receipts.stored(store, command) or "[]")
+        for command in REVIEW_RECEIPTS.values()
+    )
 
 
 def review_block(action: str) -> str:
     """Return the block for an action on a diff without a clean review."""
-    return f"MUST run the pr-review skill and see filter_findings.py print [] on this diff before {action}. Ask the user if the loop stopped without CLEAN."
+    return f"MUST run the pr-review skill on the current diff before {action}. It needs both receipts: filter_findings.py --scope, then filter_findings.py printing []. A change to the diff voids them. Ask the user if the loop stopped without CLEAN."
 
 
 def _key(toplevel: Path, command: str) -> str:

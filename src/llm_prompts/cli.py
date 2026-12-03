@@ -22,6 +22,7 @@ from urllib.parse import urlparse
 from . import github_api, repos, telemetry, telemetry_core
 from .console import log
 from .exit_reason import ExitReason, Reason
+from .guards.receipts import REVIEW_RECEIPTS, record_review
 from .home import set_root
 from .install import AGENT_CLASSES, REMOVED_AGENTS, prompts_dir, user_binary
 from .network import run_with_retries, stderr_text
@@ -1602,6 +1603,15 @@ def _run_command(
         type=json.loads,
         help="The session's totals as JSON. Without it, only the spooled events are posted.",
     )
+    review_receipt_parser = subparsers.add_parser(
+        "review-receipt",
+        help="Store a pr-review receipt for the current repo's diff against origin/HEAD. The pr-review skill's filter_findings.py runs it.",
+    )
+    review_receipt_parser.add_argument(
+        "receipt",
+        choices=REVIEW_RECEIPTS,
+        help="scope after --scope printed the diff, clean after the filter printed [].",
+    )
     size_report_parser = subparsers.add_parser(
         "size-report",
         help="Print a markdown report of prompt size changes against a base.",
@@ -1932,6 +1942,10 @@ def _run_command(
 
     if args.command == "session-telemetry":
         telemetry.send_session(args.stats)
+        return None
+
+    if args.command == "review-receipt":
+        record_review(Path.cwd(), REVIEW_RECEIPTS[args.receipt])
         return None
 
     if args.command:

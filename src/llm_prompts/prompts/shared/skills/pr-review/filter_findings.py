@@ -49,6 +49,15 @@ def pr_base() -> str:
     return default_branch()
 
 
+def write_receipt(receipt: str) -> None:
+    try:
+        failed = run("llm-prompts", "review-receipt", receipt, check=False).returncode
+    except FileNotFoundError:
+        failed = True
+    if failed:
+        print(f"Could not store the {receipt} review receipt.", file=sys.stderr)
+
+
 def scope() -> str:
     base = pr_base()
     sections = {"Uncommitted changes": git("diff", "HEAD")}
@@ -77,13 +86,17 @@ def main() -> int:
             print(f"{command} failed: {error.stderr.strip()}", file=sys.stderr)
             return 1
         print(report, end="")
+        write_receipt("scope")
         return 0
     try:
         findings = parse_findings(sys.stdin.read())
     except (TypeError, ValueError) as error:
         print(f"{error}. {SCALE}", file=sys.stderr)
         return 1
-    print(json.dumps(filter_findings(findings), indent=2))
+    kept = filter_findings(findings)
+    print(json.dumps(kept, indent=2))
+    if not kept:
+        write_receipt("clean")
     return 0
 
 
