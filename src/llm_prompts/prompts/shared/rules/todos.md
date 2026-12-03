@@ -14,7 +14,7 @@ When the user asks for something **not directly related** to the current task, d
 2. **Explain** that you are focused on something else and will do it afterwards.
 3. **Add it as a TODO in memory.** Find its `feature/`, else create one. Then create a `planned` `task/` that `implements` it.
 4. **Add it to the end of the current {{TASK_PROGRESS}} checklist.**
-5. **Continue** the current task to completion before the side request.
+5. **Continue** the current task{% if AGENT == "pi" %}. Start the side request only in a free work slot, per "Work cap" below{% else %} to completion before the side request{% endif %}.
 
 - A user message starting with "btw" is side work.
   If it is a quick informational question (what, why, status) that does not change the current task, answer it inline.
@@ -32,6 +32,22 @@ Immediate tracking applies only to work the user asked for.
 A gap found in delivered work - an unverified check, a known caveat, a bug outside scope - is not an idea.
 MUST track it in the same turn: draft an issue to fix it in the project's tracker where one exists, or at minimum one to review it, plus its memory `task/`.
 MUST show every drafted issue to the user and open it only once they approve, unless the project's instructions allow opening it without asking. A note only in memory or a handoff doc is not tracking.
+
+{% if AGENT in ("pi", "claude-code") %}
+## Work cap
+
+{% if AGENT == "claude-code" %}
+- 2+ asks: MUST `TaskCreate` one entry each before starting.
+{% else %}
+- 2+ asks: MUST create one memory `task/` entity and `work add` one ask each before starting.
+- MUST track each user ask with the `work` tool. It keeps at most {{ setting("work.max_in_flight") }} doing in this session.
+  A follow-up on a doing ask joins it.
+- `work add` of any other new ask at the cap queues it: MUST reply with the line it returns, and MUST NOT start the ask.
+- On finishing an ask, MUST `work done` it in the same turn. Where an ask waits on the user, MUST `work wait` it.
+- Where a `work` result or the `[work: A/N | queued: ...]` note shows A below N and a queued ask, MUST `work start` the first queued ask in the same turn.
+- Where told of the open work of ended sessions, MUST adopt each ask with `work start` or end it with `work done` or `work drop`.
+{% endif %}
+{% endif %}
 
 ## Tracking completion in an existing TODO/task-list file
 

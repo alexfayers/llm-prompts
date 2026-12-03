@@ -87,6 +87,15 @@ The `no-yap` skill makes the agent tell you only what you must decide, answer or
 no_yap = true
 ```
 
+### Work limit
+
+In pi, each session works on at most this many of your asks at once and queues the rest (default 3):
+
+```toml
+[work]
+max_in_flight = 3
+```
+
 Run `llm-prompts update` after editing the file by hand. `llm-prompts settings` runs it for you.
 
 ### Plugins

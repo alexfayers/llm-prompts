@@ -3,7 +3,7 @@
 // Config: llmPrompts.orchestrate.mcp in pi settings (array of MCP tool names or globs the top-level session may call under --orchestrate, besides mcp__memory__*)
 // Config: llmPrompts.inlineGuard in pi settings ({limit, commands, mcp}: the top-level session's work calls allowed since the last fork or checkpoint, default 3, the shell command prefixes and MCP tool globs it does not count, default git push, gh pr, llm-prompts contribute and mcp__memory__*)
 // Env: PI_CONTEXT_CHILD (path of the handshake JSON `{role, worktree?, bridge?}`; set only in a delegated session), PI_CONTEXT_ROLE (`team` in a coordinator, the only delegate that forks)
-import { getAgentDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { getAgentDir, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Background, registerBackgroundHooks, renderResults, RESULTS_TYPE } from "./background.ts";
 import { readBridgeConfig, registerChildBridge, trackPrefix, useCacheKey, useLeadPrefix, useServersSection, useStubPrefix } from "./bridge.ts";
 import { maxLive, registerFork, sweepFinished } from "./fork.ts";
@@ -14,6 +14,7 @@ import { LiveView, registerLiveView } from "./live-view.ts";
 import { registerReply } from "./reply.ts";
 import { pruneKept } from "./usage-sessions.ts";
 import { childGuard, isTeam, readHandshake, registerDelegateRules, registerInlineGuard, registerOrchestrator } from "./roles.ts";
+import { workNote } from "../work.ts";
 
 export default function (pi: ExtensionAPI) {
 	const background = new Background(pi);
@@ -41,10 +42,12 @@ export default function (pi: ExtensionAPI) {
 		registerGhostCommand(pi, recorder);
 		trackPrefix(pi);
 		registerBackgroundHooks(pi, background);
-		background.capacity = { limit: () => maxLive() };
+		let session: ExtensionContext | undefined;
+		background.capacity = { limit: () => maxLive(), workNote: () => (session ? workNote(session) : "") };
 		registerOrchestrator(pi);
 		registerInlineGuard(pi);
-		pi.on("session_start", () => {
+		pi.on("session_start", (_event, ctx) => {
+			session = ctx;
 			sweepFinished();
 			pruneKept(getAgentDir());
 		});

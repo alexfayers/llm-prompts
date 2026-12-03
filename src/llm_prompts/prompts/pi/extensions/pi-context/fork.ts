@@ -1,6 +1,6 @@
 // Adds the fork tool, which runs a delegate on a copy of this session that shares its prompt cache, or a cold worker on a cheaper model. A writer works in a git worktree and lands its commits through the merge queue.
 // Config: llmPrompts.forks in pi settings: mcpProxy (unset: a fork uses main's MCP servers, except a warm fork a reload resumed, which starts its own; true: always main's; false: a warm fork starts its own), privateNames (regex of names a writer's commits may not land with), memoryMax and cpuQuota (systemd limits of one fork and its processes, defaulting to a quarter of the host's memory and half its cores), readMcp (array of {tool, argsMatch?}: extra MCP tools, as globs, a delegate may call when each argsMatch regex matches the whole of that string argument), checkInMinutes (see background.ts)
-// Config: pi-context/forks.json in the pi agent directory, written by llm-prompts install from `max_live` under `[forks]` in config.toml (most forks that run at once, default 10: more wait in a queue)
+// Config: pi-context/forks.json in the pi agent directory, written by llm-prompts install from `max_live` under `[forks]` in config.toml (most forks that run at once, default 10: more wait in a queue), and `maxWork` from `max_in_flight` under `[work]` (most user asks in progress at once in one session, default 3)
 // Env: PI_CONTEXT_CHILD (set in a delegate, which cannot fork unless its role is team), PI_CONTEXT_ROLE, PI_CONTEXT_RUN_ID and PI_CONTEXT_FORK_MODE (set for a delegate: warm, cold, from or resume), PI_CONTEXT_WORKTREE (set for a writer: its worktree, for hooks that resolve the session repo), PI_CONTEXT_MEMBERS_FILE (set for a team: the file where its registry writes its members' state), PI_CONTEXT_SLOTS_DIR (the fork slot files the root session and its delegates share, so the fork limit counts every delegate in the tree), PI_CONTEXT_SLOT (set for a team: the slot file its run holds, which its first member runs in), PI_CACHE_RETENTION (set to short for a delegate other than a team, so its prompt cache lives five minutes)
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
@@ -111,6 +111,7 @@ const STUB_SUFFIX = 'That is all the shared context. Once you have read it, call
 const QUEUED_ENTRIES = "queued-entries.json";
 
 const DEFAULT_MAX_LIVE = 10;
+const DEFAULT_MAX_WORK = 3;
 
 /** Whether a warm fork runs its MCP calls in main: unless `mcpProxy` is false, and, when it is unset, not after a reload, because main runs no MCP call until it next runs a tool. */
 const proxiesMcp = (mcpProxy: boolean | undefined, reloaded = false) => mcpProxy ?? !reloaded;
@@ -121,13 +122,18 @@ type ForkSettings = { mcpProxy?: boolean; privateNames?: string; readMcp?: unkno
 const rawForkSettings = (pi: ExtensionAPI) => ((pi.getSettings?.() as { llmPrompts?: { forks?: object } } | undefined)?.llmPrompts?.forks ?? {}) as ForkSettings;
 
 /** The most forks that run at once: `maxLive` of the installed `pi-context/forks.json` when it is a positive integer, else the default. */
-export const maxLive = (agentDir = getAgentDir()) => {
+export const maxLive = (agentDir = getAgentDir()) => installedLimit("maxLive", DEFAULT_MAX_LIVE, agentDir);
+
+/** The most user asks in progress at once in one session: `maxWork` of the installed `pi-context/forks.json` when it is a positive integer, else the default. */
+export const maxWork = (agentDir = getAgentDir()) => installedLimit("maxWork", DEFAULT_MAX_WORK, agentDir);
+
+function installedLimit(key: string, fallback: number, agentDir: string): number {
 	let limit: unknown;
 	try {
-		limit = JSON.parse(fs.readFileSync(path.join(agentDir, "pi-context", "forks.json"), "utf8")).maxLive;
+		limit = JSON.parse(fs.readFileSync(path.join(agentDir, "pi-context", "forks.json"), "utf8"))[key];
 	} catch {}
-	return Number.isInteger(limit) && (limit as number) > 0 ? (limit as number) : DEFAULT_MAX_LIVE;
-};
+	return Number.isInteger(limit) && (limit as number) > 0 ? (limit as number) : fallback;
+}
 
 function forkSettings(pi: ExtensionAPI, ctx?: ExtensionContext): { mcpProxy?: boolean; privateNames?: string; readMcp: ReadMcp[] } & ForkLimits {
 	const forks = rawForkSettings(pi);

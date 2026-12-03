@@ -28,6 +28,7 @@ SETTINGS = (
     Setting("reviews", "max_in_flight", DEFAULT_LIMIT),
     Setting("benchmark", "jobs", DEFAULT_JOBS),
     Setting("output", "no_yap", False, rendered=True),
+    Setting("work", "max_in_flight", 3, rendered=True),
 )
 
 
@@ -83,7 +84,7 @@ def report(config: dict[str, Any]) -> list[str]:
             lines.append(f"{name} = {_toml_value(table[setting.key])}")
         else:
             lines.append(f"{name} = {_toml_value(setting.default)} (default)")
-        if setting.key == "max_in_flight" and isinstance(table.get("repos"), dict):
+        if name == "reviews.max_in_flight" and isinstance(table.get("repos"), dict):
             lines.extend(
                 f"reviews.repos.{scope} = {_toml_value(limit)}"
                 for scope, limit in table["repos"].items()
@@ -95,24 +96,29 @@ def report(config: dict[str, Any]) -> list[str]:
     ]
 
 
-def _benchmark_errors(config: dict[str, Any]) -> list[str]:
-    if "benchmark" not in config:
-        return []
-    benchmark = config["benchmark"]
-    if not isinstance(benchmark, dict):
-        return ["[benchmark] must be a table"]
-    if "jobs" not in benchmark:
-        return []
-    try:
-        at_least_one("benchmark.jobs", benchmark["jobs"])
-    except ValueError as error:
-        return [str(error)]
-    return []
+COUNTS = ("benchmark.jobs", "work.max_in_flight")
+
+
+def _count_errors(config: dict[str, Any]) -> list[str]:
+    errors = []
+    for name in COUNTS:
+        table_name, key = name.split(".")
+        if table_name not in config:
+            continue
+        table = config[table_name]
+        if not isinstance(table, dict):
+            errors.append(f"[{table_name}] must be a table")
+        elif key in table:
+            try:
+                at_least_one(name, table[key])
+            except ValueError as error:
+                errors.append(str(error))
+    return errors
 
 
 def config_problems(config: dict[str, Any]) -> list[str]:
     """Return every problem in a parsed config that the settings command reports."""
-    return config_errors(config) + _benchmark_errors(config)
+    return config_errors(config) + _count_errors(config)
 
 
 def _has_terminal() -> bool:

@@ -3265,14 +3265,17 @@ def _write_pi_fork_tiers(path: Path, root_dir: Path, overlay_dirs: list[Path]) -
 
 
 def _write_pi_fork_limits(path: Path) -> None:
-    """Write the ``[forks]`` limits of ``config.toml`` for pi-context's fork tool.
+    """Write the ``[forks]`` and ``[work]`` limits of ``config.toml`` for pi-context.
 
     Args:
         path: Destination ``forks.json``.
     """
+    from .settings import configured
+
     limit = read_config().get("forks", {}).get("max_live")
+    limits = {} if limit is None else {"maxLive": limit}
     path.parent.mkdir(parents=True, exist_ok=True)
-    content = json.dumps({} if limit is None else {"maxLive": limit}) + "\n"
+    content = json.dumps(limits | {"maxWork": configured("work.max_in_flight")}) + "\n"
     _write_if_changed(path, content, path.name, "agents")
 
 
