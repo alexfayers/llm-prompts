@@ -141,7 +141,7 @@ def _apply(changed_tables: set[str]) -> None:
 
 
 def run(*, check: bool) -> None:
-    """Open the settings editor in a terminal, or print the config and its errors.
+    """Open the settings editor in a terminal, or print the config, each tool's settings and the config's errors.
 
     Args:
         check: Print the config even in a terminal.
@@ -150,16 +150,18 @@ def run(*, check: bool) -> None:
         ExitReason: ``config_invalid`` when the config has errors or is not
             valid TOML.
     """
+    from . import tool_settings
+
     if not check and _has_terminal():
         from .config_edit import load_doc
         from .settings_app import SettingsApp
 
-        app = SettingsApp(load_doc())
+        app = SettingsApp(load_doc(), tool_settings.load_tools())
         if app.run():
             _apply(app.changed_tables)
         return
     config = read_config()
-    print("\n".join(report(config)))
+    print("\n".join(report(config) + tool_settings.report(tool_settings.load_tools())))
     errors = config_problems(config)
     if errors:
         print("\n".join(errors), file=sys.stderr)

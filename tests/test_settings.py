@@ -8,8 +8,13 @@ from pathlib import Path
 import pytest
 from conftest import FakeSubprocess, run_capturing_exit
 
-from llm_prompts import telemetry_core
+from llm_prompts import telemetry_core, tool_settings
 from llm_prompts.cli import main
+
+
+@pytest.fixture(autouse=True)
+def _no_tool_exports(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(tool_settings, "load_tools", list)
 
 
 def _run(monkeypatch: pytest.MonkeyPatch, *args: str) -> int | str | None:
@@ -52,6 +57,36 @@ def test_check_prints_values_with_defaults(
         "work.max_in_flight = 3 (default)\n"
         "\n"
         "Telemetry install id: none\n"
+    )
+
+
+def test_check_prints_each_tools_settings_after_its_own(
+    isolated_config_dir: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _write_config(isolated_config_dir, "[update]\nauto = true\n")
+    tool_file = tmp_path / "config.toml"
+    tool_file.write_text("port = 9000\n", encoding="utf-8")
+    schema = {"properties": {"port": {"default": 8000, "type": "integer"}}}
+    monkeypatch.setattr(
+        tool_settings,
+        "load_tools",
+        lambda: [
+            tool_settings.Tool(
+                "mcp-memory", tool_file, tool_settings.scalar_settings(schema)
+            ),
+            "cline-hooks: update it to show its settings",
+        ],
+    )
+
+    _run(monkeypatch, "--check")
+
+    assert capsys.readouterr().out.endswith(
+        "\nTelemetry install id: none\n"
+        f"\nmcp-memory: {tool_file}\n  port = 9000\n"
+        "\ncline-hooks: update it to show its settings\n"
     )
 
 

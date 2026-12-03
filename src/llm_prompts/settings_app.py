@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import copy
 import re
+from collections.abc import Sequence
+from pathlib import Path
 from typing import Any, ClassVar, NamedTuple
 
 import tomlkit
@@ -16,10 +18,11 @@ from tomlkit import TOMLDocument
 from tomlkit.exceptions import TOMLKitError
 from tomlkit.items import Table
 
-from .config_edit import LoadedConfig, save_doc
+from .config_edit import LoadedConfig, load_doc, save_doc
 from .exit_reason import ExitReason
 from .settings import SETTINGS, Setting, config_problems
 from .setup import config_errors, config_path
+from .tool_settings import Tool, ToolSetting, shown
 
 
 def _widget_id(setting: Setting) -> str:
@@ -341,6 +344,38 @@ def _problems_without_values(config: dict[str, Any]) -> list[str]:
     return problems
 
 
+LoadedTool = tuple[Tool, LoadedConfig] | str
+"""A tool and its loaded config file, or the line shown in place of its settings."""
+
+
+def _load_tool(tool: Tool | str) -> LoadedTool:
+    if isinstance(tool, str):
+        return tool
+    try:
+        return tool, load_doc(tool.config_file)
+    except ExitReason as error:
+        return f"{tool.name}: {error.code}"
+    except (OSError, UnicodeDecodeError):
+        return f"{tool.name}: {tool.config_file} cannot be read"
+
+
+def _tool_widget(setting: ToolSetting, value: Any, widget_id: str) -> Switch | Input:
+    if setting.kind == "boolean":
+        return Switch(
+            value=bool(setting.default if value is None else value), id=widget_id
+        )
+    return Input(
+        "" if value is None else str(value),
+        placeholder=f"{shown(setting.default)} (default)",
+        type="integer"
+        if setting.kind == "integer"
+        else "number"
+        if setting.kind == "number"
+        else "text",
+        id=widget_id,
+    )
+
+
 class ReviewScreen(Screen[None]):
     """Show the edited settings and save them, unless the edited config has errors."""
 
@@ -350,13 +385,23 @@ class ReviewScreen(Screen[None]):
     ]
 
     def __init__(
-        self, loaded: LoadedConfig, changes: list[str], doc: TOMLDocument
+        self,
+        loaded: LoadedConfig,
+        changes: list[str],
+        doc: TOMLDocument,
+        tool_saves: list[tuple[Path, LoadedConfig]],
     ) -> None:
         super().__init__()
-        self._loaded = loaded
         self._changes = changes
-        self._doc = doc
         self._errors = _problems_without_values(doc.unwrap())
+        self._pending = [
+            *(
+                [(config_path(), LoadedConfig(doc, loaded.text))]
+                if doc != loaded.doc
+                else []
+            ),
+            *tool_saves,
+        ]
 
     def compose(self) -> ComposeResult:
         with VerticalScroll():
@@ -383,16 +428,19 @@ class ReviewScreen(Screen[None]):
     def action_save(self) -> None:
         if self.query_one("#save", Button).disabled:
             return
-        try:
-            save_doc(LoadedConfig(self._doc, self._loaded.text))
-        except ExitReason as error:
-            self.query_one("#errors", Static).update(str(error.code))
-            return
-        except OSError as error:
-            self.query_one("#errors", Static).update(
-                f"Could not save {config_path()}: {error.strerror or type(error).__name__}"
-            )
-            return
+        while self._pending:
+            path, edited = self._pending[0]
+            try:
+                save_doc(edited, path)
+            except ExitReason as error:
+                self.query_one("#errors", Static).update(str(error.code))
+                return
+            except OSError as error:
+                self.query_one("#errors", Static).update(
+                    f"Could not save {path}: {error.strerror or type(error).__name__}"
+                )
+                return
+            self._pending.pop(0)
         self.app.exit(True)
 
 
@@ -415,9 +463,10 @@ class SettingsApp(App[bool]):
         ("ctrl+s", "review", "Review"),
     ]
 
-    def __init__(self, loaded: LoadedConfig) -> None:
+    def __init__(self, loaded: LoadedConfig, tools: Sequence[Tool | str] = ()) -> None:
         super().__init__()
         self._loaded = loaded
+        self._tools = [_load_tool(tool) for tool in tools]
         config = loaded.doc.unwrap()
         self._initial_rows = {table: _rows(config, table) for table in ENTRY_FIELDS}
         self._rows = copy.deepcopy(self._initial_rows)
@@ -450,6 +499,23 @@ class SettingsApp(App[bool]):
                     placeholder="owner/repo=number, ...",
                     id="reviews-repos",
                 )
+            for number, entry in enumerate(self._tools):
+                if isinstance(entry, str):
+                    yield Label(entry, markup=False)
+                    continue
+                tool, tool_doc = entry
+                yield Label(f"{tool.name}: {tool.config_file}", markup=False)
+                values = tool_doc.doc.unwrap()
+                for index, tool_setting in enumerate(tool.settings):
+                    with Horizontal(classes="row"):
+                        yield Label(tool_setting.key, markup=False).with_tooltip(
+                            tool_setting.description or None
+                        )
+                        yield _tool_widget(
+                            tool_setting,
+                            values.get(tool_setting.key),
+                            f"tool-{number}-{index}",
+                        )
             yield Static(id="input-errors", markup=False)
         with Horizontal(id="buttons"):
             for table in ENTRY_FIELDS:
@@ -465,6 +531,54 @@ class SettingsApp(App[bool]):
     def on_mount(self) -> None:
         self._initial = self._widget_values()
         self._initial_repos = self.query_one("#reviews-repos", Input).value
+        self._initial_tools = self._tool_values()
+
+    def _tool_values(self) -> dict[str, bool | str]:
+        return {
+            widget.id: widget.value
+            for widget in self.query(".row Switch, .row Input")
+            if isinstance(widget, (Switch, Input))
+            and widget.id
+            and widget.id.startswith("tool-")
+        }
+
+    def _tool_saves(self) -> tuple[list[str], list[tuple[Path, LoadedConfig]]]:
+        """Return the change lines and edited documents of the tools whose settings changed.
+
+        Raises:
+            ValueError: When an edited value is one the tool's schema does not allow.
+        """
+        changes: list[str] = []
+        saves: list[tuple[Path, LoadedConfig]] = []
+        current = self._tool_values()
+        for number, entry in enumerate(self._tools):
+            if isinstance(entry, str):
+                continue
+            tool, loaded = entry
+            doc = tomlkit.parse(loaded.text or "")
+            for index, setting in enumerate(tool.settings):
+                widget_id = f"tool-{number}-{index}"
+                widget_value = current[widget_id]
+                if widget_value == self._initial_tools[widget_id]:
+                    continue
+                value: Any = widget_value
+                if isinstance(widget_value, str):
+                    text = widget_value.strip()
+                    try:
+                        value = setting.parse(text) if text else None
+                    except ValueError as error:
+                        raise ValueError(f"{tool.name}: {error}") from None
+                if value is None:
+                    doc.pop(setting.key, None)
+                    changes.append(
+                        f"{tool.name} {setting.key} = {shown(setting.default)} (default)"
+                    )
+                else:
+                    doc[setting.key] = value
+                    changes.append(f"{tool.name} {setting.key} = {shown(value)}")
+            if doc != loaded.doc:
+                saves.append((tool.config_file, LoadedConfig(doc, loaded.text)))
+        return changes, saves
 
     def _widget_values(self) -> dict[Setting, bool | str]:
         values: dict[Setting, bool | str] = {}
@@ -508,6 +622,7 @@ class SettingsApp(App[bool]):
                 if rows is not None and rows != self._initial_rows[table]
             }
             doc = _edited(self._loaded, edits, repos, entries)
+            tool_changes, tool_saves = self._tool_saves()
         except (TypeError, ValueError) as error:
             errors.update(str(error))
             return
@@ -519,7 +634,9 @@ class SettingsApp(App[bool]):
         for table, rows in entries.items():
             changes += _describe_rows(table, self._initial_rows[table] or [], rows)
         self.changed_tables = set(entries) | {s.table for s in edits if s.rendered}
-        self.push_screen(ReviewScreen(self._loaded, changes, doc))
+        self.push_screen(
+            ReviewScreen(self._loaded, changes + tool_changes, doc, tool_saves)
+        )
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id in ENTRY_FIELDS:
