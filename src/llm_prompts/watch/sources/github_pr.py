@@ -206,8 +206,7 @@ class GithubPrSource:
         "update": ["changed:reviews"],
         "comments": ["changed:comments"],
         "conflicts": ["conflicts=true"],
-        # shortcut: [!d]* skips every blocked:d* label, not only blocked:dependencies. Fine while that is the only one.
-        "blocked": ["label=blocked", "label=blocked:[!d]*"],
+        "blocked": ["blocked=true"],
     }
     terminal: ClassVar[Sequence[str]] = ["merged=true", "state=CLOSED"]
     values: ClassVar[Mapping[str, Sequence[str]]] = {
@@ -219,6 +218,7 @@ class GithubPrSource:
         "draft": BOOLEAN,
         "auto_merge": BOOLEAN,
         "ready": BOOLEAN,
+        "blocked": BOOLEAN,
     }
 
     def __init__(self, repo: str, number: int, head: str | None) -> None:
@@ -488,6 +488,7 @@ class GithubPrSource:
             "comments": ",".join(sorted(comments)),
             "ci": ci,
             "labels": ",".join(labels),
+            "blocked": str(bool(blocking_labels(labels))).lower(),
             "conflicts": str(pull.get("mergeable") is False).lower(),
             "branch": pull["head"]["ref"],
             "draft": str(bool(pull.get("draft"))).lower(),

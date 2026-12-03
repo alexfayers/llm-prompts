@@ -162,7 +162,12 @@ def test_a_blocked_label_ends_the_ci_wait_and_leaves_ready_to_refuse(
     fake_subprocess: FakeSubprocess,
 ) -> None:
     _view(fake_subprocess)
-    fields = {"ci": "pending", "labels": "blocked:checks", "head": "aaa"}
+    fields = {
+        "ci": "pending",
+        "labels": "blocked:checks",
+        "blocked": "true",
+        "head": "aaa",
+    }
 
     with patch("llm_prompts.pr.GithubPrSource.poll", return_value=fields):
         status, _, ready = _run(ci_status=None)
