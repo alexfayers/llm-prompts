@@ -214,11 +214,11 @@ class TestCommitGuard:
         noted = hook(
             "PostToolUse",
             tool_name="execute_command",
-            parameters={"command": f"cd {repo} && python3 - <<'EOF'\nx\nEOF\njust"},
+            parameters={"command": f"cd {repo} && python3 - <<'EOF'\nx\nEOF\njust\n("},
             success=True,
         )
         assert noted is not None and noted.notes == [
-            "The test run was not counted: the shell line did not parse (for example, a heredoc). Run the test command alone."
+            "The test run was not counted: the shell line did not parse (for example, an unclosed parenthesis). Run the test command alone."
         ]
         blocked = hook("PreShell", command="git commit -m x")
         assert blocked is not None and blocked.block is not None
@@ -227,10 +227,47 @@ class TestCommitGuard:
         ran(hook, "just")
         assert hook("PreShell", command="git commit -m x") is None
 
+    def test_a_test_run_after_a_quoted_heredoc_counts(
+        self, hook: RunHook, repo: Path
+    ) -> None:
+        ran(hook, f"cd {repo} && python3 - <<'EOF'\nx\nEOF\njust")
+        assert hook("PreShell", command="git commit -m x") is None
+
+    @pytest.mark.parametrize("git", ["git commit -m x", "git push"])
+    @pytest.mark.parametrize(
+        ("before", "after"),
+        [
+            ("echo \"<<'EOF'\"", ""),
+            ("true # <<'EOF'", ""),
+            ("cat <<<'EOF'", ""),
+            ("cat <<'EOF' \"a\n\"\nx\nEOF", 'echo "\n'),
+            ("cat <<'E'OF\nx\nEOF", "E\n"),
+            ("cat <<-'E'OF\nx\nEOF", "E\n"),
+            ('cat <<\\E"OF"\nx\nEOF', "E\n"),
+            ("git add a.txt && git commit -F - <<'E'OF\nx\nEOF", "E\n"),
+        ],
+    )
+    def test_a_quoted_delimiter_outside_a_heredoc_hides_no_command(
+        self, hook: RunHook, repo: Path, before: str, after: str, git: str
+    ) -> None:
+        line = f"{before}\n{git}\n{after}EOF"
+        assert (
+            commit_guard._parse(line) is None
+            or hook("PreShell", command=line) is not None
+        )
+        assert commit_guard._parse(f"{line}\ncat <<'X'\ny\nX") is None
+
+    @pytest.mark.parametrize("after", ["", "\ncat <<'X'\ny\nX"])
+    def test_a_line_that_breaks_the_shell_tokenizer_does_not_parse(
+        self, after: str
+    ) -> None:
+        assert commit_guard._parse(f'git push "$(cat <<-EOF\n)"{after}') is None
+
     @pytest.mark.parametrize(
         ("gate", "command"),
         [
             ("", "cat <<'EOF' > notes.md\nrun just\nEOF\n("),
+            ("", "cat <<'EOF' > notes.md\n\tEOF\nrun just\nEOF\n("),
             ("uv run pytest", "uv run python - <<'EOF'\nx\nEOF\n("),
         ],
     )
@@ -354,6 +391,13 @@ class TestCommitGuard:
         [
             "git add a.txt && git commit -m x",
             "git add a.txt && git commit -m x && git -P log --oneline -2 | cat",
+            'git add a.txt && git commit -m "$(cat <<EOF\nfix: x\nEOF\n)"',
+            'git add a.txt && git commit -m "$(cat <<-EOF\n\tfix: x\n\tEOF\n)"',
+            *(
+                f'git add a.txt && git commit -m "$(cat <<{quoted}\nfix: x\nEOF\n)"'
+                for quoted in ["'EOF'", "-'EOF'", '-"EOF"', "-\\EOF"]
+            ),
+            "git add a.txt && git commit -F - <<'EOF'\nfix: $(git reset a.txt)\nEOF",
             "git commit -am x",
             "git commit --all -m x",
         ],
@@ -415,6 +459,10 @@ class TestCommitGuard:
             ["git add a.txt && git add -e && git commit -m x"],
             ["git add a.txt && git commit -m x b.txt"],
             ['git add a.txt && git commit -m "$(git reset a.txt)"'],
+            ["git commit -F - <<'EOF'\nfix: x\nEOF"],
+            [
+                'git add a.txt && git commit -m "$(cat <<EOF\n$(git reset a.txt)\nEOF\n)"'
+            ],
             ["git add a.txt && x=$(git reset a.txt) git commit -m x"],
             [
                 "git add a.txt && git add justfile $(git reset -q a.txt) && git commit -m x"
