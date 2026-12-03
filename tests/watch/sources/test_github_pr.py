@@ -361,6 +361,49 @@ def test_gh_pr_ci_keeps_a_cancelled_run_when_another_check_succeeds(
     assert GithubPrSource("o/r", 7, None).poll()["ci"] == "pending"
 
 
+@pytest.mark.parametrize(
+    ("newer_workflow", "newer_run", "newer", "ci"),
+    [
+        (3, 8, "success", "pass"),
+        (3, 8, "failure", "fail"),
+        (4, 8, "success", "pending"),
+        (3, 2, "success", "pending"),
+        (None, 8, "success", "pending"),
+    ],
+    ids=["superseded", "newer-fails", "other-workflow", "older-run", "lookup-fails"],
+)
+def test_gh_pr_ci_drops_a_cancelled_run_a_newer_run_of_its_workflow_replaced(
+    github: FakeGithub, newer_workflow: int | None, newer_run: int, newer: str, ci: str
+) -> None:
+    github.pr(
+        [
+            {
+                "id": 1,
+                "name": "unblocked",
+                "details_url": "https://github.com/o/r/actions/runs/5/job/1",
+                "status": "completed",
+                "conclusion": "cancelled",
+            },
+            {
+                "id": 2,
+                "name": "unblocked",
+                "check_suite": {"id": 2},
+                "details_url": f"https://github.com/o/r/actions/runs/{newer_run}/job/2",
+                "status": "completed",
+                "conclusion": newer,
+            },
+        ]
+    )
+    github.bodies["repos/o/r/actions/runs/5"] = {"id": 5, "workflow_id": 3}
+    if newer_workflow is not None:
+        github.bodies[f"repos/o/r/actions/runs/{newer_run}"] = {
+            "id": newer_run,
+            "workflow_id": newer_workflow,
+        }
+
+    assert GithubPrSource("o/r", 7, None).poll()["ci"] == ci
+
+
 def test_gh_pr_ci_fails_when_a_commit_status_fails(github: FakeGithub) -> None:
     github.pr([{"status": "completed", "conclusion": "success"}])
     github.status(("dependencies", "failure"))
