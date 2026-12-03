@@ -348,6 +348,7 @@ class Run(AbstractContextManager["Run"]):
         self.outcome = "ok"
         self.exit_reason: str | None = None
         self.auto_update: str | None = None
+        self.auto_update_held: list[str] | None = None
         self.check_failed_source: str | None = None
         self.pi_failed: str | None = None
         self.error_kind: str | None = None
@@ -490,6 +491,7 @@ class Run(AbstractContextManager["Run"]):
             "outcome": self.outcome,
             "exit_reason": self.exit_reason,
             "auto_update": self.auto_update,
+            "auto_update_held": self.auto_update_held,
             "check_failed_source": self.check_failed_source,
             "pi_failed": self.pi_failed,
             "error_kind": self.error_kind,

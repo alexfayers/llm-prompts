@@ -119,7 +119,8 @@ def test_event_carries_only_allowlisted_properties(
     properties = json.loads(posted.call_args.args[0])["properties"]
     assert set(properties) == {
         *("command", "from", "to", "agents", "overlay_count", "overlays", "outcome"),
-        *("exit_reason", "auto_update", "check_failed_source", "subcommand"),
+        *("exit_reason", "auto_update", "auto_update_held", "check_failed_source"),
+        *("subcommand",),
         *("pi_failed", "error_kind", "run_id", "stages"),
         *("flags", "duration_s", "os", "python", "schema", "$process_person_profile"),
     }

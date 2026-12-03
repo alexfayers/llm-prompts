@@ -193,10 +193,11 @@ def test_start_spawns_a_detached_update_only_when_nothing_blocks(
     monkeypatch.setattr(
         subprocess, "Popen", lambda argv, **kwargs: spawned.append(kwargs)
     )
-    monkeypatch.setattr(auto_update, "_blocked", lambda fingerprint: ("off", ""))
-    assert auto_update.start("v1") == ("off", "")
-    monkeypatch.setattr(auto_update, "_blocked", lambda fingerprint: None)
-    assert auto_update.start("v1") == ("started", "")
+    monkeypatch.setattr(auto_update, "held_checkouts", list)
+    monkeypatch.setattr(auto_update, "blocker", lambda fingerprint: "off")
+    assert auto_update.start("v1") == ("off", [])
+    monkeypatch.setattr(auto_update, "blocker", lambda fingerprint: None)
+    assert auto_update.start("v1") == ("started", [])
     assert len(spawned) == 1 and spawned[0]["start_new_session"] is True
 
 
@@ -364,7 +365,7 @@ def test_a_non_table_update_setting_blocks(isolated_config_dir: Path) -> None:
 
 
 @pytest.mark.real_io
-def test_a_live_session_holding_a_configured_checkout_blocks(
+def test_a_live_session_holds_only_the_checkout_it_uses(
     tmp_path: Path, isolated_config_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     clone = _checkout(tmp_path)
@@ -378,10 +379,10 @@ def test_a_live_session_holding_a_configured_checkout_blocks(
         "pid": os.getpid(),
     }
     locks.write_text(json.dumps([{**held, "at": time.time() - 3600}]))
-    assert auto_update.blocker("") is None
+    assert auto_update.held_checkouts() == []
     locks.write_text(json.dumps([{**held, "at": time.time()}]))
-    assert auto_update.blocker("") == "session"
-    assert auto_update.start("") == ("session", "llm-prompts")
+    assert auto_update.blocker("") is None
+    assert auto_update.held_checkouts() == [("session", "llm-prompts")]
 
 
 @pytest.mark.parametrize(
@@ -450,20 +451,20 @@ def _plugin_checkout(tmp_path: Path, isolated_config_dir: Path) -> Path:
 
 
 @pytest.mark.real_io
-def test_a_plugin_checkout_with_edits_or_unpushed_commits_blocks(
+def test_a_plugin_checkout_with_edits_or_unpushed_commits_is_held(
     tmp_path: Path, isolated_config_dir: Path
 ) -> None:
     checkout = _plugin_checkout(tmp_path, isolated_config_dir)
-    assert auto_update.blocker("") is None
+    assert auto_update.held_checkouts() == []
     _git(checkout, "commit", "-q", "--allow-empty", "-m", "mine")
-    assert auto_update.blocker("") == "local-changes"
+    assert auto_update.held_checkouts() == [("local-changes", "plugin:p")]
     _git(checkout, "reset", "-q", "--hard", "HEAD~1")
     (checkout / "edit.txt").write_text("x")
-    assert auto_update.blocker("") == "local-changes"
+    assert auto_update.held_checkouts() == [("local-changes", "plugin:p")]
 
 
 @pytest.mark.real_io
-def test_a_live_session_holding_a_plugin_checkout_blocks(
+def test_a_live_session_holding_a_plugin_checkout_holds_it(
     tmp_path: Path, isolated_config_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     checkout = _plugin_checkout(tmp_path, isolated_config_dir)
@@ -474,7 +475,80 @@ def test_a_live_session_holding_a_plugin_checkout_blocks(
             [{"git_dir": str(checkout / ".git"), "pid": os.getpid(), "at": time.time()}]
         )
     )
-    assert auto_update.blocker("") == "session"
+    assert auto_update.held_checkouts() == [("session", "plugin:p")]
+
+
+def test_a_live_session_holds_its_checkout_while_the_others_update(
+    unblocked: Path,
+    isolated_config_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_subprocess: FakeSubprocess,
+) -> None:
+    clone = unblocked / "clone"
+    _config(isolated_config_dir, clone)
+    locks = unblocked / "checkout-locks.json"
+    monkeypatch.setattr(auto_update, "_CHECKOUT_LOCKS", locks)
+    locks.write_text(
+        json.dumps(
+            [{"git_dir": str(clone / ".git"), "pid": os.getpid(), "at": time.time()}]
+        )
+    )
+    fake_subprocess.on_match(lambda argv: "update" in argv)
+    auto_update.run("v2", ["plugin:p"])
+    [argv] = [argv for argv, _ in fake_subprocess.calls if "update" in argv]
+    assert argv[1:] == ["update", "--auto", "--hold=plugin:p", "--hold=llm-prompts"]
+
+
+def test_a_held_checkout_the_lead_also_holds_is_held_once(
+    unblocked: Path,
+    isolated_config_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_subprocess: FakeSubprocess,
+) -> None:
+    clone = unblocked / "clone"
+    _config(isolated_config_dir, clone)
+    locks = unblocked / "checkout-locks.json"
+    monkeypatch.setattr(auto_update, "_CHECKOUT_LOCKS", locks)
+    locks.write_text(
+        json.dumps(
+            [{"git_dir": str(clone / ".git"), "pid": os.getpid(), "at": time.time()}]
+        )
+    )
+    fake_subprocess.on_match(lambda argv: "update" in argv)
+    auto_update.run("v2", ["llm-prompts"])
+    [argv] = [argv for argv, _ in fake_subprocess.calls if "update" in argv]
+    assert argv[1:] == ["update", "--auto", "--hold=llm-prompts"]
+
+
+def test_start_reports_and_hands_on_the_checkouts_it_holds(
+    tmp_path: Path, isolated_config_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clone = tmp_path / "clone"
+    _config(isolated_config_dir, clone)
+    locks = tmp_path / "checkout-locks.json"
+    monkeypatch.setattr(auto_update, "_CHECKOUT_LOCKS", locks)
+    locks.write_text(
+        json.dumps(
+            [{"git_dir": str(clone / ".git"), "pid": os.getpid(), "at": time.time()}]
+        )
+    )
+    spawned: list[list[str]] = []
+    monkeypatch.setattr(subprocess, "Popen", lambda argv, **_: spawned.append(argv))
+    monkeypatch.setattr(auto_update, "blocker", lambda fingerprint: None)
+    assert auto_update.start("v1", ["plugin:p"]) == (
+        "started",
+        [("session", "llm-prompts")],
+    )
+    assert spawned[0][-3:] == ["v1", "plugin:p", "llm-prompts"]
+
+
+@pytest.mark.real_io
+def test_a_plugin_checkout_git_cannot_read_is_held(
+    tmp_path: Path, isolated_config_dir: Path
+) -> None:
+    checkout = _plugin_checkout(tmp_path, isolated_config_dir)
+    (checkout / ".git" / "index").write_text("not an index")
+    assert auto_update.held_checkouts() == [("local-changes", "plugin:p")]
 
 
 def test_the_update_runs_through_a_script_that_can_restart_itself(
