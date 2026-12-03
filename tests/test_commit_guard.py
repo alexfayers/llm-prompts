@@ -196,6 +196,17 @@ class TestCommitGuard:
         ran(hook, "just --set uv_run 'uv run --frozen' > j.log 2>&1")
         assert hook("PreShell", command="git commit -m x") is None
 
+    def test_a_locked_uv_run_of_the_test_command_counts(
+        self, hook: RunHook, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("PI_CONTEXT_TEST_CMD", "uv run pytest")
+        ran(hook, "uv run --locked --help pytest")
+        ran(hook, "uv run pytest --locked")
+        assert hook("PreShell", command="git commit -m x") is not None
+
+        ran(hook, "uv run --locked --no-sync pytest")
+        assert hook("PreShell", command="git commit -m x") is None
+
     def test_a_test_run_in_a_line_that_does_not_parse_says_it_was_not_counted(
         self, hook: RunHook, repo: Path
     ) -> None:
@@ -931,6 +942,38 @@ class TestCommitGuard:
         ran(hook, "wrap build -- tool release && touch a.txt")
         ran(hook, "wrap build --other -- tool release")
         ran(hook, "wrap build '--flag -- tool' release")
+        assert hook("PreShell", command="git commit -m x") is not None
+        ran(hook, run)
+        assert hook("PreShell", command="git commit -m x") is None
+
+    @pytest.mark.parametrize(
+        ("pattern", "run"),
+        [
+            ("uv run pytest", "uv run --locked pytest"),
+            ("uv run --frozen pytest( .*)?", "uv run --frozen pytest"),
+        ],
+    )
+    def test_a_uv_run_matching_the_gate_pattern_with_or_without_its_options_counts(
+        self,
+        hook: RunHook,
+        repo: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        pattern: str,
+        run: str,
+    ) -> None:
+        (repo / "justfile").unlink()
+        (repo / "marker").write_text("", encoding="utf-8")
+        gates = tmp_path / "overlay/shared/test-gates.json"
+        gates.parent.mkdir(parents=True)
+        gates.write_text(
+            json.dumps({"gates": [{"all": ["marker"], "pattern": pattern}]}),
+            encoding="utf-8",
+        )
+        monkeypatch.setattr(
+            "llm_prompts.install._discover_overlay_paths",
+            lambda quiet: [tmp_path / "overlay"],
+        )
         assert hook("PreShell", command="git commit -m x") is not None
         ran(hook, run)
         assert hook("PreShell", command="git commit -m x") is None

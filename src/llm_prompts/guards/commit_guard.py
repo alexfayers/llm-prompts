@@ -143,12 +143,17 @@ class _TestRun:
     error: str | None = None
 
     def matches(self, words: list[str]) -> bool:
-        """Report whether the words are the command, or match a pattern in full."""
+        """Report whether the words are the command, or match a pattern in full, ignoring `uv run` lockfile or sync options."""
+        stripped = _without_uv_run_options(words)
         if self.command is not None:
-            return words == self.command or (
+            return stripped == _without_uv_run_options(self.command) or (
                 self.command == ["just"] and _just_with_uv_run(words)
             )
-        return any(regex.fullmatch(shlex.join(words)) for regex in self.patterns)
+        return any(
+            regex.fullmatch(shlex.join(candidate))
+            for candidate in (words, stripped)
+            for regex in self.patterns
+        )
 
 
 def _from_command(command: str) -> _TestRun:
@@ -248,6 +253,16 @@ def _gate_words(words: list[str]) -> list[str]:
     while index < len(words) and words[index].startswith("-"):
         index += 2 if words[index] in _TIMEOUT_VALUE_OPTIONS else 1
     return words[index + 1 :]
+
+
+def _without_uv_run_options(words: list[str]) -> list[str]:
+    """Drop the lockfile or sync options that directly follow a leading `uv run`."""
+    if words[:2] != ["uv", "run"]:
+        return words
+    index = 2
+    while index < len(words) and words[index] in _UV_RUN_OPTIONS:
+        index += 1
+    return [*words[:2], *words[index:]]
 
 
 def _just_with_uv_run(words: list[str]) -> bool:
