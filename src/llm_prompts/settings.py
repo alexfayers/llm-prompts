@@ -14,21 +14,44 @@ from .setup import config_errors, config_path, read_config, redact_credentials
 
 
 class Setting(NamedTuple):
-    """One scalar config key, the value used when the file leaves it out, and whether installed prompts read it."""
+    """One scalar config key, the value used when the file leaves it out, what it does, and whether installed prompts read it."""
 
     table: str
     key: str
     default: bool | int
+    description: str
     rendered: bool = False
 
 
 SETTINGS = (
-    Setting("update", "auto", True),
-    Setting("telemetry", "enabled", True),
-    Setting("reviews", "max_in_flight", DEFAULT_LIMIT),
-    Setting("benchmark", "jobs", DEFAULT_JOBS),
-    Setting("output", "no_yap", False, rendered=True),
-    Setting("work", "max_in_flight", 3, rendered=True),
+    Setting(
+        "update",
+        "auto",
+        True,
+        "Run llm-prompts update in the background at session start.",
+    ),
+    Setting("telemetry", "enabled", True, "Send anonymous usage events."),
+    Setting(
+        "reviews",
+        "max_in_flight",
+        DEFAULT_LIMIT,
+        "Block gh pr create once you have this many open PRs in a repo.",
+    ),
+    Setting("benchmark", "jobs", DEFAULT_JOBS, "Benchmark cells to run in parallel."),
+    Setting(
+        "output",
+        "no_yap",
+        False,
+        "Turn on the no-yap skill in every session.",
+        rendered=True,
+    ),
+    Setting(
+        "work",
+        "max_in_flight",
+        3,
+        "Asks a pi session works on at once. It queues the rest.",
+        rendered=True,
+    ),
 )
 
 
