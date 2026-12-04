@@ -1,5 +1,5 @@
 // Runs delegated pi sessions as cache-sharing forks and workers, shows their results collapsed in the chat, restricts a delegate to its role and the top-level session to orchestration under --orchestrate, gives a cold worker AGENTS.reader.md (a team AGENTS.delegate.md) in place of AGENTS.md, resumes its lost forks by itself after a reload, restart or crash of the same session, and records and replays ghosts.
-// Commands: /ghost save <name> [param=value ...], /ghost list, ctrl+shift+b (collapse or expand the background fork list), /forks or ctrl+shift+o (pick a background fork and view its transcript)
+// Commands: /ghost save <name> [param=value ...], /ghost list, ctrl+shift+b (collapse or expand the background fork list), /forks or ctrl+shift+o (pick a background fork, view its transcript and steer it)
 // Config: llmPrompts.orchestrate.mcp in pi settings (array of MCP tool names or globs the top-level session may call under --orchestrate, besides mcp__memory__*)
 // Config: llmPrompts.inlineGuard in pi settings ({limit, commands, mcp}: the top-level session's work calls allowed since the last fork, ask_user or checkpoint rewind, default 3, the shell command prefixes and MCP tool globs it does not count, default git push, gh pr, llm-prompts contribute and mcp__memory__*)
 // Env: PI_CONTEXT_CHILD (path of the handshake JSON `{role, worktree?, bridge?}`; set only in a delegated session), PI_CONTEXT_ROLE (`team` in a coordinator, the only delegate that forks)
@@ -47,7 +47,6 @@ export default function (pi: ExtensionAPI) {
 		background.capacity = { limit: () => maxLive(), workNote: () => (session ? workNote(session) : ""), afk: () => !!session && afkOn(session.sessionManager.getBranch()) };
 		registerOrchestrator(pi);
 		registerInlineGuard(pi);
-		registerForkPicker(pi);
 		pi.on("session_start", (_event, ctx) => {
 			session = ctx;
 			sweepFinished();
@@ -55,6 +54,7 @@ export default function (pi: ExtensionAPI) {
 		});
 	}
 	registerGhostRun(pi);
-	registerFork(pi, undefined, background);
+	const forks = registerFork(pi, undefined, background);
+	if (!handshake) registerForkPicker(pi, forks.steer);
 	registerLiveView(pi, background.view);
 }

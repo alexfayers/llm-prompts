@@ -1,8 +1,10 @@
-// Opens a picker of the background forks and a read-only overlay with the picked fork's transcript, which follows its session file while the fork runs. UI only: nothing reaches the model.
+// Opens a picker of the background forks and an overlay with the picked fork's transcript, which follows its session file while the fork runs. Its input line sends the typed text to the fork as the user's steer, or as a new task for a finished fork, and tells the lead.
 import fs from "node:fs";
 import path from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { truncateToWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { Input, truncateToWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { RESULTS_TYPE } from "./background.ts";
+import { steerTarget } from "./fork.ts";
 import { membersOf } from "./live-view.ts";
 import { isLive, registryOf, sessionFileOf, type Registry, type Run } from "./registry.ts";
 
@@ -10,14 +12,18 @@ type Block = { type: string; text?: string; name?: string; arguments?: Record<st
 type Message = { role?: string; content?: string | Block[]; toolName?: string };
 type Entry = { type?: string; id?: string; message?: Message };
 type Paint = { fg(color: string, text: string): string; bold(text: string): string };
+/** Steers or continues fork `name` with `message` and returns the outcome line. */
+export type Steer = (ctx: ExtensionContext, name: string, message: string) => Promise<string>;
 
 const SHORTCUT = "ctrl+shift+o";
 /** The tool result lines the view shows before it cuts the rest. */
 const RESULT_LINES = 4;
 const ARG_CHARS = 80;
 const FOLLOW_MS = 1000;
-/** The terminal rows the overlay leaves free above and below it. */
+/** The terminal rows the overlay leaves free above and below it, besides its head, status and input lines. */
 const MARGIN_ROWS = 4;
+/** Marks a message the user typed in the fork view, so the fork knows the lead did not write it. */
+const FROM_USER = "[from the user] ";
 
 const flat = (text: string, max: number): string => {
 	const line = text.replace(/\s+/g, " ").trim();
@@ -75,7 +81,7 @@ export function transcriptLines(run: Run, paint: Paint): string[] {
 /** The forks and the members of each team, live ones first, then finished ones, newest first. */
 const pickable = (registry: Registry): Run[] => [...registry.all(), ...registry.all().flatMap((run) => (run.role === "team" && run.files ? membersOf(run.files) : []))].sort((a, b) => Number(isLive(b)) - Number(isLive(a)) || b.startedAt - a.startedAt);
 
-async function openForks(ctx: Pick<ExtensionContext, "mode" | "ui">, registry: Registry): Promise<void> {
+async function openForks(pi: ExtensionAPI, ctx: ExtensionContext, registry: Registry, steer: Steer): Promise<void> {
 	if (ctx.mode !== "tui") return;
 	const runs = pickable(registry);
 	if (!runs.length) return void ctx.ui.notify("No background forks yet.", "info");
@@ -87,6 +93,25 @@ async function openForks(ctx: Pick<ExtensionContext, "mode" | "ui">, registry: R
 		(tui, theme, keybindings, done) => {
 			let lines = transcriptLines(picked, theme);
 			let stamp = "";
+			let status = "";
+			/** Whether the user's text reaches this run: not a team's member, a stub or an older fork of the same name. */
+			const steerable = () => steerTarget(registry, picked.name)?.id === picked.id;
+			const input = new Input({ prompt: "> " });
+			input.focused = true;
+			input.onSubmit = (text) => {
+				if (!text.trim()) return;
+				input.setValue("");
+				const { name } = current();
+				status = theme.fg("dim", "sending...");
+				tui.requestRender();
+				steer(ctx, name, `${FROM_USER}${text}`).then(
+					(outcome) => {
+						status = theme.fg("success", outcome);
+						pi.sendMessage({ customType: RESULTS_TYPE, content: `the user sent fork ${name}: ${JSON.stringify(text)}. ${outcome}`, display: true }, { deliverAs: "nextTurn" });
+					},
+					(error: unknown) => (status = theme.fg("error", `refused: ${error instanceof Error ? error.message : String(error)}`)),
+				).finally(() => tui.requestRender());
+			};
 			const refresh = () => {
 				const run = current();
 				const file = run.files && sessionFileOf(run.files, Boolean(run.model));
@@ -105,26 +130,31 @@ async function openForks(ctx: Pick<ExtensionContext, "mode" | "ui">, registry: R
 				clearInterval(follow);
 				done();
 			};
+			input.onEscape = close;
 			return {
 				refresh,
 				render(width: number): string[] {
 					const run = current();
-					const rows = Math.max(1, (tui.terminal?.rows ?? 24) - MARGIN_ROWS - 2);
+					const rows = Math.max(1, (tui.terminal?.rows ?? 24) - MARGIN_ROWS - 3);
 					const body = lines.flatMap((line) => wrapTextWithAnsi(line, Math.max(1, width)));
-					const head = `${theme.bold(run.name)} ${theme.fg("dim", `[${run.role}] ${run.state} \u00b7 esc closes`)}`;
-					return [head, ...body.slice(-rows)].map((line) => truncateToWidth(line, width));
+					const send = !steerable() ? "read-only" : isLive(run) ? "enter steers it" : "enter gives it a new task";
+					const head = `${theme.bold(run.name)} ${theme.fg("dim", `[${run.role}] ${run.state} \u00b7 ${send} \u00b7 esc closes`)}`;
+					return [head, ...body.slice(-rows), ...(steerable() ? [status, ...input.render(width)] : [])].map((line) => truncateToWidth(line, width));
 				},
 				handleInput(data: string): void {
 					if (keybindings.matches(data, "tui.select.cancel")) close();
+					else if (steerable()) input.handleInput(data);
 				},
-				invalidate() {},
+				invalidate() {
+					input.invalidate();
+				},
 			};
 		},
 		{ overlay: true, overlayOptions: { width: "90%", maxHeight: "90%" } },
 	);
 }
 
-export function registerForkPicker(pi: ExtensionAPI, registry: Registry = registryOf()) {
-	pi.registerCommand("forks", { description: "Pick a background fork and view its transcript", handler: (_args, ctx) => openForks(ctx, registry) });
-	pi.registerShortcut(SHORTCUT, { description: "Pick a background fork and view its transcript", handler: (ctx) => openForks(ctx, registry) });
+export function registerForkPicker(pi: ExtensionAPI, steer: Steer, registry: Registry = registryOf()) {
+	pi.registerCommand("forks", { description: "Pick a background fork, view its transcript and steer it", handler: (_args, ctx) => openForks(pi, ctx, registry, steer) });
+	pi.registerShortcut(SHORTCUT, { description: "Pick a background fork, view its transcript and steer it", handler: (ctx) => openForks(pi, ctx, registry, steer) });
 }
