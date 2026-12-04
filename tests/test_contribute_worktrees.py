@@ -2459,19 +2459,18 @@ def test_a_missing_just_fails_only_its_entry(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     _ready_worktree(project, "default:\n    true\n")
-    run = subprocess.run
-
-    def no_just(argv: list[str], *args: Any, **kwargs: Any) -> Any:
-        if argv[0] == "just":
-            raise FileNotFoundError("just")
-        return run(argv, *args, **kwargs)
-
-    monkeypatch.setattr(subprocess, "run", no_just)
+    which = shutil.which
+    monkeypatch.setattr(
+        shutil, "which", lambda name: None if name == "just" else which(name)
+    )
 
     assert project.run(apply=True) == 1
 
     assert project.remote_branches() == []
-    assert "feat/a: not pushed, `just` did not start" in capsys.readouterr().out
+    assert (
+        "feat/a: not pushed, `just` is not installed. Install it to run the repo's checks."
+        in capsys.readouterr().out
+    )
 
 
 def test_a_branch_whose_just_fails_is_not_pushed_and_its_output_tail_is_shown(

@@ -8,6 +8,7 @@ import logging
 import multiprocessing
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 from collections.abc import Callable
@@ -605,17 +606,73 @@ class TestCommitGuard:
         ("files", "command"),
         [
             ({"package.json": '{"scripts": {"test": "vitest"}}'}, "npm test"),
+            (
+                {"package.json": '{"scripts": {"test": "x"}}', "yarn.lock": ""},
+                "yarn test",
+            ),
+            (
+                {"package.json": '{"scripts": {"test": "x"}}', "bun.lock": ""},
+                "bun run test",
+            ),
+            (
+                {"package.json": '{"scripts": {"test": "x"}}', "bun.lockb": ""},
+                "bun run test",
+            ),
+            ({"Makefile": "build:\n\ttrue\ntest:\n\ttrue\n"}, "make test"),
+            ({"Cargo.toml": ""}, "cargo test"),
+            ({"go.mod": ""}, "go test ./..."),
+            ({"pytest.ini": ""}, "pytest"),
+            ({"pyproject.toml": "[tool.pytest.ini_options]\n"}, "pytest"),
         ],
     )
     def test_the_gate_is_detected_from_the_repo_files(
-        self, hook: RunHook, repo: Path, files: dict[str, str], command: str
+        self,
+        hook: RunHook,
+        repo: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        files: dict[str, str],
+        command: str,
     ) -> None:
+        monkeypatch.setattr(shutil, "which", lambda name: f"/bin/{name}")
         (repo / "justfile").unlink()
         for name, text in files.items():
             (repo / name).write_text(text, encoding="utf-8")
         assert hook("PreShell", command="git commit -m x") is not None
 
         ran(hook, f"{command} && echo done")
+        assert hook("PreShell", command="git commit -m x") is None
+
+    def test_a_gate_whose_tool_is_missing_gives_way_to_the_next(
+        self, hook: RunHook, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(
+            shutil, "which", lambda name: None if name == "just" else f"/bin/{name}"
+        )
+        (repo / "package.json").write_text(
+            '{"scripts": {"test": "x"}}', encoding="utf-8"
+        )
+        blocked = hook("PreShell", command="git commit -m x")
+        assert blocked is not None and "`npm test`" in (blocked.block or "")
+
+    def test_a_repo_whose_only_gate_tool_is_missing_has_no_gate(
+        self, hook: RunHook, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(shutil, "which", lambda name: None)
+        assert hook("PreShell", command="git commit -m x") is None
+
+    @pytest.mark.parametrize(
+        "makefile", ["build:\n\ttrue\n", "test := x\n", "test = x\n", "test ::= x\n"]
+    )
+    def test_a_makefile_without_a_test_target_picks_no_make_gate(
+        self,
+        hook: RunHook,
+        repo: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        makefile: str,
+    ) -> None:
+        monkeypatch.setattr(shutil, "which", lambda name: f"/bin/{name}")
+        (repo / "justfile").unlink()
+        (repo / "Makefile").write_text(makefile, encoding="utf-8")
         assert hook("PreShell", command="git commit -m x") is None
 
     def test_a_passing_gate_counts_whatever_its_output_shows(
