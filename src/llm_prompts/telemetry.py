@@ -47,7 +47,7 @@ _PUBLIC_PI_PACKAGES = (
     "pi-web-access",
     "pi-zentui",
 )
-_SESSION_ROLES = ("main", "reader", "writer")
+_SESSION_ROLES = ("main", "reader", "writer", "team")
 _MODEL_TIERS = ("opus", "sonnet", "haiku")
 _GPT_TIER = re.compile(r"gpt-[\d.]+-(luna|terra|sol|astra)$")
 _PR_OPENED_VIA = ("contribute", "gh")
