@@ -72,6 +72,41 @@ def blocker(fingerprint: str) -> str | None:
     return "failed" if failure(fingerprint) is not None else None
 
 
+def _log_path() -> Path:
+    return state_dir() / "auto-update.log"
+
+
+def log_blocked(outcome: str, reason: str = "") -> None:
+    """Add a line naming what blocked the automatic update, and why, to the update log.
+
+    Replaces the log's last line when it is already a blocked line, so only the latest stays.
+    Leaves the log alone while another process runs an update, or when it cannot be written.
+    """
+    detail = f": {reason}" if reason else ""
+    with suppress(OSError), lock() as held:
+        if held:
+            path = _log_path()
+            lines = (
+                path.read_text(encoding="utf-8").splitlines(keepends=True)
+                if path.exists()
+                else []
+            )
+            if lines and lines[-1].startswith("Blocked at "):
+                lines.pop()
+            lines.append(
+                f"Blocked at {datetime.now(tz=UTC).isoformat()}: {outcome}{detail}\n"
+            )
+            path.write_text("".join(lines), encoding="utf-8")
+
+
+def _log_blocker(blocked: str, fingerprint: str) -> None:
+    reasons = {
+        "off": "automatic updates are off in config.toml",
+        "failed": f"the last automatic update failed: {failure(fingerprint)}",
+    }
+    log_blocked(blocked, reasons.get(blocked, ""))
+
+
 def held_checkouts() -> list[tuple[str, str]]:
     """Return the kind and ``update --hold`` name of each checkout the automatic update leaves alone.
 
@@ -221,10 +256,14 @@ def run(fingerprint: str, hold: Sequence[str] = ()) -> None:
         if (blocked := blocker(fingerprint)) is not None:
             report.begin("update", ["--auto"])
             report.outcome, report.auto_update = "blocked", blocked
+            _log_blocker(blocked, fingerprint)
             return
-        hold = [*dict.fromkeys([*hold, *(name for _, name in held_checkouts())])]
-        log = state_dir() / "auto-update.log"
-        started = f"Started at {datetime.now(tz=UTC).isoformat()}\n"
+        held_now = held_checkouts()
+        hold = [*dict.fromkeys([*hold, *(name for _, name in held_now)])]
+        log = _log_path()
+        started = f"Started at {datetime.now(tz=UTC).isoformat()}\n" + "".join(
+            f"Held {name}: {kind}\n" for kind, name in held_now
+        )
         log.write_text(started, encoding="utf-8")
         result = subprocess.run(
             [_script(), "update", "--auto", *(f"--hold={name}" for name in hold)],
@@ -264,6 +303,7 @@ def start(
         ``started``, or the blocker's kind, and the kind and hold name of each held checkout.
     """
     if (blocked := blocker(fingerprint)) is not None:
+        _log_blocker(blocked, fingerprint)
         return blocked, []
     held = held_checkouts()
     subprocess.Popen(

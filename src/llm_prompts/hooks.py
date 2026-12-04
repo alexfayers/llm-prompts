@@ -435,6 +435,7 @@ def refresh_update_check(stamp: str) -> None:
             holds: list[tuple[str, str]] = []
             if failures and (not updates or not all(f.source for f in failures)):
                 run.auto_update = "check-failed"
+                auto_update.log_blocked(run.auto_update, str(failures[0]))
                 names = {next(iter(f.source), "") for f in failures}
                 blocked_source = names.pop() if len(names) == 1 else ""
             elif messages:
