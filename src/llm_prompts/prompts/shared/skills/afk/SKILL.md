@@ -23,6 +23,8 @@ description: Run a long unattended session as lead while the user is away, deliv
 ## Work
 
 - MUST staff, review and merge changes per the `lead` skill, with one change or many. MUST apply its Watching section only once a change is pushed.
+- While fork slots are free, the lead MUST fill them with open work that needs no user decision and that no one else owns, one delegate per item.
+  MUST NOT answer a check-in with only an emoji while such an item is unstaffed.
 - A change is READY only once its owner reports that its review-bot comments are resolved, its CI passes, and it merges cleanly into its base.
 
 ## Notifying

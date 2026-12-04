@@ -46,8 +46,27 @@ const MAX_HOLD_MS = 2 * 60 * 60 * 1000;
 const MINUTE_MS = 60_000;
 const DEFAULT_CHECK_IN_MINUTES = 15;
 
-/** The fork limit, the forks running in the whole delegate tree when known, and the work note, for the digest's slots note. */
-export type Capacity = { limit: () => number; live?: () => number; workNote?: () => string };
+/** The fork limit, the forks running in the whole delegate tree when known, the work note, and whether AFK is on, for the digest's slots note. */
+export type Capacity = { limit: () => number; live?: () => number; workNote?: () => string; afk?: () => boolean };
+
+const AFK_SKILL_READ = /(^|\/)afk\/SKILL\.md$/;
+const AFK_SKILL_COMMAND = /^<skill name="afk"/;
+const USER_BACK = /^\s*(i'?m |i am )?back\b(?!\s+in\b)/i;
+
+/** Whether the afk skill was read or run as `/skill:afk` in `entries` after the user last said they are back. */
+export function afkOn(entries: ReturnType<ExtensionContext["sessionManager"]["getBranch"]>): boolean {
+	let on = false;
+	for (const entry of entries) {
+		if (entry.type !== "message") continue;
+		const { role, content } = entry.message as { role: string; content: unknown };
+		const blocks = Array.isArray(content) ? content : [{ type: "text", text: content }];
+		if (role === "assistant" && blocks.some((block) => block.type === "toolCall" && block.name === "read" && AFK_SKILL_READ.test(String(block.arguments?.path ?? "")))) on = true;
+		else if (role !== "user") continue;
+		else if (blocks.some((block) => block.type === "text" && AFK_SKILL_COMMAND.test(String(block.text)))) on = true;
+		else if (blocks.some((block) => block.type === "text" && USER_BACK.test(String(block.text)))) on = false;
+	}
+	return on;
+}
 
 const SLOT_POLL_MS = 1000;
 /** How long a process waits before it refills a slot it freed, so other processes' waiters, which poll every SLOT_POLL_MS, get it first. */
@@ -349,9 +368,11 @@ export class Background {
 		return note ? ` ${note}` : "";
 	}
 
-	/** ` [slots: N free]`, or "" with no capacity. */
+	/** ` [slots: N free]`, with a nudge to staff open work while AFK is on and a slot is free, or "" with no capacity. */
 	private slotsNote(live: number): string {
-		return this.capacity ? ` [slots: ${Math.max(0, this.capacity.limit() - (this.capacity.live?.() ?? live))} free]` : "";
+		if (!this.capacity) return "";
+		const free = Math.max(0, this.capacity.limit() - (this.capacity.live?.() ?? live));
+		return ` [slots: ${free} free${free && this.capacity.afk?.() ? ": staff open work per the afk skill" : ""}]`;
 	}
 
 	/** One line per live fork that ran `intervalMs` since it started or was last noted, with its turns and last tool call. A queued fork, or one with an `llm-prompts watch` call still running, is skipped. Undefined when none. */
