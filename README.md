@@ -47,7 +47,7 @@
 | src/llm\_prompts/benchmark/transient.py                                  |       44 |        0 |    100% |           |
 | src/llm\_prompts/benchmark/types.py                                      |      243 |        0 |    100% |           |
 | src/llm\_prompts/claude\_models.py                                       |       23 |        0 |    100% |           |
-| src/llm\_prompts/cli.py                                                  |     1020 |       60 |     94% |126-127, 153-154, 161-174, 282-283, 308, 719, 722, 764, 789, 795, 834, 842, 881, 1033, 1245-1247, 1260-1263, 1351-1360, 2016-2018, 2021-2027, 2039-2041, 2052-2058, 2068, 2073, 2085, 2324-2325, 2330 |
+| src/llm\_prompts/cli.py                                                  |     1012 |       60 |     94% |125-126, 152-153, 160-173, 281-282, 307, 718, 721, 763, 788, 794, 833, 841, 880, 1032, 1244-1246, 1259-1262, 1334-1343, 1999-2001, 2004-2010, 2022-2024, 2035-2041, 2051, 2056, 2068, 2307-2308, 2313 |
 | src/llm\_prompts/clones.py                                               |      247 |       11 |     96% |74, 92-93, 166, 168, 199-200, 210, 315-317 |
 | src/llm\_prompts/collection\_size.py                                     |      133 |        3 |     98% |295-296, 500 |
 | src/llm\_prompts/colors.py                                               |        6 |        0 |    100% |           |
@@ -157,7 +157,7 @@
 | tests/test\_check\_reduction\_script.py                                  |       61 |        0 |    100% |           |
 | tests/test\_check\_repos\_script.py                                      |       67 |        0 |    100% |           |
 | tests/test\_claude\_models.py                                            |       25 |        0 |    100% |           |
-| tests/test\_cli.py                                                       |     1231 |        1 |     99% |      1489 |
+| tests/test\_cli.py                                                       |     1225 |        1 |     99% |      1488 |
 | tests/test\_cli\_uninstall.py                                            |       15 |        0 |    100% |           |
 | tests/test\_clones.py                                                    |      546 |        0 |    100% |           |
 | tests/test\_commit\_guard.py                                             |      642 |        7 |     99% |559-560, 577, 1082-1083, 1095-1096 |
@@ -227,7 +227,7 @@
 | tests/watch/test\_runner.py                                              |      120 |        0 |    100% |           |
 | tests/watch/test\_watch\_cli.py                                          |       57 |        0 |    100% |           |
 | tests/worker\_share.py                                                   |       54 |        1 |     98% |        21 |
-| **TOTAL**                                                                | **44567** |  **797** | **98%** |           |
+| **TOTAL**                                                                | **44553** |  **797** | **98%** |           |
 
 
 ## Setup coverage badge
