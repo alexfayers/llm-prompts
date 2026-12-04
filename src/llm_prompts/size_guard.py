@@ -13,6 +13,7 @@ class of bug this guard exists to catch.
 from __future__ import annotations
 
 import contextlib
+import fnmatch
 import hashlib
 import io
 import json
@@ -48,7 +49,13 @@ from .install import (
     content_subdirs,
     prompts_dir,
 )
-from .prompt_lint import lint_line
+from .prompt_lint import (
+    MAX_SENTENCE_WORDS,
+    MIN_REPEATED_WORDS,
+    lint_line,
+    sentences,
+    word_count,
+)
 from .render_template import (
     MEASURED_SKILL_DIR,
     _read_text,
@@ -224,30 +231,39 @@ def _resolve_content_frontmatter(
     return body, (resolved or {}), resolved is not None
 
 
-def _line_artifacts(target: str, dest_name: str, source: Path) -> Iterator[Artifact]:
-    """Yield the source's longest prose line, lazy list continuations and lint.
+@dataclass(frozen=True)
+class _LineScan:
+    """What `_scan_lines` measures on one source's prose lines."""
+
+    longest: int
+    longest_line: int | None
+    lazy_lines: tuple[int, ...]
+    lint: dict[int, list[str]]
+    sentences: tuple[tuple[int, str], ...]
+
+
+def _scan_lines(content: str) -> _LineScan:
+    """Measure a source's prose lines, joining wrapped lines into sentences.
 
     Frontmatter and lines inside ``` or ~~~ fences are skipped. A delimiter
     indented `_CODE_INDENT` or more past its list item's text is not a fence,
     and a fence ends where a line dedents out of its list item. Tabs indent
     to `_TAB_STOP`-column stops.
-    Table rows (starting with ``|``) are skipped for line length. A lazy
-    continuation is a column-0 prose line directly after a list item's line.
-    Every other line goes through `lint_line`.
+    Table rows (starting with ``|``) are skipped for line length and sentences.
+    A lazy continuation is a column-0 prose line directly after a list item's
+    line. Every other line goes through `lint_line`. A blank line, fence,
+    heading or other block start ends a sentence, and a list item starts one.
 
     Args:
-        target: Target name to record on the yielded artifacts.
-        dest_name: Installed destination name.
-        source: Source file path.
+        content: Source text.
     """
-    content = _read_text(source)
     lines = content.splitlines()
     split = split_frontmatter(content)
     start = len(split[0]) + 2 if split else 0
     longest, line_number = 0, None
     lazy_lines: list[int] = []
-    lint_names: set[str] = set()
-    lint_lines: list[int] = []
+    lint: dict[int, list[str]] = {}
+    prose: list[tuple[int, str]] = []
     fence, fence_column, in_item = "", 0, False
     columns: list[int] = []
     for number, line in enumerate(lines[start:], start + 1):
@@ -269,44 +285,140 @@ def _line_artifacts(target: str, dest_name: str, source: Path) -> Iterator[Artif
             continue
         if delimiter:
             fence, fence_column, in_item = delimiter[0], column, False
+            prose.append((number, ""))
             continue
         if not stripped.startswith("|") and len(line) > longest:
             longest, line_number = len(line), number
         if found := lint_line(line):
-            lint_names.update(found)
-            lint_lines.append(number)
+            lint[number] = found
+        item = _LIST_ITEM.match(line)
+        if not stripped or stripped.startswith("|"):
+            prose.append((number, ""))
+        elif _BLOCK_START.match(line):
+            prose += [(number, ""), (number, line), (number, "")]
+        elif item:
+            prose += [(number, ""), (number, line[item.end() :])]
+        else:
+            prose.append((number, line))
         if not stripped or _BLOCK_START.match(line):
             in_item = False
-        elif item := _LIST_ITEM.match(line):
+        elif item:
             in_item = True
             columns.append(len(line[: item.end()].expandtabs(_TAB_STOP)))
         elif in_item and line == stripped:
             lazy_lines.append(number)
+    joined = tuple(sentences(prose))
+    for number, sentence in joined:
+        if word_count(sentence) > MAX_SENTENCE_WORDS:
+            lint.setdefault(number, []).append("long-sentence")
+    return _LineScan(longest, line_number, tuple(lazy_lines), lint, joined)
+
+
+def _line_artifacts(target: str, dest_name: str, source: Path) -> Iterator[Artifact]:
+    """Yield the source's longest prose line, lazy list continuations and lint.
+
+    Args:
+        target: Target name to record on the yielded artifacts.
+        dest_name: Installed destination name.
+        source: Source file path.
+    """
+    scan = _scan_lines(_read_text(source))
     yield Artifact(
         NO_LONG_LINES,
         target,
         dest_name,
-        longest,
+        scan.longest,
         source,
-        lines=(line_number,) if line_number else (),
+        lines=(scan.longest_line,) if scan.longest_line else (),
     )
     yield Artifact(
         NO_LAZY_CONTINUATIONS,
         target,
         dest_name,
-        len(lazy_lines),
+        len(scan.lazy_lines),
         source,
-        lines=tuple(lazy_lines),
+        lines=scan.lazy_lines,
     )
     yield Artifact(
         PROMPT_LINT,
         target,
         dest_name,
-        not lint_lines,
+        not scan.lint,
         source,
-        lines=tuple(lint_lines),
-        names=tuple(sorted(lint_names)),
+        lines=tuple(sorted(scan.lint)),
+        names=tuple(sorted({n for names in scan.lint.values() for n in names})),
     )
+
+
+# Source globs whose files may share sentences, as each loads without the
+# others: every agent role prompt with the reply format it restates, and the
+# steps several skills each restate.
+_COPY_GROUPS: tuple[tuple[str, ...], ...] = (
+    ("*/agents/*.md", "shared/rules/anti-yap.md"),
+    ("shared/skills/llm-prompts/*.md",),
+    ("pi/skills/pi-help/SKILL.md", "shared/rules/000-rule-sources.md"),
+    (
+        "shared/skills/pre-implementation/SKILL.md",
+        "shared/skills/session-end/SKILL.md",
+        "shared/workflows/pre-start.md",
+    ),
+)
+
+
+def _copy_key(relative: Path) -> str:
+    """Name the `_COPY_GROUPS` group `relative` is in, else `relative` itself.
+
+    Args:
+        relative: Source path relative to its prompts root.
+    """
+    for index, globs in enumerate(_COPY_GROUPS):
+        if any(fnmatch.fnmatch(relative.as_posix(), glob) for glob in globs):
+            return f"group {index}"
+    return relative.as_posix()
+
+
+def _repeat_artifacts(
+    root: Path, source: Path | None = None, content: str | None = None
+) -> Iterator[Artifact]:
+    """Yield a repeated-sentence lint per source, or only for `source`.
+
+    A sentence of `MIN_REPEATED_WORDS` or more prose words repeats when another
+    source under `root` holds it too, unless both are in one `_COPY_GROUPS`
+    group. Case and spacing are ignored.
+
+    Args:
+        root: Prompts directory to compare sources across.
+        source: The one source to measure, if not all of them.
+        content: `source`'s hypothetical text.
+    """
+    found: dict[str, set[str]] = {}
+    scanned: dict[Path, list[tuple[int, str]]] = {}
+    md_files = {path for path in root.rglob("*.md") if path.is_file()}
+    for path in sorted(md_files | ({source} if source else set())):
+        text = content if path == source and content is not None else _read_text(path)
+        relative = path.relative_to(root)
+        keyed = [
+            (number, " ".join(sentence.lower().split()))
+            for number, sentence in _scan_lines(text).sentences
+            if word_count(sentence) >= MIN_REPEATED_WORDS
+        ]
+        scanned[path] = keyed
+        for _, key in keyed:
+            found.setdefault(key, set()).add(_copy_key(relative))
+    for path, keyed in scanned.items():
+        if source is not None and path != source:
+            continue
+        relative = path.relative_to(root)
+        lines = tuple(sorted({number for number, key in keyed if len(found[key]) > 1}))
+        yield Artifact(
+            PROMPT_LINT,
+            relative.parts[0],
+            relative.as_posix(),
+            not lines,
+            path,
+            lines=lines,
+            names=("repeated-sentence",) * bool(lines),
+        )
 
 
 def _without_foreign_line_checks(
@@ -742,6 +854,7 @@ def _iter_root_artifacts(
             )
         yield from _iter_skill_artifacts(root, target, allowances, vars_root)
         yield from _iter_agent_artifacts(root, target, allowances, vars_root)
+    yield from _repeat_artifacts(root)
 
 
 def ceiling_for(artifact: Artifact) -> int | None:
@@ -1320,6 +1433,8 @@ def check_source(
                     root,
                 )
             )
+        if root.resolve() == _own_root_dir().resolve() and source.suffix == ".md":
+            artifacts.extend(_repeat_artifacts(root, source, content))
         if "pi" in targets and _affects_pi_roles(rel_parts):
             artifacts.extend(_iter_pi_role_artifacts_with(source, content, rel_parts))
         artifacts = [replace(a, source=source) for a in artifacts]
