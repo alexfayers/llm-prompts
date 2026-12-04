@@ -82,7 +82,7 @@
 | src/llm\_prompts/prompts/shared/skills/git-usage/inspect\_range.py       |       57 |        3 |     95% |59-60, 106 |
 | src/llm\_prompts/prompts/shared/skills/git-usage/rewrite\_range.py       |       90 |        3 |     97% |61, 64, 201 |
 | src/llm\_prompts/prompts/shared/skills/pr-review/filter\_findings.py     |       75 |        3 |     96% |45-46, 104 |
-| src/llm\_prompts/prompts/shared/skills/retrospective/extract\_signals.py |      361 |       29 |     92% |113, 124, 132, 136, 138, 147, 149, 170, 229-230, 239, 241, 303-312, 321-322, 412, 443, 454, 457, 466, 551, 569-570, 666, 682-683, 727, 751 |
+| src/llm\_prompts/prompts/shared/skills/retrospective/extract\_signals.py |      361 |       29 |     92% |114, 125, 133, 137, 139, 148, 150, 171, 230-231, 240, 242, 304-313, 322-323, 413, 444, 455, 458, 467, 552, 570-571, 667, 683-684, 728, 752 |
 | src/llm\_prompts/prompts/shared/skills/session-start/checklist.py        |       51 |        1 |     98% |        98 |
 | src/llm\_prompts/prompts/shared/skills/tidy-code/check\_reduction.py     |       42 |        1 |     98% |        97 |
 | src/llm\_prompts/prompts/shared/skills/todos/find\_todos.py              |       44 |        7 |     84% |96-98, 103-105, 109 |
