@@ -1975,6 +1975,8 @@ def check_tip(repo: Path, tip: str, base: str) -> str | None:
         if not any((checkout / name).exists() for name in _JUSTFILES):
             return None
         for argv in _check_commands(checkout, base_sha):
+            if shutil.which(argv[0]) is None:
+                return f"`{argv[0]}` is not installed. Install it to run the repo's checks."
             try:
                 ran = subprocess.run(
                     argv,

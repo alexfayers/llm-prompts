@@ -43,7 +43,7 @@ Prompts use `llm-prompts contribute`, never a manual branch. Each worktree branc
 ## Before opening
 
 - MUST set the issue's status per `{{SKILL_DIR}}/issue-rules.md`: `In progress` when a writer starts.
-- Run the repo's `just`.
+- Run the repo's check (`just` where present).
 - Changed prompts MUST stay within size budget. In llm-prompts, SHOULD link CI's size-report comment.
 - Before each push, MUST pass the repo's gate. A manual PR branch MUST hold exactly one commit in `origin/main..HEAD`.
   MUST push with a timeout, `--force-with-lease` only after a rewrite. After each PR create or update, MUST watch CI and fix failures.

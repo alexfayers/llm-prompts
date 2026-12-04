@@ -7,6 +7,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 from dataclasses import dataclass
 from functools import partial
@@ -42,6 +43,9 @@ _LOCKFILE_TOOLS = {
     "pnpm-lock.yaml": ("pnpm", "node"),
     "package-lock.json": ("npm", "node"),
     "Cargo.lock": ("cargo", "rustc"),
+    "yarn.lock": ("yarn", "node"),
+    "bun.lock": ("bun",),
+    "bun.lockb": ("bun",),
 }
 _SKIPPED_RUN = (
     "echo 'Skipped: the tests already passed on these exact files and tool versions.'"
@@ -209,6 +213,11 @@ def _from_gate(gate: _Gate, source: Path) -> _TestRun:
     )
 
 
+def _installed(command: str) -> bool:
+    """Return whether the command's program is on PATH."""
+    return shutil.which(shlex.split(command)[0]) is not None
+
+
 def _detected_gate(toplevel: Path) -> _TestRun | None:
     """Return the test run of the gate overlay, then core, test-gates.json detects, or None."""
     from ..install import _discover_overlay_paths
@@ -221,6 +230,8 @@ def _detected_gate(toplevel: Path) -> _TestRun | None:
     ]
     for gate, source in gates:
         if "command" not in gate and "pattern" not in gate:
+            continue
+        if "command" in gate and not _installed(gate["command"]):
             continue
         every = gate.get("all", [])
         some = gate.get("any")
