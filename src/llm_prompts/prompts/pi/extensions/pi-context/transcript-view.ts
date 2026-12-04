@@ -1,0 +1,130 @@
+// Opens a picker of the background forks and a read-only overlay with the picked fork's transcript, which follows its session file while the fork runs. UI only: nothing reaches the model.
+import fs from "node:fs";
+import path from "node:path";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { truncateToWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { membersOf } from "./live-view.ts";
+import { isLive, registryOf, sessionFileOf, type Registry, type Run } from "./registry.ts";
+
+type Block = { type: string; text?: string; name?: string; arguments?: Record<string, unknown> };
+type Message = { role?: string; content?: string | Block[]; toolName?: string };
+type Entry = { type?: string; id?: string; message?: Message };
+type Paint = { fg(color: string, text: string): string; bold(text: string): string };
+
+const SHORTCUT = "ctrl+shift+o";
+/** The tool result lines the view shows before it cuts the rest. */
+const RESULT_LINES = 4;
+const ARG_CHARS = 80;
+const FOLLOW_MS = 1000;
+/** The terminal rows the overlay leaves free above and below it. */
+const MARGIN_ROWS = 4;
+
+const flat = (text: string, max: number): string => {
+	const line = text.replace(/\s+/g, " ").trim();
+	return line.length > max ? `${line.slice(0, max - 3)}...` : line;
+};
+const textOf = (content: Message["content"]): string => (typeof content === "string" ? content : (content ?? []).flatMap((block) => (block.type === "text" && block.text ? [block.text] : [])).join("\n"));
+const argOf = (args: Record<string, unknown> = {}): string => {
+	const value = args.command ?? args.path ?? Object.values(args).find((arg) => typeof arg === "string");
+	return typeof value === "string" ? `: ${flat(value, ARG_CHARS)}` : "";
+};
+
+/** The last entry a fork copied from the session it started from, as its handshake records it. */
+const boundaryOf = (files: string): string | undefined => {
+	try {
+		const handshake = JSON.parse(fs.readFileSync(path.join(files, "handshake.json"), "utf8"));
+		return handshake.inherited ?? handshake.billedFrom ?? undefined;
+	} catch {
+		return undefined;
+	}
+};
+
+/** The fork's own session entries, without the history it copied from the lead or from a finished fork. */
+const ownEntries = (file: string, boundary: string | undefined): Entry[] => {
+	const entries = fs
+		.readFileSync(file, "utf8")
+		.split("\n")
+		.flatMap((line) => {
+			try {
+				return line.trim() ? [JSON.parse(line) as Entry] : [];
+			} catch {
+				return [];
+			}
+		});
+	const start = boundary ? entries.findIndex((entry) => entry.id === boundary) + 1 : 1;
+	return entries.slice(Math.max(start, 1));
+};
+
+/** A fork's transcript as lines: each prompt, the assistant's text and tool calls, and each tool result cut to its first lines. */
+export function transcriptLines(run: Run, paint: Paint): string[] {
+	const { files } = run;
+	const file = files && sessionFileOf(files, Boolean(run.model));
+	if (!files || !file) return [paint.fg("dim", "(no transcript yet)")];
+	return ownEntries(file, boundaryOf(files)).flatMap(({ type, message }): string[] => {
+		if (type !== "message" || !message) return [];
+		if (message.role === "user") return textOf(message.content).split("\n").map((line, index) => paint.fg("accent", `${index ? "  " : "> "}${line}`));
+		if (message.role === "assistant" && Array.isArray(message.content))
+			return message.content.flatMap((block) => (block.type === "text" && block.text?.trim() ? block.text.trim().split("\n") : block.type === "toolCall" ? [paint.fg("muted", `\u2192 ${block.name}${argOf(block.arguments)}`)] : []));
+		if (message.role !== "toolResult") return [];
+		const lines = textOf(message.content).trimEnd().split("\n");
+		const more = lines.length - RESULT_LINES;
+		return [...lines.slice(0, RESULT_LINES), ...(more > 0 ? [`... ${more} more line${more === 1 ? "" : "s"}`] : [])].map((line) => paint.fg("dim", `  ${line}`));
+	});
+}
+
+/** The forks and the members of each team, live ones first, then finished ones, newest first. */
+const pickable = (registry: Registry): Run[] => [...registry.all(), ...registry.all().flatMap((run) => (run.role === "team" && run.files ? membersOf(run.files) : []))].sort((a, b) => Number(isLive(b)) - Number(isLive(a)) || b.startedAt - a.startedAt);
+
+async function openForks(ctx: Pick<ExtensionContext, "mode" | "ui">, registry: Registry): Promise<void> {
+	if (ctx.mode !== "tui") return;
+	const runs = pickable(registry);
+	if (!runs.length) return void ctx.ui.notify("No background forks yet.", "info");
+	const labels = runs.map((run, index) => `${index + 1}. ${run.name} [${run.role}] ${run.state}`);
+	const picked = runs[labels.indexOf((await ctx.ui.select("Background forks", labels)) ?? "")];
+	if (!picked) return;
+	const current = () => pickable(registry).find((run) => run.id === picked.id) ?? picked;
+	await ctx.ui.custom<void>(
+		(tui, theme, keybindings, done) => {
+			let lines = transcriptLines(picked, theme);
+			let stamp = "";
+			const refresh = () => {
+				const run = current();
+				const file = run.files && sessionFileOf(run.files, Boolean(run.model));
+				const stat = file && fs.statSync(file, { throwIfNoEntry: false });
+				const next = stat ? `${file}:${stat.mtimeMs}:${stat.size}` : "";
+				if (next === stamp) return;
+				stamp = next;
+				const fresh = transcriptLines(run, theme);
+				if (fresh.join("\n") === lines.join("\n")) return;
+				lines = fresh;
+				tui.requestRender();
+			};
+			const follow = setInterval(refresh, FOLLOW_MS);
+			follow.unref();
+			const close = () => {
+				clearInterval(follow);
+				done();
+			};
+			return {
+				refresh,
+				render(width: number): string[] {
+					const run = current();
+					const rows = Math.max(1, (tui.terminal?.rows ?? 24) - MARGIN_ROWS - 2);
+					const body = lines.flatMap((line) => wrapTextWithAnsi(line, Math.max(1, width)));
+					const head = `${theme.bold(run.name)} ${theme.fg("dim", `[${run.role}] ${run.state} \u00b7 esc closes`)}`;
+					return [head, ...body.slice(-rows)].map((line) => truncateToWidth(line, width));
+				},
+				handleInput(data: string): void {
+					if (keybindings.matches(data, "tui.select.cancel")) close();
+				},
+				invalidate() {},
+			};
+		},
+		{ overlay: true, overlayOptions: { width: "90%", maxHeight: "90%" } },
+	);
+}
+
+export function registerForkPicker(pi: ExtensionAPI, registry: Registry = registryOf()) {
+	pi.registerCommand("forks", { description: "Pick a background fork and view its transcript", handler: (_args, ctx) => openForks(ctx, registry) });
+	pi.registerShortcut(SHORTCUT, { description: "Pick a background fork and view its transcript", handler: (ctx) => openForks(ctx, registry) });
+}
