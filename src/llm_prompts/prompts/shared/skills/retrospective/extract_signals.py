@@ -32,6 +32,7 @@ ERROR_TEXT_CAP = 5
 ERROR_TEXT_BOILERPLATE = (
     *HOOK_FEEDBACK_MARKERS,
     "A tool just failed.",
+    "Failed tool call `",
     "MEMORY UPDATE REQUIRED",
     "MEMORY CHECK:",
     "REMINDER:",
