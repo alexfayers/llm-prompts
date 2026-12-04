@@ -56,6 +56,6 @@ Decision order for touching this repo's own rule/skill/workflow/agent sources.
 - Keep a compression edit in its own commit, separate from the content change - easier to review.
 - MUST mark the PR ready per contribute.md.
   MUST pick `owner` only for user-data loss with no fallback, a weaker secret, permission, sandbox or guard,
-  or a user-visible default flip the user did not ask for.
+  a user-visible default flip the user did not ask for, or a PR left for the user's review or merge.
   Otherwise MUST pick `agent`, including for skill text edits and migrations that copy data and keep a fallback.
 - To open the change as a PR: `{{SKILL_DIR}}/contribute.md`.

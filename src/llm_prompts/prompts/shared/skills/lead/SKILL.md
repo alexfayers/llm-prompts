@@ -33,6 +33,8 @@ description: Run a pipeline of delegates that each own one change from request t
      Re-arm that watch until it merges.
 {% endif %}
      Before marking it ready, add an owner-review label where the repo needs one.
+     A PR left for the user's review or merge MUST be marked ready per the repo's ready command and carry that label,
+     never a draft, an agent-review label or none.
   6. CI failures, review comments and conflicts -> MUST have the writer fix or rebase, back to step 2, until it merges.
      MUST NOT rebase by hand where the repo's automation rebases auto-merge PRs. Otherwise rebase it on the base.
 {% if AGENT == "pi" %}
