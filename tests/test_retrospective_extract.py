@@ -278,6 +278,7 @@ class TestExtractRetries:
                         "make: *** [all] Error 1\n"
                         "A tool just failed. Where the failure was your own "
                         "mistake, MUST persist it to memory.\n"
+                        "Failed tool call `Bash`: boom. If your own mistake caused it, fix it.\n"
                         "MEMORY UPDATE REQUIRED: record any lasting fact.\n"
                         "MEMORY CHECK: search first.\n"
                         "REMINDER: use the skill.\n"
