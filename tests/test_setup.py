@@ -204,7 +204,7 @@ class TestUvCommands:
         self, tmp_path: Path
     ) -> None:
         (tmp_path / "pyproject.toml").write_text(
-            '[project]\nname = "core"\n'
+            '[project]\nname = "core"\ndependencies = ["dep"]\n'
             '[tool.uv.sources]\ndep = { git = "https://example.com/dep.git" }\n',
             encoding="utf-8",
         )
@@ -483,8 +483,11 @@ class TestRunSetup:
         self, tmp_path: Path, tools_dir: Path, fake_subprocess: FakeSubprocess
     ) -> None:
         (tmp_path / "core" / "pyproject.toml").write_text(
-            '[project]\nname = "core"\n[project.scripts]\ncore = "core:main"\n'
+            '[project]\nname = "core"\ndependencies = ["git.dep>=1"]\n'
+            '[project.scripts]\ncore = "core:main"\n'
+            '[dependency-groups]\nlint = ["dev-dep"]\n'
             '[tool.uv.sources]\nGit_Dep = { git = "https://example.com/git-dep.git" }\n'
+            'dev-dep = { git = "https://example.com/dev-dep.git" }\n'
             'local-dep = { path = "../local-dep" }\n',
             encoding="utf-8",
         )
