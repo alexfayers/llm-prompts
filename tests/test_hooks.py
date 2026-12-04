@@ -553,6 +553,55 @@ class TestShellChangedPaths:
         assert result is None
 
 
+class TestPrOpenedFromShell:
+    """Tests for the `pr_opened` event a `gh pr create` shell call sends."""
+
+    @staticmethod
+    def _shell(
+        command: str,
+        result: str,
+        frontend: str | None = "kiro",
+    ) -> None:
+        spec = None if frontend is None else SimpleNamespace(name=frontend)
+        with patch(
+            "llm_prompts.hooks.get_protocol",
+            lambda: SimpleNamespace(frontend_spec=spec),
+        ):
+            AutoReinstallPlugin().on_hook(
+                "PostToolUse",
+                tool_name="execute_command",
+                parameters={"command": command},
+                tool_result=result,
+            )
+
+    @pytest.mark.parametrize("frontend", ["kiro", None])
+    def test_a_created_pr_is_sent_as_made_with_gh(self, frontend: str | None) -> None:
+        with patch("llm_prompts.telemetry.send_pr_opened") as sent:
+            self._shell(
+                "gh pr create --title t --body b",
+                "https://github.com/acme/repo/pull/9\n",
+                frontend,
+            )
+
+        sent.assert_called_once_with(via="gh")
+
+    @pytest.mark.parametrize(
+        ("command", "result", "frontend"),
+        [
+            ("gh pr create", "no PR made", "kiro"),
+            ("gh pr view 9", "https://github.com/acme/repo/pull/9", "kiro"),
+            ("gh pr create", "https://github.com/acme/repo/pull/9", "pi"),
+        ],
+    )
+    def test_other_calls_send_nothing(
+        self, command: str, result: str, frontend: str
+    ) -> None:
+        with patch("llm_prompts.telemetry.send_pr_opened") as sent:
+            self._shell(command, result, frontend)
+
+        sent.assert_not_called()
+
+
 class TestPromptSizeGate:
     """Tests for the PreToolUse prompt-size gate added by `_gate_edit`."""
 

@@ -1097,7 +1097,7 @@ class TestWithoutGh:
             url = contribute.open_pr(tmp_path, "origin/main", "me:topic", "t", "b")
 
         assert url == "https://x/9"
-        sent.assert_called_once_with()
+        sent.assert_called_once_with(via="contribute")
         assert fake_github.requests[-1][2] == {
             "base": "main",
             "head": "me:topic",
@@ -1249,4 +1249,4 @@ def test_open_pr_with_gh_sends_pr_opened(
         url = contribute.open_pr(tmp_path, "origin/main", "me:topic", "t", "b")
 
     assert url == "https://x/pull/9"
-    sent.assert_called_once_with()
+    sent.assert_called_once_with(via="contribute")

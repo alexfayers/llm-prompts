@@ -99,7 +99,7 @@ export default function (pi: ExtensionAPI) {
 	pi.on("tool_execution_end", (event) => {
 		const user = USER_TOOLS.has(event.toolName);
 		if (!event.parentToolCallId) tick((clock) => (user ? clock.userTools-- : clock.tools--));
-		if (totals().clock.prCalls.delete(event.toolCallId) && !event.isError && PR_URL.test(resultText(event.result))) send({ event: "pr_opened" });
+		if (totals().clock.prCalls.delete(event.toolCallId) && !event.isError && PR_URL.test(resultText(event.result))) send({ event: "pr_opened", via: "gh" });
 	});
 	pi.on("session_compact", () => {
 		const sums = totals();

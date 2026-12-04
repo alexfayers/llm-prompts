@@ -836,7 +836,7 @@ def open_pr(
         url = with_retries(
             partial(github_api.create_pr, repo, branch, head, title, body, draft)
         )
-    telemetry.send_pr_opened()
+    telemetry.send_pr_opened(via="contribute")
     return url
 
 

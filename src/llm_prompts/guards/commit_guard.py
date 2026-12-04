@@ -1153,6 +1153,11 @@ _PRIMARY_MESSAGE = (
 )
 
 
+def creates_pr(command: str) -> bool:
+    """Report whether a shell line runs `gh pr create`."""
+    return any(_primary_verb(cmd) == "pr create" for cmd in _parse(command) or [])
+
+
 def _primary_verb(cmd: ParsedCommand) -> str | None:
     """Return the verb of a git or gh call that changes a checkout's branch, else None."""
     if cmd.name == "gh":

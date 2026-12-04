@@ -20,6 +20,7 @@ from cline_hooks.core.plugin import HookResult, HooksPlugin, UserFacingNote
 from cline_hooks.core.protocol import get_protocol
 from cline_hooks.core.vocabulary import CanonicalTool
 
+from .guards.commit_guard import creates_pr
 from .manifest import read_manifest
 from .python_argv import python_argv
 from .setup import _CHANGELOG_PREFIX, _UPDATE_INSTRUCTION
@@ -160,6 +161,7 @@ _BANNER_TITLE = r"""
  |_|_|_| |_| |_|     | .__/|_|  \___/|_| |_| |_| .__/ \__|___/
                      |_|                       |_|
 """.strip("\n")
+_PR_URL = re.compile(r"/pull/\d+")
 _UPDATE_LIST_HEADER = re.compile(r"(\[[^\]]+\] update available(?: \(.+\))?):")
 _ANSI_COLOR = "\033[1;36m"  # bold cyan
 _ANSI_RESET = "\033[0m"
@@ -644,10 +646,25 @@ class AutoReinstallPlugin(HooksPlugin):
             return None
 
         if kwargs.get("tool_name") == CanonicalTool.SHELL:
+            self._send_pr_opened(kwargs)
             return self._after_shell(kwargs.get("changed_paths"))
 
         edited = self._edited_installed_file(kwargs)
         return self._run_update([edited]) if edited else None
+
+    def _send_pr_opened(self, kwargs: dict[str, object]) -> None:
+        """Send a `pr_opened` event after a `gh pr create` that printed a PR URL, except in pi, whose extension sends it."""
+        parameters = kwargs.get("parameters")
+        command = parameters.get("command") if isinstance(parameters, dict) else None
+        if (
+            isinstance(command, str)
+            and _PR_URL.search(str(kwargs.get("tool_result") or ""))
+            and _frontend_name() != "pi"
+            and creates_pr(command)
+        ):
+            from . import telemetry
+
+            telemetry.send_pr_opened(via="gh")
 
     def _after_shell(self, changed_paths: object) -> HookResult | None:
         """Reinstall the prompt files a shell call changed, and warn on any now over budget.
