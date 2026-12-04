@@ -65,7 +65,7 @@
             <a id="nextFileLink" class="nav" href="z_a44f0ac069e85531_test_contribute_worktrees_py.html">&#xbb; next</a>
             &nbsp; &nbsp; &nbsp;
             <a class="nav" href="https://coverage.readthedocs.io/en/7.17.5">coverage.py v7.17.5</a>,
-            created at 2026-12-04 18:31 +0000
+            created at 2026-12-04 18:34 +0000
         </p>
         <aside class="hidden">
             <button type="button" class="button_next_chunk" data-shortcut="j"></button>
@@ -1179,7 +1179,7 @@
     <p class="run"><span class="n"><a id="t1097" href="#t1097">1097</a></span><span class="t">            <span class="nam">url</span> <span class="op">=</span> <span class="nam">contribute</span><span class="op">.</span><span class="nam">open_pr</span><span class="op">(</span><span class="nam">tmp_path</span><span class="op">,</span> <span class="str">&quot;origin/main&quot;</span><span class="op">,</span> <span class="str">&quot;me:topic&quot;</span><span class="op">,</span> <span class="str">&quot;t&quot;</span><span class="op">,</span> <span class="str">&quot;b&quot;</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t1098" href="#t1098">1098</a></span><span class="t">&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t1099" href="#t1099">1099</a></span><span class="t">        <span class="key">assert</span> <span class="nam">url</span> <span class="op">==</span> <span class="str">&quot;https://x/9&quot;</span>&nbsp;</span><span class="r"></span></p>
-    <p class="run"><span class="n"><a id="t1100" href="#t1100">1100</a></span><span class="t">        <span class="nam">sent</span><span class="op">.</span><span class="nam">assert_called_once_with</span><span class="op">(</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run"><span class="n"><a id="t1100" href="#t1100">1100</a></span><span class="t">        <span class="nam">sent</span><span class="op">.</span><span class="nam">assert_called_once_with</span><span class="op">(</span><span class="nam">via</span><span class="op">=</span><span class="str">&quot;contribute&quot;</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t1101" href="#t1101">1101</a></span><span class="t">        <span class="key">assert</span> <span class="nam">fake_github</span><span class="op">.</span><span class="nam">requests</span><span class="op">[</span><span class="op">-</span><span class="num">1</span><span class="op">]</span><span class="op">[</span><span class="num">2</span><span class="op">]</span> <span class="op">==</span> <span class="op">{</span>&nbsp;</span><span class="r"></span></p>
     <p class="run run2"><span class="n"><a id="t1102" href="#t1102">1102</a></span><span class="t">            <span class="str">&quot;base&quot;</span><span class="op">:</span> <span class="str">&quot;main&quot;</span><span class="op">,</span>&nbsp;</span><span class="r"></span></p>
     <p class="run run2"><span class="n"><a id="t1103" href="#t1103">1103</a></span><span class="t">            <span class="str">&quot;head&quot;</span><span class="op">:</span> <span class="str">&quot;me:topic&quot;</span><span class="op">,</span>&nbsp;</span><span class="r"></span></p>
@@ -1331,7 +1331,7 @@
     <p class="run"><span class="n"><a id="t1249" href="#t1249">1249</a></span><span class="t">        <span class="nam">url</span> <span class="op">=</span> <span class="nam">contribute</span><span class="op">.</span><span class="nam">open_pr</span><span class="op">(</span><span class="nam">tmp_path</span><span class="op">,</span> <span class="str">&quot;origin/main&quot;</span><span class="op">,</span> <span class="str">&quot;me:topic&quot;</span><span class="op">,</span> <span class="str">&quot;t&quot;</span><span class="op">,</span> <span class="str">&quot;b&quot;</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t1250" href="#t1250">1250</a></span><span class="t">&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t1251" href="#t1251">1251</a></span><span class="t">    <span class="key">assert</span> <span class="nam">url</span> <span class="op">==</span> <span class="str">&quot;https://x/pull/9&quot;</span>&nbsp;</span><span class="r"></span></p>
-    <p class="run"><span class="n"><a id="t1252" href="#t1252">1252</a></span><span class="t">    <span class="nam">sent</span><span class="op">.</span><span class="nam">assert_called_once_with</span><span class="op">(</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run"><span class="n"><a id="t1252" href="#t1252">1252</a></span><span class="t">    <span class="nam">sent</span><span class="op">.</span><span class="nam">assert_called_once_with</span><span class="op">(</span><span class="nam">via</span><span class="op">=</span><span class="str">&quot;contribute&quot;</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
 </main>
 <footer>
     <div class="content">
@@ -1341,7 +1341,7 @@
             <a class="nav" href="z_a44f0ac069e85531_test_contribute_worktrees_py.html">&#xbb; next</a>
             &nbsp; &nbsp; &nbsp;
             <a class="nav" href="https://coverage.readthedocs.io/en/7.17.5">coverage.py v7.17.5</a>,
-            created at 2026-12-04 18:31 +0000
+            created at 2026-12-04 18:34 +0000
         </p>
     </div>
 </footer>
