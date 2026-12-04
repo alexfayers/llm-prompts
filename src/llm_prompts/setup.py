@@ -649,18 +649,41 @@ def _sources_drifted(env_name: str, tools: list[dict[str, Any]]) -> bool:
     )
 
 
+def _runtime_git_dependencies(data: dict[str, Any]) -> set[str]:
+    """Return the git-sourced packages a pyproject needs at runtime, not only in dev groups."""
+    project = data.get("project", {})
+    runtime = {
+        _canonical_name(
+            re.split(r"[^A-Za-z0-9._-]", requirement.strip(), maxsplit=1)[0]
+        )
+        for requirement in [
+            *project.get("dependencies", []),
+            *(
+                requirement
+                for extra in project.get("optional-dependencies", {}).values()
+                for requirement in extra
+            ),
+        ]
+    }
+    return {
+        name
+        for dependency, source in data.get("tool", {})
+        .get("uv", {})
+        .get("sources", {})
+        .items()
+        if isinstance(source, dict)
+        and "git" in source
+        and (name := _canonical_name(dependency)) in runtime
+    }
+
+
 def _git_dependencies(tools: list[dict[str, Any]]) -> list[str]:
-    """Return the canonical names of the git-sourced dependencies the tools declare."""
+    """Return the canonical names of the git-sourced runtime dependencies the tools declare."""
     return sorted(
         {
-            re.sub(r"[-_.]+", "-", dependency).lower()
+            name
             for tool in tools
-            for dependency, source in (_read_pyproject(tool) or {})
-            .get("tool", {})
-            .get("uv", {})
-            .get("sources", {})
-            .items()
-            if isinstance(source, dict) and "git" in source
+            for name in _runtime_git_dependencies(_read_pyproject(tool) or {})
         }
     )
 
