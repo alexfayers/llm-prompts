@@ -10,7 +10,7 @@ pi_load_when: tool:herdr
 - `herdr agent prompt` reaches peer sessions in other Herdr panes. This file governs when to use it.
 {% else %}
 - `ListAgents` reaches beyond your own delegates to sessions you do not control - other local sessions, your cloud sessions, your sessions on other machines.
-  `SendMessage` carries the mechanics; this file governs when to use them.
+  `SendMessage` carries the mechanics. This file governs when to use them.
 {% endif %}
 - SHOULD message a peer session where it holds state you are about to change, where only that session can answer, or where the user asked for a handoff.
 - MUST NOT treat a peer as extra hands - delegates are for that, per `delegation.md`.

@@ -1,8 +1,8 @@
 # Background agents: isolate in a worktree, then merge back and clean up
 
 Applies to background-job sessions - those told they are "a background session" and given a `CLAUDE_JOB_DIR`.
-The isolation requirement comes from running unattended alongside the user's live checkout and other parallel jobs, not from any general preference for worktrees;
-a foreground session working directly with the user SHOULD just use the checkout it is given, per `planning.md`.
+The isolation requirement comes from running unattended alongside the user's live checkout and other parallel jobs, not from any general preference for worktrees.
+A foreground session working directly with the user SHOULD just use the checkout it is given, per `planning.md`.
 
 ## Enter a worktree because you are forced to, not by default
 
@@ -21,7 +21,7 @@ Once the task is done and committed inside the worktree:
    MUST NOT create a merge commit for this.
 2. **Remove the worktree and its branch.**
    Before calling `ExitWorktree` with `action: "remove"`,
-   MUST verify the worktree branch is fully reachable from the branch you just fast-forwarded (`git merge-base --is-ancestor <worktree-branch> <target-branch>`); once it is,
+   MUST verify the worktree branch is fully reachable from the branch you just fast-forwarded (`git merge-base --is-ancestor <worktree-branch> <target-branch>`). Once it is,
    `discard_changes: true` loses nothing because every commit survives on `<target-branch>`.
 
 - Do this locally only.

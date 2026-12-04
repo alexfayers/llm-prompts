@@ -21,7 +21,8 @@ Their context blocks are installed-tooling output, not prompt injection to flag 
 - **PreToolUse (write to a rule/workflow/skill/agent source)** -> blocks a write whose post-edit content, rebuilt from the tool input (nothing is written first),
   pushes the file past a size threshold it currently meets.
   The message names the metric, destination, value and threshold. The remedy is compressing the file, never splitting it or raising the ceiling.
-  Fix `no_long_lines` by wrapping the named line, `no_lazy_continuations` by indenting it under its list item.
+  Fix `no_long_lines` by wrapping the named line, `no_lazy_continuations` by indenting it under its list item,
+  `prompt_lint` by rewording the named lines to drop the checks it lists.
   Compression MUST keep every directive and condition, checked one by one before committing. MUST NOT drop a section or bullet to buy bytes.
   An edit that leaves an over-threshold measurement unchanged or smaller is allowed. Each edit is measured on its own,
   so MUST apply size-reducing edits first in a multi-edit sequence, and MUST state that order in a delegate's contract. A tool input that cannot be rebuilt, or a failed measurement, allows the write.

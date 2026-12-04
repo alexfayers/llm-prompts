@@ -15,7 +15,7 @@ These rules MUST override others.
 - A commit MUST reflect the change as the package's consumers see it.
 - MUST NOT add a commit body.
 - A commit message SHOULD NOT list test names or claim that the build, tests, checks or CI pass.
-- SHOULD commit early and often, right after each change; rule/skill/workflow/agent source edits MUST commit same-turn.
+- SHOULD commit early and often, right after each change. Rule/skill/workflow/agent source edits MUST commit same-turn.
 - MUST run `cd <repo> && git add ... && git commit ...` as one command. MUST NOT use `git -C <repo>` or `git -c <k>=<v>` on commit.
 - After staging explicit paths (not `git add -A`) and committing, MUST re-check `git -P status --short`. Anything still modified/untracked was missed - MUST `--fixup=<sha>` it in.
 - Before staging an edited file, MUST run `git -P diff <path>` for foreign unstaged hunks - `git add <path>` stages the WHOLE file.
@@ -23,7 +23,7 @@ These rules MUST override others.
   If a foreign hunk already reached an unpushed commit, MUST `git reset --soft HEAD~1` then re-stage with `-p`.
 - An unpushed commit (`git -P log --oneline @{u}..HEAD`) is not final - MAY amend, reword, squash, reorder, or drop.
 - New work that is the same logical change as an unpushed commit MUST fold into it, never a new standalone commit: `--fixup=<sha>`/`--squash=<sha>` + autosquash per `{{SKILL_DIR}}/tidy.md`,
-  never `--amend`; autosquash only if every commit above the target is yours. Exception: the overlap is coincidental.
+  never `--amend`. Autosquash only if every commit above the target is yours. Exception: the overlap is coincidental.
 - Same logical change also covers same-topic-different-angle, not just a bug fix - MUST fold it immediately: `--squash=<target>` when directly correcting (keeps both messages),
   `--fixup=<target>` for another angle (keeps the better message).
 - Before amending, MUST check `git -P log --oneline @{u}..HEAD`. Empty output means HEAD is pushed - MUST NOT amend.
@@ -31,7 +31,7 @@ These rules MUST override others.
 - If using a focus chain, the last task MUST be committing the changes.
 - MUST work in a worktree, never the primary checkout or a fresh clone: `git worktree add -b <login>/<slug> ../<repo>-worktrees/<slug> origin/main`.
   Land: rebase onto `main`, `git merge --ff-only` on main, then drop the worktree and branch. llm-prompts, cline-hooks, mcp-memory: land via `llm-prompts contribute sync`.
-- MUST keep history linear, no merge commits. MUST fold one branch into another via `git rebase` or fast-forward; `git merge` only for an already-pushed/shared branch you can't rewrite.
+- MUST keep history linear, no merge commits. MUST fold one branch into another via `git rebase` or fast-forward. `git merge` only for an already-pushed/shared branch you can't rewrite.
   MUST rebase away an accidental unpushed merge commit.
 - MUST resolve conflicts with `git checkout <ref> -- <file>`, MUST NOT `--ours`/`--theirs` - `--ours` = base in `git rebase` but current branch in `git merge`.
   Name the ref (e.g. `origin/main`) instead.

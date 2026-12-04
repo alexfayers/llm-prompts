@@ -16,7 +16,7 @@
    ```
 
    `base` optional (default: upstream `@{u}`, falling back to `--root` with no upstream).
-   Prints JSON (`base`, `working_tree_dirty`, `commit_count`, `commits`, `has_merge_commits`, `has_pushed_commits`, `safe_to_rewrite`); exits non-zero if the tree is dirty,
+   Prints JSON (`base`, `working_tree_dirty`, `commit_count`, `commits`, `has_merge_commits`, `has_pushed_commits`, `safe_to_rewrite`). Exits non-zero if the tree is dirty,
    the range has pushed commits, or contains a merge commit (rebasing across a merge is out of scope). Exit code 2: no resolvable base.
 
 2. **Present the plan** - commit list/order/messages - and get explicit confirmation before touching history.
@@ -36,7 +36,7 @@
      ```
 
      Plan is a JSON array, oldest-first, final top-to-bottom rebase order: `[{"sha": "...", "verb": "pick"}, {"sha": "...", "verb": "squash", "message": "final subject"}, ...]`.
-     `verb`: `pick`/`drop`/`squash`/`fixup`/`reword`. `message` optional, only meaningful on `squash`/`reword` - sets the final subject; omit to keep git's default.
+     `verb`: `pick`/`drop`/`squash`/`fixup`/`reword`. `message` optional, only meaningful on `squash`/`reword` - sets the final subject. Omit to keep git's default.
      Replaces hand-written `GIT_SEQUENCE_EDITOR`/`GIT_EDITOR` scripts - MUST NOT write those by hand.
      - MUST pass the gate's `base` (`--root` when it reports so).
      - The plan MUST list every range commit once. MUST use `drop` to remove one.
@@ -53,7 +53,7 @@
 ## Anti-patterns
 
 - `git rebase --skip` on conflict - silently drops that commit's changes.
-- Dropping the `amend! <subject>` title line when overwriting a `--fixup=reword` message - `--autosquash` matches on that prefix; missing it silently leaves the commit unfolded with no error.
-- Squashing or reordering commits that aren't actually related.
+- Dropping the `amend! <subject>` title line when overwriting a `--fixup=reword` message - `--autosquash` matches on that prefix. Missing it silently leaves the commit unfolded with no error.
+- Squashing or reordering commits that aren't related.
 - Using `squash` (not `reword`/`pick`) on the first commit of a new topic block (e.g. docs after feat) - silently folds it into the prior commit.
-- Attempting this on a range containing a merge commit - the safety gate blocks it; treat that as a separate, higher-risk task.
+- Attempting this on a range containing a merge commit - the safety gate blocks it. Treat that as a separate, higher-risk task.

@@ -55,6 +55,7 @@ FRONTMATTER_VALID = "frontmatter_valid"
 NO_UNSUBSTITUTED_PLACEHOLDERS = "no_unsubstituted_placeholders"
 NO_LONG_LINES = "no_long_lines"
 NO_LAZY_CONTINUATIONS = "no_lazy_continuations"
+PROMPT_LINT = "prompt_lint"
 TEMPLATE_RENDERS = "template_renders"
 
 UNITS: dict[str, str] = {
@@ -88,7 +89,7 @@ FINALS: dict[str, int] = {
 MAX_LINE_CHARS = FINALS[NO_LONG_LINES]
 
 # Formatting metrics, measured on this package's own sources only.
-LINE_METRICS = frozenset({NO_LONG_LINES, NO_LAZY_CONTINUATIONS})
+LINE_METRICS = frozenset({NO_LONG_LINES, NO_LAZY_CONTINUATIONS, PROMPT_LINT})
 
 # Metrics a `size_allowances.json` may declare.
 DECLARABLE_METRICS = (frozenset(FINALS) - LINE_METRICS) | {COLLECTION_SHARE_BYTES}

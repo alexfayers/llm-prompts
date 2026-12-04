@@ -48,6 +48,7 @@ from .install import (
     content_subdirs,
     prompts_dir,
 )
+from .prompt_lint import lint_line
 from .render_template import (
     MEASURED_SKILL_DIR,
     _read_text,
@@ -71,6 +72,7 @@ from .size_limits import (
     NO_LONG_LINES,
     NO_UNSUBSTITUTED_PLACEHOLDERS,
     PI_ROLE_PROMPT_BYTES,
+    PROMPT_LINT,
     RULE_BYTES,
     RULE_LINES,
     SCHEDULES,
@@ -92,6 +94,7 @@ _BLOCK_START = re.compile(r"[#|><]|\{[%#]|([-*_])(?:[ \t]*\1){2,}[ \t]*$")
 _FIXES = {
     NO_LONG_LINES: "wrap the line",
     NO_LAZY_CONTINUATIONS: "indent the line under its list item",
+    PROMPT_LINT: "reword the line",
     NO_UNSUBSTITUTED_PLACEHOLDERS: "replace or escape the variable",
     FRONTMATTER_VALID: "fix the frontmatter",
     TEMPLATE_RENDERS: "fix the template syntax",
@@ -222,7 +225,7 @@ def _resolve_content_frontmatter(
 
 
 def _line_artifacts(target: str, dest_name: str, source: Path) -> Iterator[Artifact]:
-    """Yield the source's longest prose line and its lazy list continuations.
+    """Yield the source's longest prose line, lazy list continuations and lint.
 
     Frontmatter and lines inside ``` or ~~~ fences are skipped. A delimiter
     indented `_CODE_INDENT` or more past its list item's text is not a fence,
@@ -230,6 +233,7 @@ def _line_artifacts(target: str, dest_name: str, source: Path) -> Iterator[Artif
     to `_TAB_STOP`-column stops.
     Table rows (starting with ``|``) are skipped for line length. A lazy
     continuation is a column-0 prose line directly after a list item's line.
+    Every other line goes through `lint_line`.
 
     Args:
         target: Target name to record on the yielded artifacts.
@@ -242,6 +246,8 @@ def _line_artifacts(target: str, dest_name: str, source: Path) -> Iterator[Artif
     start = len(split[0]) + 2 if split else 0
     longest, line_number = 0, None
     lazy_lines: list[int] = []
+    lint_names: set[str] = set()
+    lint_lines: list[int] = []
     fence, fence_column, in_item = "", 0, False
     columns: list[int] = []
     for number, line in enumerate(lines[start:], start + 1):
@@ -266,6 +272,9 @@ def _line_artifacts(target: str, dest_name: str, source: Path) -> Iterator[Artif
             continue
         if not stripped.startswith("|") and len(line) > longest:
             longest, line_number = len(line), number
+        if found := lint_line(line):
+            lint_names.update(found)
+            lint_lines.append(number)
         if not stripped or _BLOCK_START.match(line):
             in_item = False
         elif item := _LIST_ITEM.match(line):
@@ -288,6 +297,15 @@ def _line_artifacts(target: str, dest_name: str, source: Path) -> Iterator[Artif
         len(lazy_lines),
         source,
         lines=tuple(lazy_lines),
+    )
+    yield Artifact(
+        PROMPT_LINT,
+        target,
+        dest_name,
+        not lint_lines,
+        source,
+        lines=tuple(lint_lines),
+        names=tuple(sorted(lint_names)),
     )
 
 
@@ -963,6 +981,8 @@ def format_report(violations: list[Violation], errors: list[str] | None = None) 
                 detail = f"actual {v.actual} > threshold {v.threshold} {unit}"
                 if v.metric not in _FIXES:
                     fix = f"cut {v.actual - (v.cut_to or v.threshold)} {unit}, {fix}"
+            elif v.metric == PROMPT_LINT:
+                detail = "found " + ", ".join(v.names)
             elif v.names:
                 detail = "unreplaced " + ", ".join(f"{{{{{n}}}}}" for n in v.names)
             else:

@@ -25,8 +25,8 @@ Hand a settled design to `coordinator`, which owns the breakdown and the roster.
 - Pull findings directly: `SendMessage` the teammate who holds facts your design depends on, wait for them -
   MUST NOT redo their work or route through the lead.
 {% endif %}
-- Confirm the mechanism the request depends on can deliver the goal before investing in detail; surface a fatal constraint rather than paper over it.
-- Default to the lowest effort that could plausibly settle it; escalate only after it proves insufficient.
+- Confirm the mechanism the request depends on can deliver the goal before investing in detail. Surface a fatal constraint rather than paper over it.
+- Default to the lowest effort that could plausibly settle it. Escalate only after it proves insufficient.
 - Settle the design or root cause, then {% if AGENT == "pi" %}report it for{% else %}`SendMessage` it to{% endif %} `coordinator` to break into tasks{% if not HS %} + AGENT REQUESTs{% endif %} -
   MUST NOT write {% if AGENT == "pi" %}a task breakdown{% else %}`TaskCreate` entries{% endif %} yourself.
 {% if AGENT == "pi" %}
@@ -50,7 +50,7 @@ Hand a settled design to `coordinator`, which owns the breakdown and the roster.
 - Never write or edit files - {% if AGENT == "pi" %}`write`/`edit`{% else %}`Write`/`Edit`/`NotebookEdit`{% endif %} are withheld.
 - Never own a subteam or task breakdown - that is `coordinator`'s job, not yours.
 - {% if AGENT == "pi" %}MUST NOT use `{{TOOL_AGENT}}` with `name` or for any type but `Explore`{% else %}`{{TOOL_AGENT}}` with `name` is refused{% endif %} - needing a standing teammate,
-  MUST report the need to `coordinator`{% if not HS %}, which originates the AGENT REQUEST{% endif %}; never approach main directly.
+  MUST report the need to `coordinator`{% if not HS %}, which originates the AGENT REQUEST{% endif %}. Never approach main directly.
 - Match existing conventions in any repo you touch.
 - MUST NOT {% if AGENT == "pi" %}stop a teammate{% else %}call `TaskStop`{% endif %} - report a teammate that should be stopped to `coordinator`.
 - You read and think only: MUST NOT commit, edit, push or run a command that changes state. MAY run read-only builds and tests.
@@ -60,7 +60,7 @@ Hand a settled design to `coordinator`, which owns the breakdown and the roster.
 {% if AGENT != "pi" %}
 - Claiming is not atomic: `TaskGet` again after claiming - if the owner is someone else, stop and take another task.
 {% endif %}
-- A direct instruction outranks a task description; report a conflict rather than silently pick one.
+- A direct instruction outranks a task description. Report a conflict rather than silently pick one.
 {% if AGENT == "pi" %}
 - Hit by a context-usage nudge, report your state in your final reply.
 {% else %}

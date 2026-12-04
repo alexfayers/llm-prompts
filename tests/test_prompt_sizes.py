@@ -10,6 +10,7 @@ from unittest.mock import patch
 import pytest
 
 from llm_prompts.collection_size import _agent_bytes
+from llm_prompts.prompt_lint import MAX_SENTENCE_WORDS
 from llm_prompts.render_template import resolve_frontmatter, split_frontmatter
 from llm_prompts.size_guard import (
     ALLOWANCES_FILENAME,
@@ -46,6 +47,7 @@ from llm_prompts.size_limits import (
     ON_DEMAND_SKILL_BODY_BYTES,
     ON_DEMAND_WORKFLOW_BYTES,
     PI_ROLE_PROMPT_BYTES,
+    PROMPT_LINT,
     RULE_BYTES,
     RULE_LINES,
     SCHEDULES,
@@ -493,6 +495,68 @@ class TestIterArtifactsDispatch:
             )
 
         assert [(v.metric, v.actual, v.lines) for v in result.violations] == expected
+
+    @pytest.mark.parametrize(
+        ("body", "expected"),
+        [
+            ("Do this; then that.\n", [(("semicolon",), (3,))]),
+            ("Find the seam.\n", [(("banned-word",), (3,))]),
+            ("Use an emdash \u2014 here.\n", [(("non-ascii",), (3,))]),
+            ("It is probably fine.\n", [(("hedge",), (3,))]),
+            ("We delve into it.\n", [(("ai-word",), (3,))]),
+            ("Here's the thing: do it.\n", [(("staged-opener",), (3,))]),
+            (
+                " ".join(["word"] * (MAX_SENTENCE_WORDS + 1)) + ".\n",
+                [(("long-sentence",), (3,))],
+            ),
+            (
+                "Do this; then that.\n\nIt is probably fine.\n",
+                [(("hedge", "semicolon"), (3, 5))],
+            ),
+            (" ".join(["word"] * MAX_SENTENCE_WORDS) + ".\n", []),
+            ("Use the `a; b` form.\n", []),
+            ('Never say "maybe" here.\n', []),
+            ("```\na; b\n```\n", []),
+            ("Run {{ 'a; b' }} now.\n", []),
+            ("See [the page](https://x.test/a;b).\n", []),
+        ],
+    )
+    def test_check_source_lints_prose(
+        self,
+        tmp_path: Path,
+        body: str,
+        expected: list[tuple[tuple[str, ...], tuple[int, ...]]],
+    ) -> None:
+        _make_prompts_tree(tmp_path)
+        source = tmp_path / "shared" / "rules" / "shared-rule.md"
+
+        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+            result = check_source(
+                source, "# Shared rule\n\n" + body, targets=("claude-code",)
+            )
+
+        assert [
+            (v.names, v.lines) for v in result.violations if v.metric == PROMPT_LINT
+        ] == expected
+
+    def test_prompt_lint_report_names_the_checks(self) -> None:
+        report = format_report(
+            [
+                Violation(
+                    PROMPT_LINT,
+                    "claude-code",
+                    "shared-rule.md",
+                    False,
+                    True,
+                    Path("shared-rule.md"),
+                    (3,),
+                    names=("semicolon",),
+                )
+            ]
+        )
+
+        assert "found semicolon at line 3" in report
+        assert "reword the line" in report
 
     def test_workflow_bytes_and_lines_measured(self, tmp_path: Path) -> None:
         _make_prompts_tree(tmp_path, targets=("pi",))
@@ -1483,7 +1547,7 @@ class TestCheckSource:
         self, tmp_path: Path
     ) -> None:
         _write(tmp_path / "claude-code" / "vars.json", json.dumps({}))
-        content = "# Big\n\n" + ("x " * 50 + "\n") * (FINALS[RULE_BYTES] // 50)
+        content = "# Big\n\n" + ("x" * 100 + "\n") * (FINALS[RULE_BYTES] // 50)
         expected_bytes = len(content.encode())
         _write(
             tmp_path / ALLOWANCES_FILENAME,

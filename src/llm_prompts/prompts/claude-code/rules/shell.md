@@ -5,7 +5,7 @@
   and "grep errored") - not as a reflexive habit after every command.
 - MUST NOT echo a command's exit status (`; echo "EXIT_CODE=$?"`, `echo $?`) - the tool result already reports it.
 - MUST NOT pre-check that a command, file, or directory exists before using it (`which <tool> && <tool>`, `ls <path>` before reading it, `test -f`).
-  Run the real command; a missing target returns an error that says so. Handle that error per `stop-on-fail.md` instead of spending a call to predict it.
+  Run the real command. A missing target returns an error that says so. Handle that error per `stop-on-fail.md` instead of spending a call to predict it.
 - The Bash tool's working directory PERSISTS across separate command invocations.
   A relative path in a later command can silently resolve against a directory an earlier `cd` left you in, producing a false result that looks like a real bug (a "file not found",
   or a diff/compare that reports spurious differences or false matches).
