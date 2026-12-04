@@ -1,4 +1,4 @@
-// Adds the checkpoint tool: mark a point, then rewind to replace the work since a mark or an earlier tool call with a summary or the raw tool results. A new fold keeps the text of earlier folds it removes.
+// Adds the checkpoint tool: mark a point, then rewind to replace the work since a mark, an earlier tool call, the last user message, the previous exchange or a fork's start with a summary or the raw tool results. A new fold keeps the text of earlier folds it removes.
 // Also appends a short checkpoint reminder to a tool result each time another threshold of tool-result tokens builds up since the last checkpoint call, across user messages. Only the first reminder after a checkpoint call carries the advice.
 // Once per run it also names the mark or tool call to rewind to, when the run's tokens cost more to carry than a rewind costs.
 // Config: settings.json llmPrompts.checkpoint.shape (set to "result" to carry the fold in the rewind tool result instead of a separate message)
@@ -19,7 +19,9 @@ type Mark = { name: string; resultEntryId: string; callId: string };
 type Call = { name: string; callId: string; args: unknown };
 
 const RECENT_CALLS = 5;
-const KEEP_USING_CHECKPOINTS = "Keep using checkpoints: mark before a detour, rewind after it.";
+const KEEP_USING_CHECKPOINTS = "Keep using checkpoints: rewind after each detour.";
+const RESERVED_NAMES = ["user", "turn"];
+const STARTED_FORK = /(?:^|[\s"'[,])(?:started|queued) (?:fork|cold worker) ([a-z0-9-]{1,24})(?=[\s("']|$)/g;
 const FOLD_HEADER = /^\[checkpoint (?:summary|raw) to "[^"]*"\]/;
 
 const text = (content: Message["content"]): string =>
@@ -56,11 +58,26 @@ function recentCalls(entries: Projected[]): Call[] {
 		.reverse();
 }
 
-/** The call id a rewind target names: a mark, `-N` (the Nth call back) or `<tool>#<n>` (the nth call of that tool back). */
+/** The forks each visible call started, newest call first: a fork call's own name or generated name, and the forks a codemode result reports started. */
+function forkStarts(entries: Projected[]): { callId: string; names: string[] }[] {
+	const results = entries.filter((entry) => entry.messages.length > 0 && entry.sourceEntry.message?.role === "toolResult").map((entry) => entry.sourceEntry.message as Message);
+	return recentCalls(entries).flatMap((call) => {
+		if (call.name !== "fork" && call.name !== "codemode") return [];
+		const result = results.find((message) => message.toolCallId === call.callId);
+		const named = [(result?.details as { name?: unknown } | undefined)?.name, (call.args as { name?: unknown } | undefined)?.name];
+		const names = call.name === "fork" ? named.filter((name): name is string => typeof name === "string") : [];
+		names.push(...[...text(result?.content).matchAll(STARTED_FORK)].map((match) => match[1]));
+		return names.length ? [{ callId: call.callId, names: [...new Set(names)] }] : [];
+	});
+}
+
+/** The call id a rewind target names: a mark, `-N` (the Nth call back), `<tool>#<n>` (the nth call of that tool back) or `fork:<name>` (the latest call that started that fork). */
 function resolve(entries: Projected[], target: string): string | undefined {
 	const mark = visibleMarks(entries).find((candidate) => candidate.name === target);
 	if (mark) return mark.callId;
 	const calls = recentCalls(entries);
+	const fork = /^fork:(.+)$/.exec(target);
+	if (fork) return forkStarts(entries).find((start) => start.names.includes(fork[1]))?.callId;
 	const back = /^-([1-9]\d*)$/.exec(target);
 	if (back) return calls[Number(back[1]) - 1]?.callId;
 	const named = /^([^#]+)#([1-9]\d*)$/.exec(target);
@@ -71,6 +88,37 @@ function boundary(entries: Projected[], callId: string): number {
 	const ids = callIds(entries.find((entry) => callIds(entry.sourceEntry.message).includes(callId))?.sourceEntry.message);
 	return entries.reduce((last, entry, index) => (ids.includes(entry.sourceEntry.message?.toolCallId ?? "") ? index : last), -1);
 }
+
+/** The index of the last visible entry at or before `end` whose role is one of `roles`, or -1. */
+const lastVisible = (entries: Projected[], roles: string[], end = entries.length - 1) =>
+	entries.reduce((last, entry, index) => (index <= end && entry.messages.length > 0 && roles.includes(entry.sourceEntry.message?.role ?? "") ? index : last), -1);
+
+/** The index of the entry a rewind target keeps last, or undefined for an unknown target: `user` keeps the last user message and `turn` the one before it. User messages from extensions count too, as session entries do not record who sent them. */
+function start(entries: Projected[], target: string): number | undefined {
+	const callId = resolve(entries, target);
+	if (callId) return boundary(entries, callId);
+	if (!RESERVED_NAMES.includes(target)) return;
+	const user = lastVisible(entries, ["user"]);
+	const index = target === "user" || user < 0 ? user : lastVisible(entries, ["user"], user - 1);
+	return index < 0 ? undefined : index;
+}
+
+/** The built-in targets that resolve now, with the forks to rewind to. */
+const builtIns = (entries: Projected[]): string[] => {
+	const forks = [...new Set(forkStarts(entries).flatMap((start) => start.names))].map((name) => `fork:${name}`);
+	return [
+		...(start(entries, "user") === undefined ? [] : ["`user` for the last user message"]),
+		...(start(entries, "turn") === undefined ? [] : ["`turn` for the previous exchange"]),
+		...(forks.length ? [`\`fork:<name>\` for the start of a fork (${forks.join(", ")})`] : []),
+	];
+};
+
+const since = (entries: Projected[], target: string): string => {
+	if (target === "user") return "the last user message";
+	if (target === "turn") return "the previous user message";
+	if (visibleMarks(entries).some((mark) => mark.name === target)) return `mark "${target}"`;
+	return target.startsWith("fork:") ? `fork "${target.slice(5)}" started` : `call "${target}"`;
+};
 
 function rawResults(messages: Message[]): string {
 	const calls = new Map<string, Block>();
@@ -177,7 +225,7 @@ function nudge(pi: ExtensionAPI) {
 		results.set(event.toolCallId, resultTokens);
 		const lines: string[] = [];
 		if (tokens - nudgedAt >= (readSettings(pi)?.nudgeTokens || DEFAULT_NUDGE_TOKENS)) {
-			const advice = nudgedAt === 0 ? " If a detour is finished, checkpoint rewind to the call before it, or to a mark set before it, with a summary before replying." : "";
+			const advice = nudgedAt === 0 ? " If a detour is finished, checkpoint rewind to the call before it, or to `user`, `turn` or `fork:<name>`, with a summary before replying." : "";
 			nudgedAt = tokens;
 			lines.push(`[checkpoint] ${calls} calls, ~${Math.round(tokens / 1000)}K tokens since the last checkpoint.${advice}`);
 		}
@@ -208,7 +256,7 @@ export default function (pi: ExtensionAPI) {
 		label: "Checkpoint",
 		executionMode: "sequential",
 		description:
-			"mark: remember this point and return its id (call alone, optional name). rewind (call alone): fold everything after `target` (a mark, default: latest, or a tool call: `-N` for the Nth call back, `<tool>#<n>` for the nth call of that tool back) into `summary` (mode summary) or the raw tool results (mode raw). User messages stay. Later marks and earlier folds inside that region are removed too. The summary must cover the marks. Earlier folds' text is copied unchanged into the new fold. Rewinds in place on the same branch, unlike /tree.",
+			"mark: remember this point and return its id (call alone, optional name). rewind (call alone): fold everything after `target` (a mark, default the latest, a tool call: `-N` for the Nth call back, `<tool>#<n>` for the nth call of that tool back, or a built-in: `user` for the last user message, `turn` for the previous exchange, `fork:<name>` for the start of a fork) into `summary` (mode summary) or the raw tool results (mode raw). User messages stay. Later marks and earlier folds inside that region are removed too. The summary must cover the marks. Earlier folds' text is copied unchanged into the new fold. Rewinds in place on the same branch, unlike /tree.",
 		parameters: Type.Object({
 			action: Type.Union([Type.Literal("mark"), Type.Literal("rewind")]),
 			name: Type.Optional(Type.String({ pattern: "^[A-Za-z0-9_.-]{1,40}$" })),
@@ -225,17 +273,19 @@ export default function (pi: ExtensionAPI) {
 				let counter = (ctx.sessionManager.getBranch() as Entry[]).filter((entry) => isCheckpointResult(entry.message, "mark")).length + 1;
 				while (!params.name && visible.includes(`m${counter}`)) counter += 1;
 				const name = params.name ?? `m${counter}`;
+				if (RESERVED_NAMES.includes(name)) throw new Error(`checkpoint name "${name}" is reserved for a built-in target`);
 				if (visible.includes(name)) throw new Error(`checkpoint "${name}" exists`);
 				return reply(`checkpoint "${name}" marked (marks: ${[...visible, name].join(", ")})`, { action: "mark", name });
 			}
 			const target = params.target ?? visible.at(-1);
-			if (!target || !resolve(entries, target)) {
+			if (!target || start(entries, target) === undefined) {
 				const calls = recentCalls(entries)
 					.slice(0, RECENT_CALLS)
 					.map((call, index) => `-${index + 1} ${call.name} ${JSON.stringify(call.args)}`);
-				const marks = visible.length ? `a mark (${visible.join(", ")})` : "a mark (no marks yet, call mark first)";
+				const marks = visible.length ? `a mark (${visible.join(", ")})` : "a mark (none yet)";
+				const reason = target === "user" ? " (no user message)" : target === "turn" ? " (no earlier user message)" : "";
 				throw new Error(
-					`${target ? `unknown checkpoint "${target}"` : "no marks to rewind to"}. Target ${marks}, -N for the Nth tool call back, or <tool>#<n> for the nth call of that tool back.${calls.length ? `\nRecent calls:\n${calls.join("\n")}` : ""}`,
+					`${target ? `unknown checkpoint "${target}"${reason}` : "no marks to rewind to"}. Target ${[marks, ...builtIns(entries)].join(", ")}, -N for the Nth tool call back, or <tool>#<n> for the nth call of that tool back.${calls.length ? `\nRecent calls:\n${calls.join("\n")}` : ""}`,
 				);
 			}
 			const mode = params.mode ?? "summary";
@@ -250,13 +300,11 @@ export default function (pi: ExtensionAPI) {
 		if (index < 0) return;
 		const { target: targetName, mode, summary } = results[index].details ?? {};
 		const entries = ctx.sessionManager.buildSessionProjection().entries as unknown as Projected[];
-		const callId = targetName && resolve(entries, targetName);
-		if (!callId) return;
-		const start = boundary(entries, callId);
+		const kept = targetName ? start(entries, targetName) : undefined;
 		const resultEntryId = entries.find((entry) => entry.sourceEntry.message?.toolCallId === results[index].toolCallId)?.sourceEntry.id;
-		if (start < 0 || !resultEntryId) return;
+		if (kept === undefined || kept < 0 || !resultEntryId) return;
 		const region = entries
-			.slice(start + 1)
+			.slice(kept + 1)
 			.filter((entry) => entry.messages.length > 0 && (entry.sourceEntry.type === "message" || entry.sourceEntry.type === "custom_message"))
 			.filter((entry) => entry.sourceEntry.type === "custom_message" || entry.sourceEntry.message?.role === "assistant" || entry.sourceEntry.message?.role === "toolResult");
 		const regionIds = region.map((entry) => entry.sourceEntry.id);
@@ -271,13 +319,13 @@ export default function (pi: ExtensionAPI) {
 		const earlierText = earlier.length ? `Earlier folds:\n${earlier.join("\n\n")}\n\n` : "";
 		const content = mode === "raw" ? rawResults(folded) : `${earlierText}${summary ?? ""}`;
 		const removedMarks = removed.length ? `\n\nMarks removed with them: ${removed.join(", ")}.` : "";
-		const foldText = `[checkpoint ${mode} to "${targetName}"] The steps since ${visibleMarks(entries).some((mark) => mark.name === targetName) ? "mark" : "call"} "${targetName}" were run, then removed from your context. Their outcome:\n${content}${removedMarks}\n\n${KEEP_USING_CHECKPOINTS}`;
-		const kept = inResult ? turnIds : [];
+		const foldText = `[checkpoint ${mode} to "${targetName}"] The steps since ${since(entries, targetName ?? "")} were run, then removed from your context. Their outcome:\n${content}${removedMarks}\n\n${KEEP_USING_CHECKPOINTS}`;
+		const keptIds = inResult ? turnIds : [];
 		const edit = (targetId: string, replacement: { content: { type: "text"; text: string }[] } | null) => ({ type: "context_edit" as const, targetId, replacement });
 		return {
 			entries: [
 				...event.entries,
-				...regionIds.filter((id) => !kept.includes(id)).map((id) => edit(id, null)),
+				...regionIds.filter((id) => !keptIds.includes(id)).map((id) => edit(id, null)),
 				inResult
 					? edit(resultEntryId, { content: [{ type: "text", text: foldText }] })
 					: { type: "custom_message" as const, customType: "checkpoint-fold", content: foldText, display: true },

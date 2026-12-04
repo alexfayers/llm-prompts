@@ -17,8 +17,8 @@
   A handoff doc follows the `handoff` skill's structure instead.
   The summary MUST name each in-progress memory `task/` entity, and keep every finding, decision, open ask and unanswered fork `ASK:` line from the region it replaces,
   and restate each fact it relies on, never "per earlier summary" or "prior summaries still hold".
-  A rewind summary MUST end by saying to keep using checkpoints (mark before a detour, rewind after it)
-- SHOULD set a fresh mark after each rewind rather than rewind to the same old mark again
+  A rewind summary MUST end by saying to keep using checkpoints (rewind after each detour)
+- SHOULD rewind to a recent call or `user`, `turn` or `fork:<name>` rather than to an old mark
 - A rewind or `compact_now` summary MUST give each PR, issue, CI or merge state with the UTC time it was read (e.g. "PR #123 open at 14:02 UTC"), or leave it out.
   Later steps MUST re-check a timed state live before acting on it
 {% endif %}
