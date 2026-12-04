@@ -4681,3 +4681,187 @@ def test_unrecorded_check_ignores_a_differently_named_tracked_branch(
 
     assert warning is not None
     assert "not on origin/main" in warning
+
+
+def _local_branches(project: Project) -> list[str]:
+    return git(
+        project.repo, "for-each-ref", "--format=%(refname:short)", "refs/heads"
+    ).splitlines()
+
+
+def test_sync_prunes_landed_login_branches_that_no_worktree_has(
+    project: Project, capsys: pytest.CaptureFixture[str]
+) -> None:
+    landed = project.worktree("tester/c")
+    project.commit(landed, "c.txt", "upstream\n", "feat: c")
+    git(project.repo, "worktree", "remove", str(landed))
+    git(project.repo, "branch", "other/c", "tester/c")
+    in_use = project.worktree("tester/d")
+    project.commit(in_use, "c.txt", "upstream\n", "feat: d")
+    git(project.repo, "worktree", "remove", str(project.worktree("tester/e", "e")))
+    _land_upstream(project, "c.txt")
+
+    assert project.run(apply=True) == 0
+
+    assert sorted(_local_branches(project)) == [
+        "main",
+        "other/c",
+        "tester/d",
+        "tester/e",
+    ]
+    assert "tester/c: landed on origin/main; branch deleted" in (
+        capsys.readouterr().out
+    )
+
+
+def test_sync_without_apply_only_names_the_landed_branches_it_would_prune(
+    project: Project, capsys: pytest.CaptureFixture[str]
+) -> None:
+    landed = project.worktree("tester/c")
+    project.commit(landed, "c.txt", "upstream\n", "feat: c")
+    git(project.repo, "worktree", "remove", str(landed))
+    _land_upstream(project, "c.txt")
+
+    assert project.run() == 0
+
+    assert "tester/c" in _local_branches(project)
+    assert "would delete 1 landed or stale ref(s): tester/c" in (
+        capsys.readouterr().out
+    )
+
+
+def _login_branch(project: Project, branch: str) -> Path:
+    """Add ``branch`` with the commit ``_land_upstream`` lands for ``c.txt``, and return its worktree."""
+    path = project.worktree(branch)
+    project.commit(path, "c.txt", "upstream\n", f"feat: {branch}")
+    return path
+
+
+def test_sync_keeps_a_recorded_branch_whose_worktree_is_gone(
+    project: Project,
+) -> None:
+    path = _login_branch(project, "tester/c")
+    project.run(branch="tester/c")
+    git(project.repo, "worktree", "remove", str(path))
+    _land_upstream(project, "c.txt")
+
+    assert project.run(apply=True) == 0
+
+    assert "tester/c" in _local_branches(project)
+
+
+def test_sync_with_branch_skips_the_prune(project: Project) -> None:
+    git(project.repo, "worktree", "remove", str(_login_branch(project, "tester/c")))
+    project.worktree("tester/d", "feat: d")
+    _land_upstream(project, "c.txt")
+
+    assert project.run(branch="tester/d") == 0
+
+    assert "tester/c" in _local_branches(project)
+
+
+def test_sync_keeps_login_branches_with_no_own_commits_or_mid_rebase(
+    project: Project,
+) -> None:
+    git(project.repo, "branch", "tester/empty", "origin/main")
+    path = _login_branch(project, "tester/r")
+    _land_upstream(project, "c.txt")
+    subprocess.run(
+        ["git", "-C", str(path), "rebase", "-q", "--exec", "false", "HEAD~1"],
+        capture_output=True,
+        check=False,
+    )
+    assert (
+        Path(git(path, "rev-parse", "--absolute-git-dir")) / "rebase-merge"
+    ).is_dir()
+
+    assert project.run(apply=True) == 0
+
+    assert {"tester/empty", "tester/r"} <= set(_local_branches(project))
+
+
+def test_sync_prune_keeps_going_past_a_failing_git_call(
+    project: Project,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for branch in ("tester/bad", "tester/c"):
+        git(project.repo, "worktree", "remove", str(_login_branch(project, branch)))
+    _land_upstream(project, "c.txt")
+    landed = contribute._landed
+
+    def failing(repo: Path, base: str, squashes: Any, branch: str) -> bool:
+        if branch == "tester/bad":
+            raise subprocess.CalledProcessError(1, "git", stderr="fatal: broken\n")
+        return landed(repo, base, squashes, branch)
+
+    monkeypatch.setattr(contribute, "_landed", failing)
+
+    assert project.run(apply=True) == 0
+
+    assert sorted(_local_branches(project)) == ["main", "tester/bad"]
+    assert "kept tester/bad: fatal: broken" in capsys.readouterr().out
+
+
+def test_sync_prunes_old_backup_branches_on_the_base_and_pr_refs(
+    project: Project,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    git(project.repo, "branch", "backup/new", "origin/main")
+    with monkeypatch.context() as old:
+        old.setenv("GIT_COMMITTER_DATE", "1700000000 +0000")
+        git(project.repo, "branch", "backup/old", "origin/main")
+        own = project.worktree("backup/own", "o")
+        git(project.repo, "worktree", "remove", str(own))
+    git(project.repo, "update-ref", "refs/remotes/pr/7", "origin/main")
+
+    assert project.run(apply=True) == 0
+
+    assert sorted(_local_branches(project)) == ["backup/new", "backup/own", "main"]
+    assert git(project.repo, "for-each-ref", "refs/remotes/pr/") == ""
+    out = capsys.readouterr().out
+    assert "backup/old: older than 7 days and on origin/main; branch deleted" in out
+    assert "refs/remotes/pr/7: no remote owns it; ref deleted" in out
+
+
+def test_sync_keeps_pr_refs_a_remote_owns(project: Project) -> None:
+    git(project.repo, "remote", "add", "pr", str(project.origin))
+    git(project.repo, "update-ref", "refs/remotes/pr/7", "origin/main")
+
+    assert project.run(apply=True) == 0
+
+    assert git(project.repo, "for-each-ref", "refs/remotes/pr/") != ""
+
+
+def test_sync_prunes_a_login_branch_landed_by_fast_forward(project: Project) -> None:
+    path = project.worktree("tester/ff", "feat: ff")
+    git(path, "push", "-q", "origin", "HEAD:main")
+    git(project.repo, "worktree", "remove", str(path))
+    git(project.repo, "pull", "-q", "--ff-only")
+
+    assert project.run(apply=True) == 0
+
+    assert "tester/ff" not in _local_branches(project)
+
+
+def test_sync_keeps_a_branch_that_moved_after_the_prune_read_it(
+    project: Project,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    git(project.repo, "worktree", "remove", str(_login_branch(project, "tester/c")))
+    _land_upstream(project, "c.txt")
+    landed_login = contribute._RepoSync.landed_login
+
+    def moving(sync: contribute._RepoSync, login: Any) -> list[str]:
+        found = landed_login(sync, login)
+        git(project.repo, "branch", "-f", "tester/c", "main~1")
+        return found
+
+    monkeypatch.setattr(contribute._RepoSync, "landed_login", moving)
+
+    assert project.run(apply=True) == 0
+
+    assert "tester/c" in _local_branches(project)
+    assert "kept tester/c:" in capsys.readouterr().out
