@@ -82,6 +82,19 @@ max_in_flight = 5
 "owner/repo" = 10
 ```
 
+### Code quality checks
+
+These settings decide where the code-quality checks of LLM-written code run: in repos created after you turn this on, and in repos listed under `[quality.repos]`. The first run that sees `enabled = true` saves the time in `quality-since` in the state dir. Delete that file to reset it. `agent_gate` is for running the checks as a gate on the agent's work. No check reads either setting yet. Both default to false:
+
+```toml
+[quality]
+enabled = true
+agent_gate = false
+
+[quality.repos]
+"owner/repo" = true
+```
+
 ### No-yap mode
 
 The `no-yap` skill makes the agent tell you only what you must decide, answer or do. Say "use no-yap" or run the `no-yap` skill to turn it on for a session, and say "stop no-yap" to turn it off. Pi keeps that choice after compaction. Other agents may lose it after compaction. Turn it on in every session with:

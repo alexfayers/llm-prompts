@@ -54,6 +54,8 @@ def test_check_prints_values_with_defaults(
         "reviews.repos.example/a = 2\n"
         "benchmark.jobs = 4 (default)\n"
         "output.no_yap = false (default)\n"
+        "quality.enabled = false (default)\n"
+        "quality.agent_gate = false (default)\n"
         "work.max_in_flight = 3 (default)\n"
         "claude.mods = false (default)\n"
         "\n"
