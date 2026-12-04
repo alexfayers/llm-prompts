@@ -11,6 +11,7 @@
 		{ "any": ["pytest.ini"], "command": "pytest" },
 		{ "all": ["pyproject.toml"], "match": { "file": "pyproject.toml", "pattern": "\\[tool\\.pytest" }, "command": "pytest" },
 		{ "all": ["Cargo.toml"], "command": "cargo test" },
-		{ "all": ["go.mod"], "command": "go test ./..." }
+		{ "all": ["go.mod"], "command": "go test ./..." },
+		{ "all": ["gradlew"], "command": "./gradlew test" }
 	]
 }

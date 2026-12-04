@@ -213,9 +213,12 @@ def _from_gate(gate: _Gate, source: Path) -> _TestRun:
     )
 
 
-def _installed(command: str) -> bool:
-    """Return whether the command's program is on PATH."""
-    return shutil.which(shlex.split(command)[0]) is not None
+def _installed(command: str, toplevel: Path) -> bool:
+    """Return whether the command's program is an executable path from the repo top level, or on PATH."""
+    program = shlex.split(command)[0]
+    return (
+        shutil.which(str(toplevel / program) if "/" in program else program) is not None
+    )
 
 
 def _detected_gate(toplevel: Path) -> _TestRun | None:
@@ -231,7 +234,7 @@ def _detected_gate(toplevel: Path) -> _TestRun | None:
     for gate, source in gates:
         if "command" not in gate and "pattern" not in gate:
             continue
-        if "command" in gate and not _installed(gate["command"]):
+        if "command" in gate and not _installed(gate["command"], toplevel):
             continue
         every = gate.get("all", [])
         some = gate.get("any")
@@ -381,11 +384,22 @@ def _echoed_step_start(line: str) -> int | None:
 def _step(
     commands: list[ParsedCommand], index: int, roots: list[str]
 ) -> tuple[Path, str, list[str]] | None:
-    """Return the repo top level, directory and gate words of the command at ``index``, or None outside a repo."""
+    """Return the repo top level, directory and gate words of the command at ``index``, or None outside a repo. The words name the program as typed, or by its basename where only that matches the gate."""
     cmd = commands[index]
     directory = effective_cwd(commands, index, roots[0] if roots else os.getcwd())
     repo = _repo(directory)
-    return repo and (repo[0], directory, _gate_words([cmd.name, *cmd.words]))
+    if not repo:
+        return None
+    typed, base = (
+        _gate_words([name, *cmd.words])
+        for name in (cmd.typed_name or cmd.name, cmd.name)
+    )
+    gate = typed != base and _test_gate(repo[0])
+    return (
+        repo[0],
+        directory,
+        base if gate and not gate.matches(typed) and gate.matches(base) else typed,
+    )
 
 
 def _gate_run(
