@@ -28,7 +28,7 @@ export const renderResults: MessageRenderer<DigestDetails> = (message, { expande
 	if (expanded) clickOpened.delete(message);
 	if (expanded || !details) return undefined;
 	const collapsed = new Box(outputPad, 0, (text) => theme.bg("customMessageBg", text));
-	collapsed.addChild(new Text(`${theme.fg("customMessageText", collapseDigest(details))} · ${keyHint("app.tools.expand", "to expand")}`, 0, 0));
+	collapsed.addChild(new Text(`${collapseDigest(details, (color, text) => theme.fg(color, text))}${theme.fg("dim", " · ")}${keyHint("app.tools.expand", "to expand")}`, 0, 0));
 	// pi's own default render, built on first click. Its leading spacer is dropped because pi already draws one above this renderer's component.
 	let full: CustomMessageComponent | undefined;
 	const renderFull = (width: number) => (full ??= new CustomMessageComponent(message, undefined, undefined, outputPad)).render(width).slice(1);
