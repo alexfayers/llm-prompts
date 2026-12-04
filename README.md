@@ -93,7 +93,7 @@
 | src/llm\_prompts/services.py                                             |       13 |        0 |    100% |           |
 | src/llm\_prompts/settings.py                                             |       81 |        0 |    100% |           |
 | src/llm\_prompts/settings\_app.py                                        |      463 |       23 |     95% |88, 100, 124, 142, 219-220, 250, 278, 309, 335, 340-341, 371, 375, 388-391, 430-431, 683, 740, 852 |
-| src/llm\_prompts/setup.py                                                |      573 |       22 |     96% |196, 321, 324, 345-346, 392-393, 635-636, 757-758, 888-889, 914-915, 1134-1137, 1188-1189, 1193 |
+| src/llm\_prompts/setup.py                                                |      577 |       22 |     96% |196, 321, 324, 345-346, 392-393, 635-636, 780-781, 911-912, 937-938, 1157-1160, 1211-1212, 1216 |
 | src/llm\_prompts/size\_guard.py                                          |      451 |       10 |     98% |363-364, 599-601, 636, 658, 662-664 |
 | src/llm\_prompts/size\_limits.py                                         |       67 |        1 |     99% |       155 |
 | src/llm\_prompts/size\_report.py                                         |      207 |        2 |     99% |  207, 209 |
@@ -226,7 +226,7 @@
 | tests/watch/test\_runner.py                                              |      120 |        0 |    100% |           |
 | tests/watch/test\_watch\_cli.py                                          |       57 |        0 |    100% |           |
 | tests/worker\_share.py                                                   |       54 |        1 |     98% |        21 |
-| **TOTAL**                                                                | **44489** |  **793** | **98%** |           |
+| **TOTAL**                                                                | **44493** |  **793** | **98%** |           |
 
 
 ## Setup coverage badge
