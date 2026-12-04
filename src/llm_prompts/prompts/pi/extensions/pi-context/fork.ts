@@ -1,4 +1,4 @@
-// Adds the fork tool, which runs a delegate on a copy of this session that shares its prompt cache, or a cold worker on a cheaper model. A writer works in a git worktree and lands its commits through the merge queue.
+// Adds the fork tool, which runs a delegate on a copy of this session that shares its prompt cache, or a cold worker on a cheaper model. A writer works in a git worktree and lands its commits through the merge queue. fork_resume with role writer turns a finished reader into a writer.
 // Config: llmPrompts.forks in pi settings: mcpProxy (unset: a fork uses main's MCP servers, except a warm fork a reload resumed, which starts its own; true: always main's; false: a warm fork starts its own), privateNames (regex of names a writer's commits may not land with), memoryMax and cpuQuota (systemd limits of one fork and its processes, defaulting to a quarter of the host's memory and half its cores), readMcp (array of {tool, argsMatch?}: extra MCP tools, as globs, a delegate may call when each argsMatch regex matches the whole of that string argument), checkInMinutes (see background.ts)
 // Config: pi-context/forks.json in the pi agent directory, written by llm-prompts install from `max_live` under `[forks]` in config.toml (most forks that run at once, default 10: more wait in a queue), and `maxWork` from `max_in_flight` under `[work]` (most user asks in progress at once in one session, default 3)
 // Env: PI_CONTEXT_CHILD (set in a delegate, which cannot fork unless its role is team), PI_CONTEXT_ROLE, PI_CONTEXT_RUN_ID and PI_CONTEXT_FORK_MODE (set for a delegate: warm, cold, from or resume), PI_CONTEXT_WORKTREE (set for a writer: its worktree, for hooks that resolve the session repo), PI_CONTEXT_MEMBERS_FILE (set for a team: the file where its registry writes its members' state), PI_CONTEXT_SLOTS_DIR (the fork slot files the root session and its delegates share, so the fork limit counts every delegate in the tree), PI_CACHE_RETENTION (set to short for a delegate other than a team, so its prompt cache lives five minutes)
@@ -842,27 +842,36 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 		startRun(ctx, { id: run.id, name: run.name, ref: `rc-fork-${run.name}-${callId}`, role: ROLES[run.role as keyof typeof ROLES], tree: run.tree, target: run.target, model: run.model, files: run.files, reloaded, mode: queued?.mode ?? "resume" }, delegate);
 	}
 
-	/** Gives a finished run a new task on its own session, model and role, in the background. */
-	async function continueRun(ctx: ExtensionToolContext, name: string, task: string, toolCallId: string) {
+	/** Gives a finished run a new task on its own session and model, in the background: on its own role, or as a writer in a new worktree when `upgrade` is set on a reader. */
+	async function continueRun(ctx: ExtensionToolContext, name: string, task: string, toolCallId: string, upgrade = false) {
 		sweepFinished();
 		registry.unarchive(name);
 		const run = finishedRun(registry.all(), name);
+		if (upgrade && run.role !== "reader") throw new Error(`only a reader can become a writer: fork ${run.name} is a ${run.role}`);
 		const context = run.context ?? 0;
 		if (context > WARM_FORK_MAX_TOKENS) throw new Error(`fork ${run.name} holds ~${thousands(context)} tokens, over ${thousands(WARM_FORK_MAX_TOKENS)}: start a fresh fork instead`);
-		assertMayStart(ROLES[run.role as keyof typeof ROLES]);
+		const role = upgrade ? ROLES.writer : ROLES[run.role as keyof typeof ROLES];
+		assertMayStart(role);
 		registry.update(run.id, { state: "running" });
+		const root = path.join(getAgentDir(), "pi-context", WORKTREES);
+		const dir = upgrade ? path.resolve(homeOf(ctx), run.target ?? run.cwd ?? ".") : undefined;
+		let home: string | undefined;
 		const tree = await (async () => {
 			await background.ended(run.id);
-			return run.tree && (await resumeWorktree(run.tree, path.join(getAgentDir(), "pi-context", WORKTREES), run.name));
+			if (!dir) return run.tree && (await resumeWorktree(run.tree, root, run.name));
+			const checkout = await checkoutOf(dir);
+			home = checkout ?? dir;
+			if (isTeam()) assertInside(homeOf(ctx), home);
+			return checkout ? await createWorktree(checkout, root, run.name) : undefined;
 		})().catch((error: unknown) => {
 			registry.update(run.id, { state: run.state });
 			throw error;
 		});
-		registry.update(run.id, { state: "running", task, tree, worktree: tree?.path, branch: tree?.branch, startedAt: Date.now(), endedAt: undefined, endedBy: undefined, outcome: undefined, notify: undefined, next: undefined });
+		registry.update(run.id, { state: "running", role: role.name, task, tree, worktree: tree?.path, branch: tree?.branch, ...(home && { target: sameDir(home, ctx.cwd) ? undefined : home }), startedAt: Date.now(), endedAt: undefined, endedBy: undefined, outcome: undefined, notify: undefined, next: undefined });
 		const rewind = context > RESUME_REWIND_TOKENS ? `Your context is ~${thousands(context)} tokens. Before this task, checkpoint rewind the finished work of earlier tasks into a summary.\n` : "";
-		const message = `${worktreeLine(tree)}${rewind}Task: ${withNamedRefs(ctx.sessionManager.getBranch(), task)}`;
-		startRun(ctx, { id: run.id, name: run.name, ref: `rc-fork-${run.name}-${toolCallId}`, role: ROLES[run.role as keyof typeof ROLES], tree, target: run.target ?? run.cwd, model: run.model, files: run.files, mode: "resume" }, { message, resume: true });
-		return { content: [{ type: "text" as const, text: `continued fork ${run.name} (background)` }], details: { name: run.name, runId: run.id } };
+		const message = `${upgrade ? "You are now a writer, so you may edit, commit and make the writes your task needs.\n" : ""}${worktreeLine(tree, home)}${rewind}Task: ${withNamedRefs(ctx.sessionManager.getBranch(), task)}`;
+		startRun(ctx, { id: run.id, name: run.name, ref: `rc-fork-${run.name}-${toolCallId}`, role, tree, target: run.target ?? run.cwd, model: run.model, files: run.files, mode: "resume" }, { message, resume: true });
+		return { content: [{ type: "text" as const, text: `continued fork ${run.name} (background)${upgrade ? " as a writer" : ""}` }], details: { name: run.name, runId: run.id } };
 	}
 
 	pi.registerTool({
@@ -889,7 +898,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 		name: "fork_resume",
 		label: "Fork resume",
 		description:
-			"Without task, restart a background fork that a reload, a crash or the end of the session stopped, on its own session and worktree. With task, give a finished fork (done, found-it, blocked, failed or cancelled), warm or cold, a new task on its own session, model and role: a reader works in its old directory, a writer in a new worktree from the current branch of its checkout, or its kept one. Both run in the background. With task on a fork that is still running, queue one task, which the fork starts after it replies done or found-it. fork_cancel drops the queued task.",
+			"Without task, restart a background fork that a reload, a crash or the end of the session stopped, on its own session and worktree. With task, give a finished fork (done, found-it, blocked, failed or cancelled), warm or cold, a new task on its own session, model and role: a reader works in its old directory, a writer in a new worktree from the current branch of its checkout, or its kept one. With task and role writer, a finished reader continues as a writer in a new worktree from the current branch of its checkout. Both run in the background. With task on a fork that is still running, queue one task, which the fork starts after it replies done or found-it. fork_cancel drops the queued task.",
 		promptSnippet: "Resume a lost background fork, give a finished fork a new task, or queue a task for a running fork",
 		promptGuidelines: [
 			"Use fork_resume with task instead of fork when a finished fork of the same role and directory already holds the context the task needs, and its prompt cache is still warm: the fork tool's result names such a fork.",
@@ -897,17 +906,20 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 		parameters: Type.Object({
 			name: Type.String({ description: "Name of the lost, finished or running fork" }),
 			task: Type.Optional(Type.String({ description: "A new task for a finished fork, or one a running fork starts after it replies. Without it, a lost fork continues its own task" })),
+			role: Type.Optional(Type.Literal("writer", { description: "With task: upgrade a finished reader to a writer on its own session, for a task that needs writes its role blocked" })),
 		}),
 		async execute(toolCallId, params, _signal, _onUpdate, ctx) {
 			recordMainTools(ctx, toolCallId);
 			assertMayFork();
+			if (params.role !== undefined && params.task === undefined) throw new Error("role writer needs a task");
 			const running = params.task !== undefined && registry.live().find((live) => !live.stub && live.name === params.name);
+			if (running && params.role !== undefined) throw new Error(`only a reader that has finished can become a writer: fork ${running.name} is running`);
 			if (running && params.task !== undefined) {
 				if (running.next !== undefined) throw new Error(`a task is already queued for fork ${running.name}: ${running.next}. Drop it with fork_cancel first`);
 				registry.update(running.id, { next: params.task });
 				return { content: [{ type: "text", text: `queued for fork ${running.name} (background): ${params.task} starts after it replies` }], details: { name: running.name, runId: running.id, queued: true } };
 			}
-			if (params.task !== undefined) return continueRun(ctx, params.name, params.task, toolCallId);
+			if (params.task !== undefined) return continueRun(ctx, params.name, params.task, toolCallId, params.role === "writer");
 			const resumable = registry.all().filter(canResume);
 			const run = resumable.filter((candidate) => candidate.name === params.name).at(-1);
 			if (!run?.files) throw new Error(`no lost fork ${params.name} to resume. Resumable: ${resumable.map((candidate) => candidate.name).join(", ") || "none"}`);

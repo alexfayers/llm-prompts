@@ -29,7 +29,7 @@ Each extension file starts with a header that says what it does and lists its co
 - A fork's permission asks go to the top-level session, named by the fork's `PI_SUBAGENT_PARENT_SESSION`, while that session is running. Its auto-approve applies to them.
 - A fork's task or message gets the text of each of main's result refs (`rc-` or `fold-`) it names, cut to a capped length.
 - `model` starts a cold worker on that model, with a fresh session. Without it, the fork copies the session, unless the session is too large.
-- `fork_resume`, `fork_steer` and `fork_cancel` continue, message or stop a fork.
+- `fork_resume`, `fork_steer` and `fork_cancel` continue, message or stop a fork. `fork_resume` with a task and `role: "writer"` turns a finished reader into a writer on its own session, in a new worktree.
 - `max_live` under `[forks]` in `config.toml` caps how many forks run at once in a session, counting the forks of its teams. The rest queue.
 - A team needs a `max_live` of 2 or more. Teams hold at most `max_live` - 1 slots, and each team member counts toward `max_live`.
 - `--orchestrate` lets the main session only plan and delegate.

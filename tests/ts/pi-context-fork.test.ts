@@ -1597,6 +1597,26 @@ describe("fork tool", () => {
 			assert.equal(fs.readFileSync(life, "utf8"), "prompt\nexit\nprompt\nexit\n");
 		});
 
+		test("fork_resume with role writer upgrades a finished reader to a writer in a new worktree, with its session", async () => {
+			const { tools, appended, ctx } = await start({ task: "STUB_REPORT", name: "upgrade" }, repo);
+			const run = () => registryOf().all().find((candidate) => candidate.name === "upgrade")!;
+			await eventually(() => !isLive(run()));
+			const { files } = run();
+			assert.equal((await tools.fork_resume.execute("r", { name: "upgrade", task: "STUB_INSPECT", role: "writer" }, undefined, undefined, ctx)).content[0].text, "continued fork upgrade (background) as a writer");
+			await eventually(() => appended.length > 1);
+			const seen = JSON.parse((appended.at(-1)![1] as { text: string }).text.split("\n")[0].replace(/^echo: /, ""));
+			assert.equal(seen.handshake.role, "writer");
+			assert.equal(seen.handshake.worktree, run().worktree);
+			assert.equal(run().branch, "fork/upgrade");
+			assert.equal(seen.args[seen.args.indexOf("--session") + 1], path.join(files!, "seed.jsonl"));
+		});
+
+		test("fork_resume with role writer rejects a fork that is not a reader", async () => {
+			const { tools, ctx } = await start({ task: "STUB_REPORT", role: "writer", name: "nonreader" }, repo);
+			await eventually(() => !isLive(registryOf().all().find((candidate) => candidate.name === "nonreader")!));
+			await assert.rejects(tools.fork_resume.execute("r", { name: "nonreader", task: "x", role: "writer" }, undefined, undefined, ctx), /only a reader can become a writer: fork nonreader is a writer/);
+		});
+
 		test("a second fork_resume on a cancelled fork while it stops queues its task instead of starting the fork again", async () => {
 			const life = path.join(agentDir, "twice.log");
 			const { tools, ctx } = await start({ task: `STUB_STEER STUB_LIFE:${life}`, role: "writer", name: "twice" }, repo);

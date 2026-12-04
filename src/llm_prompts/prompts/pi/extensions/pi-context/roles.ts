@@ -214,10 +214,14 @@ export function checkReadMcp(value: unknown): { valid: ReadMcp[]; dropped: unkno
 	return { valid: value.filter(isReadMcp), dropped: value.filter((entry) => !isReadMcp(entry)) };
 }
 
+/** The note a reader's block gets when a writer may make the call: its lead can upgrade it on the same session. */
+export const UPGRADE_HINT = 'If the task needs this call, reply blocked so your lead can make you a writer with fork_resume({name, task, role: "writer"}).';
+
 export function decide(role: Role, toolName: string, input: Record<string, unknown>, worktree?: string, repo?: string): Block | undefined {
-	if (!mayUse(role, toolName)) return { block: true, reason: `role ${role.name} may not use ${toolName}` };
+	const hint = role.name === "reader" && mayUse(ROLES.writer, toolName) ? ` ${UPGRADE_HINT}` : "";
+	if (!mayUse(role, toolName)) return { block: true, reason: `role ${role.name} may not use ${toolName}${hint}` };
 	if (toolName.startsWith("mcp__") && !mayUseMcpByGlob(role, toolName) && !role.readMcp?.some((entry) => globRegExp(entry.tool).test(toolName) && argsMatch(entry, input))) {
-		return { block: true, reason: `role ${role.name} may call ${toolName} only with arguments the llmPrompts.forks.readMcp setting allows` };
+		return { block: true, reason: `role ${role.name} may call ${toolName} only with arguments the llmPrompts.forks.readMcp setting allows${hint}` };
 	}
 	if (!role.writes) return undefined;
 	if (worktree && repo && SHELL_TOOLS.includes(toolName) && typeof input.command === "string" && namesMainCheckout(input.command, worktree, repo)) {
