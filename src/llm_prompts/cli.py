@@ -1874,7 +1874,7 @@ def _run_command(
 
     ready_parser = contribute_sub.add_parser(
         "ready",
-        help="Mark a PR ready with its review:<tier> label and enable squash auto-merge, only if its CI passes and it has no blocked* label besides blocked:dependencies.",
+        help="Mark a PR ready with its review:<tier> label, request a Copilot review unless Copilot reviewed its head, and enable squash auto-merge, only if its CI passes and it has no blocked* label besides blocked:dependencies.",
         parents=[tool_parser],
     )
     ready_parser.add_argument("number", type=int, help="The PR number.")
