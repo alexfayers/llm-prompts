@@ -54,6 +54,12 @@ export type Run = {
 	unread?: string;
 	/** Why the session that ran it ended while it was live. */
 	endedBy?: string;
+	/** How many times a new session resumed it by itself since its child last replied. */
+	autoResumes?: number;
+	/** Steering messages sent before its child started, which the child gets once it does. */
+	held?: string[];
+	/** The pid of the pi process that last ran it. */
+	pid?: number;
 };
 
 const LIVE: RunState[] = ["running", "landing"];
@@ -82,11 +88,28 @@ export function sessionFileOf(files: string, cold: boolean): string | undefined 
 	return found.sort((a, b) => fs.statSync(a).mtimeMs - fs.statSync(b).mtimeMs).at(-1);
 }
 
-/** Set while a reload that the reload_now tool requested runs. */
-export const reloadRequested = (): boolean => Boolean((globalThis as any)[Symbol.for("llm-prompts.reload-now.requested")]);
+/** How many times in a row a new session resumes a lost run by itself before it reports the run lost instead. */
+export const AUTO_RESUME_LIMIT = 3;
 
-/** Whether a lost run's session is still there to continue, or it never started. */
-export const canResume = (run: Run): boolean => !run.stub && run.state === "lost" && Boolean(run.queued || (run.files && sessionFileOf(run.files, Boolean(run.model))));
+/** The session starts that continue the session a lost run belongs to: a reload, or a restart or crash that reopens the same session file. */
+const CONTINUING_STARTS = ["reload", "startup", "resume"];
+
+/** Whether a session starting for `reason` resumes the lost run by itself. */
+export const autoResumes = (run: Run, reason: string): boolean => CONTINUING_STARTS.includes(reason) && isOwnRun(run) && canResume(run) && (run.autoResumes ?? 0) < AUTO_RESUME_LIMIT;
+
+/** Whether another pi process that still runs started the run, such as a second pi on the same session file. */
+export const runsElsewhere = ({ pid }: Run): boolean => {
+	if (!pid || pid === process.pid) return false;
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch (error) {
+		return (error as NodeJS.ErrnoException).code === "EPERM";
+	}
+};
+
+/** Whether a lost run that no other live pi process runs has its session still there to continue, or never started. */
+export const canResume = (run: Run): boolean => !run.stub && run.state === "lost" && !runsElsewhere(run) && Boolean(run.queued || (run.files && sessionFileOf(run.files, Boolean(run.model))));
 
 const MAIN_TOOLS = Symbol.for("llm-prompts.pi-context.main-tools");
 type ToolContext = ExtensionToolContext;
@@ -122,6 +145,7 @@ export class Registry {
 	private runs = new Map<string, Run>();
 	/** The restored runs `restore` did not keep, which `unarchive` brings back. */
 	private archived = new Map<string, Run>();
+	private restored: string[] = [];
 	private listeners = new Set<(run: Run) => void>();
 
 	/** `membersFile` is where every change writes the runs, for the process that started this one. */
@@ -133,6 +157,7 @@ export class Registry {
 
 	start(run: Run): Run {
 		if (process.env.PI_CONTEXT_RUN_ID) run.owner = process.env.PI_CONTEXT_RUN_ID;
+		run.pid = process.pid;
 		this.runs.set(run.id, run);
 		this.notify(run);
 		return run;
@@ -141,7 +166,7 @@ export class Registry {
 	update(id: string, patch: Partial<Run>): Run | undefined {
 		const run = this.runs.get(id);
 		if (!run) return undefined;
-		Object.assign(run, patch);
+		Object.assign(run, patch, patch.state === "running" && { pid: process.pid });
 		this.notify(run);
 		return run;
 	}
@@ -174,8 +199,16 @@ export class Registry {
 			this.archived.set(run.id, run);
 			this.runs.delete(run.id);
 		}
+		this.restored = lost.filter((run) => !runsElsewhere(run)).map((run) => run.id);
 		this.writeMembers();
 		return lost;
+	}
+
+	/** The ids of the runs the last `restore` found live and no other live pi process runs, once: a later call returns none until the next `restore`. */
+	takeRestored(): string[] {
+		const ids = this.restored;
+		this.restored = [];
+		return ids;
 	}
 
 	/** Moves the archived runs named `name` back into the runs, so a finished one can continue, unless a kept run has that name. */

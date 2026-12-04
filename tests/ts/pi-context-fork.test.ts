@@ -10,7 +10,7 @@ import { loadExtension, useEnv } from "./helpers.ts";
 import { projectResult } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/outcome.ts";
 import { childGuard, COLD_CARD, ROLES } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/roles.ts";
 import { trackPrefix } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/bridge.ts";
-import { isLive, MAIN_TOOLS_WAIT, MEMBERS_FILE, registryOf, type Run } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/registry.ts";
+import { AUTO_RESUME_LIMIT, isLive, MAIN_TOOLS_WAIT, MEMBERS_FILE, registryOf, type Run } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/registry.ts";
 import { Background } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/background.ts";
 import { briefReason, coldArgs, coldLabel, KEEP_FINISHED_MS, maxWork, registerFork, startCosts, WARM_FORK_MAX_TOKENS, resolveModel, seedEntries, summarizeSession, sweepFinished, NAMED_REF_MAX_CHARS, withNamedRefs, type Summarize } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/fork.ts";
 import { LONG_CACHE_MS } from "../../src/llm_prompts/prompts/pi/extensions/context-fold.ts";
@@ -225,6 +225,9 @@ async function settle(started: any, appended: unknown[][], sent: any[][]): Promi
 	const digest = sent.map(([message]) => message.content).filter((content: string) => content.startsWith(`[fork ${run.name} `)).join("\n");
 	return { content: [{ type: "text", text }], details: { ...started.details, ...run, digest } };
 }
+
+/** Restores the registry from records that still show its lost runs live, as a session start does from the runs its last session saved. */
+const reopen = () => registryOf().restore(registryOf().all().map((run) => (run.state === "lost" ? { ...run, state: "running" as const } : run)));
 
 async function start(params: Record<string, unknown>, cwd = process.cwd(), main = { activeTools: ["read", "codemode"], allTools: MAIN_TOOLS }, appendEntry?: () => void, contextTokens?: number, summarize: Summarize = async () => "SUMMARY OF MAIN", signal?: AbortSignal) {
 	const tools: Record<string, any> = {};
@@ -971,7 +974,7 @@ describe("fork tool", () => {
 		test("fork_steer reaches a live background fork, also while it is still starting, and an unknown name lists the live forks", async () => {
 			const { tools, sent, appended, ctx } = await start({ task: "STUB_STEER", name: "steer" });
 			await assert.rejects(tools.fork_steer.execute("s", { name: "nope", message: "m" }), /no live background fork nope\. Live forks: .*steer/);
-			assert.match((await tools.fork_steer.execute("s", { name: "steer", message: "look at b" }, undefined, undefined, ctx)).content[0].text, /^(steered fork steer|held the message for fork steer until it starts\. A reload before then drops it\.)$/);
+			assert.match((await tools.fork_steer.execute("s", { name: "steer", message: "look at b" }, undefined, undefined, ctx)).content[0].text, /^(steered fork steer|held the message for fork steer until it starts\.)$/);
 			await eventually(() => sent.length > 0);
 			assert.match(sent[0][0].content, /^\[fork steer done\]/);
 			assert.match(JSON.stringify(appended), /steered: look at b/);
@@ -1001,7 +1004,7 @@ describe("fork tool", () => {
 			}
 		});
 
-		test("a reload that reload_now requested resumes the forks it ended, and a user reload leaves them lost", async () => {
+		test("a reload resumes the forks it ended once, however often the session starts", async () => {
 			const modes = path.join(agentDir, "reload-modes.log");
 			try {
 				process.env.STUB_MODES = modes;
@@ -1010,18 +1013,13 @@ describe("fork tool", () => {
 				await childStarted(modes, run().id);
 				await background.shutdown();
 				registryOf().update(run().id, { endedBy: "reload" });
+				reopen();
+				await Promise.all([handlers.session_start({ reason: "reload" }, ctx), handlers.session_start({ reason: "reload" }, ctx)]);
+				await childStarted(modes, run().id, "resume");
 				await handlers.session_start({ reason: "reload" }, ctx);
-				assert.equal(run().state, "lost");
-				const requested = Symbol.for("llm-prompts.reload-now.requested");
-				(globalThis as any)[requested] = true;
-				try {
-					await handlers.session_start({ reason: "reload" }, ctx);
-					await childStarted(modes, run().id, "resume");
-				} finally {
-					delete (globalThis as any)[requested];
-				}
 				assert.deepEqual(fs.readFileSync(modes, "utf8").trim().split("\n"), [`${run().id} warm`, `${run().id} resume`]);
 				assert.equal(run().state, "running");
+				assert.equal(run().autoResumes, 1);
 				assert.deepEqual(sent.map(([message, options]) => [message.content, options]), [["resumed forks: cut", { deliverAs: "nextTurn" }]]);
 				await background.shutdown();
 			} finally {
@@ -1029,7 +1027,101 @@ describe("fork tool", () => {
 			}
 		});
 
-		describe("a fork that reload_now's reload resumed", () => {
+		test("a queued fork resumes across reloads without counting toward the automatic resume limit", async () => {
+			const modes = path.join(agentDir, "queued-modes.log");
+			try {
+				process.env.STUB_MODES = modes;
+				const { background, ctx, handlers } = await start({ task: "STUB_HANG", name: "wait" });
+				const run = () => registryOf().all().find((candidate) => candidate.name === "wait")!;
+				await childStarted(modes, run().id);
+				for (let round = 1; round <= 2; round++) {
+					await background.shutdown();
+					registryOf().update(run().id, { queued: { message: "STUB_HANG", resume: true, mode: "resume" }, autoResumes: AUTO_RESUME_LIMIT - 1 });
+					reopen();
+					await handlers.session_start({ reason: "reload" }, ctx);
+					await eventually(() => fs.readFileSync(modes, "utf8").split("\n").filter((line) => line === `${run().id} resume`).length === round);
+					assert.equal(run().autoResumes, AUTO_RESUME_LIMIT - 1);
+				}
+				assert.equal(run().state, "running");
+				await background.shutdown();
+			} finally {
+				delete process.env.STUB_MODES;
+			}
+		});
+
+		test("a restart or crash resumes a lost fork until it has been resumed the limit of times without a reply", async () => {
+			const modes = path.join(agentDir, "restart-modes.log");
+			try {
+				process.env.STUB_MODES = modes;
+				const { sent, background, ctx, handlers } = await start({ task: "STUB_HANG", name: "cut" });
+				const run = () => registryOf().all().find((candidate) => candidate.name === "cut")!;
+				await childStarted(modes, run().id);
+				await background.shutdown();
+				reopen();
+				await handlers.session_start({ reason: "startup" }, ctx);
+				await childStarted(modes, run().id, "resume");
+				await background.shutdown();
+				registryOf().update(run().id, { autoResumes: AUTO_RESUME_LIMIT });
+				reopen();
+				await handlers.session_start({ reason: "startup" }, ctx);
+				assert.equal(run().state, "lost");
+				assert.deepEqual(sent.map(([message]) => message.content), ["resumed forks: cut"]);
+			} finally {
+				delete process.env.STUB_MODES;
+			}
+		});
+
+		test("a resume of the session resumes a lost fork, but not one another live pi process still runs", async () => {
+			const modes = path.join(agentDir, "resume-modes.log");
+			try {
+				process.env.STUB_MODES = modes;
+				const { tools, sent, background, ctx, handlers } = await start({ task: "STUB_HANG", name: "cut" });
+				const run = () => registryOf().all().find((candidate) => candidate.name === "cut")!;
+				await childStarted(modes, run().id);
+				assert.equal(run().pid, process.pid);
+				await background.shutdown();
+				registryOf().update(run().id, { pid: process.ppid });
+				reopen();
+				await handlers.session_start({ reason: "resume" }, ctx);
+				assert.equal(run().state, "lost");
+				await assert.rejects(tools.fork_resume.execute("r", { name: "cut" }, undefined, undefined, ctx), new RegExp(`fork cut is running in pid ${process.ppid}`));
+				registryOf().update(run().id, { pid: process.pid });
+				reopen();
+				await handlers.session_start({ reason: "resume" }, ctx);
+				await childStarted(modes, run().id, "resume");
+				assert.deepEqual(sent.map(([message]) => message.content), ["resumed forks: cut"]);
+				await background.shutdown();
+			} finally {
+				delete process.env.STUB_MODES;
+			}
+		});
+
+		test("a reload does not resume a fork that an earlier new or forked session start found lost", async () => {
+			for (const reason of ["new", "fork"]) {
+				const { background, ctx, handlers } = await start({ task: "STUB_HANG", name: `cut-${reason}` });
+				const run = () => registryOf().all().find((candidate) => candidate.name === `cut-${reason}`)!;
+				await background.shutdown();
+				reopen();
+				await handlers.session_start({ reason }, ctx);
+				registryOf().restore(registryOf().all());
+				await handlers.session_start({ reason: "reload" }, ctx);
+				assert.equal(run().state, "lost");
+			}
+		});
+
+		test("a lost fork that cannot resume is named, so fork_resume can continue it", async () => {
+			const { sent, background, ctx, handlers } = await start({ task: "STUB_HANG", name: "cut" });
+			const run = () => registryOf().all().find((candidate) => candidate.name === "cut")!;
+			await background.shutdown();
+			registryOf().update(run().id, { role: "team" });
+			limit(1);
+			reopen();
+			await handlers.session_start({ reason: "startup" }, ctx);
+			assert.equal(run().state, "lost");
+			assert.match(sent.at(-1)![0].content, /^could not resume lost forks: cut \(.+\)\. fork_resume continues each\.$/);
+		});
+
+		describe("a fork that a reload resumed", () => {
 			const waitMs = MAIN_TOOLS_WAIT.ms;
 			beforeEach(() => void (settings = { llmPrompts: { forks: { mcpProxy: true } } }));
 			afterEach(() => void (MAIN_TOOLS_WAIT.ms = waitMs));
@@ -1044,12 +1136,8 @@ describe("fork tool", () => {
 				registryOf().update(waiting.id, { endedBy: "reload" });
 				await handlers.session_shutdown({ reason: "reload" });
 				if (toolRuns) await tools.fork_cancel.execute("c", { name: "none" }, undefined, undefined, ctx).catch(() => undefined);
-				(globalThis as any)[Symbol.for("llm-prompts.reload-now.requested")] = true;
-				try {
-					await handlers.session_start({ reason: "reload" }, { ...ctx, executeTool: undefined });
-				} finally {
-					delete (globalThis as any)[Symbol.for("llm-prompts.reload-now.requested")];
-				}
+				reopen();
+				await handlers.session_start({ reason: "reload" }, { ...ctx, executeTool: undefined });
 				if (lateTool) await (await loadExtension("result-cap")).callTool("result_fetch", { ref: "none" }, ctx as any);
 				await eventually(() => sent.some(([message]) => message.content.startsWith("[fork waiting ")));
 				return sent.map(([message]) => message.content).find((content) => content.startsWith("[fork waiting "))!;
@@ -1075,12 +1163,8 @@ describe("fork tool", () => {
 					await background.shutdown();
 					registryOf().update(run().id, { endedBy: "reload" });
 					ctx.getSystemPrompt = () => "<mcp_servers>\nsemble (codemode): connected\n</mcp_servers>";
-					(globalThis as any)[Symbol.for("llm-prompts.reload-now.requested")] = true;
-					try {
-						await handlers.session_start({ reason: "reload" }, ctx);
-					} finally {
-						delete (globalThis as any)[Symbol.for("llm-prompts.reload-now.requested")];
-					}
+					reopen();
+					await handlers.session_start({ reason: "reload" }, ctx);
 					await eventually(() => run().state === "running");
 					assert.equal(handshake().bridge, undefined);
 					assert.equal(handshake().section, "semble (codemode)");
@@ -1545,7 +1629,7 @@ describe("fork tool", () => {
 				assert.match(tool.message, /base needs a branch/);
 			});
 
-			test("a reload that reload_now requested resumes the team's own lost members and not another session's", async () => {
+			test("a restarted team resumes its own lost members and not another session's", async () => {
 				const { ctx, handlers } = await start({ task: "STUB_INSPECT", name: "unused" }, root);
 				const files = fs.mkdtempSync(path.join(agentDir, "reload-"));
 				const previous = process.env.PI_CONTEXT_RUN_ID;
@@ -1554,16 +1638,15 @@ describe("fork tool", () => {
 				registryOf().start({ ...lost, id: "mine1", name: "mine" });
 				registryOf().start({ ...lost, id: "theirs1", name: "theirs" });
 				registryOf().update("theirs1", { owner: "other" });
-				const requested = Symbol.for("llm-prompts.reload-now.requested");
-				(globalThis as any)[requested] = true;
 				try {
-					await handlers.session_start({ reason: "reload" }, ctx);
+					reopen();
+					await handlers.session_start({ reason: "startup" }, ctx);
 				} finally {
-					delete (globalThis as any)[requested];
 					if (previous === undefined) delete process.env.PI_CONTEXT_RUN_ID;
 					else process.env.PI_CONTEXT_RUN_ID = previous;
 				}
 				assert.equal(registryOf().get("mine1")?.state, "running");
+				assert.equal(registryOf().get("mine1")?.autoResumes, undefined);
 				assert.equal(registryOf().get("theirs1")?.state, "lost");
 			});
 

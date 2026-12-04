@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { CustomMessageComponent, getAgentDir, type ExtensionAPI, type ExtensionContext, type MessageRenderer } from "@earendil-works/pi-coding-agent";
 import { Box, MouseRegion, Text } from "@earendil-works/pi-tui";
-import { canResume, isLive, isOwnRun, registryOf, reloadRequested, sessionFileOf, type Registry, type Run } from "./registry.ts";
+import { AUTO_RESUME_LIMIT, autoResumes, isLive, isOwnRun, registryOf, runsElsewhere, sessionFileOf, type Registry, type Run } from "./registry.ts";
 import type { LiveView, Watchable } from "./live-view.ts";
 import type { Reply } from "./reply.ts";
 import { isTeam } from "./roles.ts";
@@ -40,7 +40,7 @@ export const renderResults: MessageRenderer<DigestDetails> = (message, { expande
 	});
 };
 
-type Steerable = Watchable & { steer(text: string): Promise<string | undefined>; holding?: boolean; dropped?: string[] };
+type Steerable = Watchable & { steer(text: string): Promise<string | undefined>; holding?: boolean; dropped?: string[]; taken?: Promise<void> };
 const DROPPED_PREVIEW_CHARS = 80;
 const MAX_HOLD_MS = 2 * 60 * 60 * 1000;
 const MINUTE_MS = 60_000;
@@ -214,8 +214,6 @@ export class Slots {
 export class Background {
 	private controllers = new Map<string, AbortController>();
 	private children = new Map<string, Steerable>();
-	/** Steering messages for live runs whose child is not attached yet. shortcut: held in memory only, so a reload drops them; keep them in the registry if forks must survive a reload while starting. */
-	private early = new Map<string, string[]>();
 	private holding = false;
 	/** Each started run's end, once its delegate has stopped and its landing is over. */
 	private following = new Map<string, Promise<unknown>>();
@@ -261,8 +259,15 @@ export class Background {
 	attach(runId: string, child: Steerable): void {
 		this.children.set(runId, child);
 		this.view?.watch(runId, child);
-		for (const message of this.early.get(runId) ?? []) void child.steer(message);
-		this.early.delete(runId);
+		const { held, autoResumes: resumed } = this.registry.get(runId) ?? {};
+		for (const message of held ?? []) void child.steer(message);
+		void child.taken?.then(() => this.registry.get(runId)?.held && this.registry.update(runId, { held: undefined }));
+		if (!held && !resumed) return;
+		const stop = child.watch((record) => {
+			if (record.type !== "message_end" || record.message?.role !== "assistant" || ["error", "aborted"].includes(record.message.stopReason ?? "")) return;
+			this.registry.update(runId, { autoResumes: undefined, held: undefined });
+			stop();
+		});
 	}
 
 	/** Sends a steering message to a live background run by name. A run whose child has not started its first prompt holds it, and the result says so. */
@@ -272,8 +277,8 @@ export class Background {
 		const child = run && this.children.get(run.id);
 		if (run && (!child || child.holding)) {
 			if (child) await child.steer(message);
-			else this.early.set(run.id, [...(this.early.get(run.id) ?? []), message]);
-			return `held the message for fork ${name} until it starts. A reload before then drops it.`;
+			this.registry.update(run.id, { held: [...(run.held ?? []), message] });
+			return `held the message for fork ${name} until it starts.`;
 		}
 		if (!child) throw new Error(`no live background fork ${name}. Live forks: ${live.map((candidate) => candidate.name).join(", ") || "none"}`);
 		const refused = await child.steer(message);
@@ -283,8 +288,9 @@ export class Background {
 
 	/** Names the held steering messages of the run that its child did not take, and forgets them. */
 	private dropHeld(runId: string): string | undefined {
-		const dropped = [...(this.early.get(runId) ?? []), ...(this.children.get(runId)?.dropped ?? [])];
-		this.early.delete(runId);
+		const held = this.registry.get(runId)?.held;
+		if (held) this.registry.update(runId, { held: undefined });
+		const dropped = this.children.get(runId)?.dropped ?? held ?? [];
 		return dropped.length ? `[held steers not delivered: ${dropped.map((message) => JSON.stringify(message.slice(0, DROPPED_PREVIEW_CHARS))).join(", ")}]` : undefined;
 	}
 
@@ -296,7 +302,7 @@ export class Background {
 		const current = this.registry.get(runId);
 		if (!current || !isLive(current)) return;
 		const held = this.holding;
-		const ended = { ...current, ...patch, endedAt: Date.now() };
+		const ended = { ...current, ...patch, autoResumes: undefined, endedAt: Date.now() };
 		if (ended.stub && ended.state === "done") {
 			this.registry.update(runId, ended);
 			return;
@@ -424,8 +430,8 @@ export class Background {
 
 const RUN_TYPE = "pi-context-run";
 
-const lostNote = ({ endedBy, worktree, task, files, name }: Run) =>
-	`${endedBy === "reload" ? "a /reload ended it" : "its session ended"} before it finished.${worktree ? ` Its worktree ${worktree} is kept.` : ""}${files ? ` fork_resume ${name} continues it.` : ""} Task: ${task}`;
+const lostNote = ({ endedBy, worktree, task, files, name, autoResumes: tries = 0 }: Run) =>
+	`${endedBy === "reload" ? "a /reload ended it" : "its session ended"} before it finished.${tries >= AUTO_RESUME_LIMIT ? ` It stopped resuming by itself after ${tries} tries without a reply.` : ""}${worktree ? ` Its worktree ${worktree} is kept.` : ""}${files ? ` fork_resume ${name} continues it.` : ""} Task: ${task}`;
 
 /** How many of the newest restored runs stay in the registry to continue; `Registry.unarchive` brings back an older one. */
 export const RECENT_RUNS_KEPT = 50;
@@ -455,8 +461,12 @@ export function registerBackgroundHooks(pi: ExtensionAPI, background: Background
 		const recent = new Set(runs.slice(-RECENT_RUNS_KEPT).map((run) => run.id));
 		const lost = registry.restore(runs, (run) => isRetained(run, recent));
 		for (const run of lost) {
+			if (runsElsewhere(run)) {
+				pi.sendMessage({ customType: RESULTS_TYPE, content: `fork ${run.name} is running in pid ${run.pid}.`, display: true }, { deliverAs: "nextTurn" });
+				continue;
+			}
 			save(run);
-			if (event.reason === "reload" && reloadRequested() && run.endedBy === "reload" && canResume(run)) continue;
+			if (autoResumes(run, event.reason)) continue;
 			pi.sendMessage({ customType: RESULTS_TYPE, content: digestLine(run, lostNote(run)), display: true, details: { forks: [digestFork(run)] } }, { deliverAs: "nextTurn" });
 		}
 		stopSaving = registry.onChange(save);
