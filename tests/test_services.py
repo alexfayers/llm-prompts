@@ -40,10 +40,9 @@ def test_unit_is_the_launch_agent_on_macos(monkeypatch: pytest.MonkeyPatch) -> N
     )
 
 
-def test_databases_are_the_tool_data_dir_then_the_old_root_path() -> None:
-    assert services().memory_databases == (
-        Path.home() / ".local" / "share" / "mcp-memory" / "memory.db",
-        tool_paths.root() / "mcp-memory" / "data" / "memory.db",
+def test_database_is_in_the_tool_data_dir() -> None:
+    assert services().memory_database == (
+        Path.home() / ".local" / "share" / "mcp-memory" / "memory.db"
     )
 
 
@@ -58,13 +57,9 @@ def test_audit_reads_the_environment_of_the_system_unit(
     assert audit.live_memory() == (Path("/data/m.db"), 1234)
 
 
-def test_audit_falls_back_to_the_existing_database() -> None:
-    legacy = services().memory_databases[1]
+def test_audit_ignores_a_database_at_the_old_root_path() -> None:
+    legacy = tool_paths.root() / "mcp-memory" / "data" / "memory.db"
     legacy.parent.mkdir(parents=True)
     legacy.touch()
 
-    assert audit.live_memory()[0] == legacy
-
-
-def test_audit_falls_back_to_the_shared_root_database() -> None:
-    assert audit.live_memory()[0] == services().memory_databases[0]
+    assert audit.live_memory()[0] == services().memory_database

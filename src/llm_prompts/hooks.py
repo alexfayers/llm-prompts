@@ -11,7 +11,7 @@ import re
 import subprocess
 import time
 from collections.abc import Iterator
-from contextlib import AbstractContextManager, contextmanager, suppress
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -20,7 +20,6 @@ from cline_hooks.core.plugin import HookResult, HooksPlugin, UserFacingNote
 from cline_hooks.core.protocol import get_protocol
 from cline_hooks.core.vocabulary import CanonicalTool
 
-from . import tool_paths
 from .manifest import read_manifest
 from .python_argv import python_argv
 from .setup import _CHANGELOG_PREFIX, _UPDATE_INSTRUCTION
@@ -204,21 +203,6 @@ def _format_user_text(stripped_message: str) -> str:
     )
 
 
-def _moved_stamp(stamp_name: str) -> Path:
-    """Return the stamp path in the cline-hooks data dir, first moving its files there from the old folder."""
-    from cline_hooks.state.paths import get_data_dir
-    from platformdirs import user_data_dir
-
-    shared_state = tool_paths.old_tool_dir("cline-hooks", "state")
-    old = shared_state if shared_state.is_dir() else Path(user_data_dir("cline-hooks"))
-    new = get_data_dir()
-    if old != new:
-        for suffix in ("", ".notice", ".shown"):
-            with suppress(OSError):
-                os.replace(old / f"{stamp_name}{suffix}", new / f"{stamp_name}{suffix}")
-    return new / stamp_name
-
-
 class _ReinstallDebouncer:
     """Tracks the last reinstall time via a stamp file to debounce across process invocations."""
 
@@ -229,7 +213,9 @@ class _ReinstallDebouncer:
         stamp_name: str = ".llm-prompts-update-check-stamp",
     ) -> None:
         if stamp_path is None:
-            stamp_path = _moved_stamp(stamp_name)
+            from cline_hooks.state.paths import get_data_dir
+
+            stamp_path = get_data_dir() / stamp_name
         self._stamp = stamp_path
         self._notice_cache = stamp_path.with_name(stamp_path.name + ".notice")
         self._lock = stamp_path.with_name(stamp_path.name + ".lock")

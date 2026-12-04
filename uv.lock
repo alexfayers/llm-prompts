@@ -370,7 +370,6 @@ source = { editable = "." }
 dependencies = [
     { name = "cline-hooks" },
     { name = "jinja2" },
-    { name = "platformdirs" },
     { name = "rich" },
     { name = "textual" },
     { name = "tomlkit" },
@@ -392,7 +391,6 @@ dev = [
 requires-dist = [
     { name = "cline-hooks", git = "https://github.com/fayers-ai/hooks.git" },
     { name = "jinja2", specifier = ">=3.1.6" },
-    { name = "platformdirs", specifier = ">=4.11.7" },
     { name = "rich", specifier = ">=15.0.0" },
     { name = "textual", specifier = ">=8.2.8" },
     { name = "tomlkit", specifier = ">=0.15.3" },

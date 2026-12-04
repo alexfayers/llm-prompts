@@ -36,7 +36,7 @@
 
 Files live in the `llm-prompts` folder of `$XDG_CONFIG_HOME`, `$XDG_DATA_HOME`, `$XDG_STATE_HOME` and `$XDG_CACHE_HOME`, else of `~/.config`, `~/.local/share`, `~/.local/state` and `~/.cache`. `<config>` is the first of these. With `$LLM_PROMPTS_HOME` set, they live in `$LLM_PROMPTS_HOME/llm-prompts/{config,data,state,cache}`. With `--root DIR`, the default folders sit under `DIR`.
 
-Files from the old `~/.local/share/llm-prompts/llm-prompts/{config,data,state,cache}` folders are copied in once. Without those, the data and state files from the old `~/.config/llm-prompts` and `~/.local/share/llm-prompts` folders are. A file already at a new path moves to a `<folder>.before-migration-*` folder. The old files stay.
+`llm-prompts doctor` lists files that llm-prompts, cline-hooks and mcp-memory left at their old paths, such as `~/.local/share/llm-prompts/<tool>/{config,data,state,cache}`. Nothing reads them. It deletes none.
 
 `<config>/config.toml` lists the tools `setup` installs:
 
