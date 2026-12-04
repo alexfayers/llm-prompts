@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import { initTheme } from "@earendil-works/pi-coding-agent";
+import { renderFold } from "../../src/llm_prompts/prompts/pi/extensions/checkpoint.ts";
 import { loadExtension, useEnv } from "./helpers.ts";
 
 type Details = Record<string, unknown>;
@@ -154,7 +156,7 @@ test("a raw fold keeps an earlier fold's text and not its omitted raw results", 
 	assert.deepEqual(nulled(out), ["f1", "a3", "r3", "a4", "r4"]);
 });
 
-test("a second rewind to the same mark keeps the first fold's text", async () => {
+test("a second rewind to the same mark keeps only the new summary", async () => {
 	const first = [...TWO_MARKS.slice(0, 5), call("a5", ["c5", "checkpoint", {}]), result("r5", "c5", "checkpoint", "rewinding", { action: "rewind", target: "a", mode: "summary", summary: "FIRST" })];
 	const once = await load(first);
 	const foldText = (await endTurn(once.ext, once.ctx, first.at(-1), { messageEntryId: "a5", resultIds: ["r5"] })).entries.at(-1).content;
@@ -162,8 +164,8 @@ test("a second rewind to the same mark keeps the first fold's text", async () =>
 	const twice = await load(second, ["a2", "r2", "a5", "r5"]);
 	const out = await endTurn(twice.ext, twice.ctx, second.at(-1), { messageEntryId: "a7", resultIds: ["r7"] });
 	assert.ok(nulled(out).includes("f1"));
-	assert.match(out.entries.at(-1).content, /Their outcome:\nEarlier folds:\n\[checkpoint summary to "a"\][^]*FIRST\n\nS\n\nKeep using checkpoints[^]*$/);
-	assert.equal(out.entries.at(-1).content.match(/Keep using checkpoints/g).length, 1);
+	assert.match(out.entries.at(-1).content, /Their outcome:\nS\n\nKeep using checkpoints[^]*$/);
+	assert.doesNotMatch(out.entries.at(-1).content, /FIRST|Earlier folds/);
 });
 
 describe("rewinding to a tool call", () => {
@@ -532,4 +534,19 @@ test("loading reads no settings, because pi refuses action calls during load", a
 		throw new Error("Extension runtime not initialized");
 	};
 	await loadExtension("checkpoint", { pi: { getSettings } });
+});
+
+describe("renderFold", () => {
+	initTheme();
+	const theme = { fg: (_color: string, text: string) => text, bg: (_color: string, text: string) => text } as any;
+	const options = (expanded: boolean) => ({ expanded, outputPad: 0, keyHint: (_key: string, text: string) => `ctrl+o ${text}`, keyText: () => "ctrl+o" }) as any;
+	const message = { role: "custom", customType: "checkpoint-fold", content: '[checkpoint summary to "a"] The steps since mark "a" were run.\nLong outcome\nmore', display: true, timestamp: 1 } as any;
+
+	test("collapsed, a fold is one row naming its mode and target with the expand hint", () => {
+		assert.deepEqual(renderFold(message, options(false), theme)?.render(80).map((line) => line.trimEnd()), ['checkpoint summary to "a" (ctrl+o to expand)']);
+	});
+
+	test("expanded, a fold falls back to pi's full-text view", () => {
+		assert.equal(renderFold(message, options(true), theme), undefined);
+	});
 });

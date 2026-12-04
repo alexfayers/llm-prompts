@@ -1,4 +1,4 @@
-// Adds the checkpoint tool: mark a point, then rewind to replace the work since a mark, an earlier tool call, the last user message, the previous exchange or a fork's start with a summary or the raw tool results. A new fold keeps the text of earlier folds it removes.
+// Adds the checkpoint tool: mark a point, then rewind to replace the work since a mark, an earlier tool call, the last user message, the previous exchange or a fork's start with a summary or the raw tool results. A new summary fold replaces earlier folds it removes, and a raw fold keeps their text. A fold shows collapsed to one line until expanded.
 // Also appends a short checkpoint reminder to a tool result each time another threshold of tool-result tokens builds up since the last checkpoint call, across user messages. Only the first reminder after a checkpoint call carries the advice.
 // Once per run it also names the mark or tool call to rewind to, when the run's tokens cost more to carry than a rewind costs.
 // Config: settings.json llmPrompts.checkpoint.shape (set to "result" to carry the fold in the rewind tool result instead of a separate message)
@@ -6,7 +6,8 @@
 // Config: settings.json llmPrompts.checkpoint.ceilingTokens (context tokens at which a main session is told once to rewind, then compact, default 120000)
 // Env: PI_CONTEXT_CHECKPOINT_NUDGE (off stops the reminders in delegates, which PI_CONTEXT_CHILD marks), PI_CACHE_RETENTION (long prices cache writes at the one hour rate), AWS_BEDROCK_FORCE_CACHE (1 gives Bedrock models with no Claude name cache points)
 import { calculateCost, type Api, type Model, type Usage } from "@earendil-works/pi-ai";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext, MessageRenderer } from "@earendil-works/pi-coding-agent";
+import { Box, Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { recordMainTools } from "./pi-context/registry.ts";
 
@@ -23,6 +24,7 @@ const KEEP_USING_CHECKPOINTS = "Keep using checkpoints: rewind after each detour
 const RESERVED_NAMES = ["user", "turn"];
 const STARTED_FORK = /(?:^|[\s"'[,])(?:started|queued) (?:fork|cold worker) ([a-z0-9-]{1,24})(?=[\s("']|$)/g;
 const FOLD_HEADER = /^\[checkpoint (?:summary|raw) to "[^"]*"\]/;
+const FOLD_TYPE = "checkpoint-fold";
 
 const text = (content: Message["content"]): string =>
 	typeof content === "string" ? content : (content ?? []).map((block) => block.text ?? "").join("\n");
@@ -33,7 +35,7 @@ const callIds = (message?: Message): string[] =>
 const isCheckpointResult = (message: Message | undefined, action: Details["action"]): boolean =>
 	message?.role === "toolResult" && message.toolName === "checkpoint" && message.details?.action === action;
 
-const isFold = (message: Message): boolean => message.customType === "checkpoint-fold" || isCheckpointResult(message, "rewind");
+const isFold = (message: Message): boolean => message.customType === FOLD_TYPE || isCheckpointResult(message, "rewind");
 
 /** A fold's text without its trailing checkpoint reminder, which the new fold adds once. */
 const foldOutcome = (message: Message): string => {
@@ -248,7 +250,17 @@ function nudge(pi: ExtensionAPI) {
 	});
 }
 
+/** Shows a fold as one row naming its mode and target, and leaves the expanded view to pi. */
+export const renderFold: MessageRenderer = (message, { expanded, outputPad, keyHint }, theme) => {
+	if (expanded) return undefined;
+	const header = typeof message.content === "string" ? message.content.match(FOLD_HEADER)?.[0].slice(1, -1) : undefined;
+	const row = new Box(outputPad, 0, (text) => theme.bg("customMessageBg", text));
+	row.addChild(new Text(`${theme.fg("customMessageText", header ?? FOLD_TYPE)} (${keyHint("app.tools.expand", "to expand")})`, 0, 0));
+	return row;
+};
+
 export default function (pi: ExtensionAPI) {
+	pi.registerMessageRenderer(FOLD_TYPE, renderFold);
 	if (!process.env.PI_CONTEXT_CHILD || process.env.PI_CONTEXT_CHECKPOINT_NUDGE !== "off") nudge(pi);
 
 	pi.registerTool({
@@ -256,7 +268,7 @@ export default function (pi: ExtensionAPI) {
 		label: "Checkpoint",
 		executionMode: "sequential",
 		description:
-			"mark: remember this point and return its id (call alone, optional name). rewind (call alone): fold everything after `target` (a mark, default the latest, a tool call: `-N` for the Nth call back, `<tool>#<n>` for the nth call of that tool back, or a built-in: `user` for the last user message, `turn` for the previous exchange, `fork:<name>` for the start of a fork) into `summary` (mode summary) or the raw tool results (mode raw). User messages stay. Later marks and earlier folds inside that region are removed too. The summary must cover the marks. Earlier folds' text is copied unchanged into the new fold. Rewinds in place on the same branch, unlike /tree.",
+			"mark: remember this point and return its id (call alone, optional name). rewind (call alone): fold everything after `target` (a mark, default the latest, a tool call: `-N` for the Nth call back, `<tool>#<n>` for the nth call of that tool back, or a built-in: `user` for the last user message, `turn` for the previous exchange, `fork:<name>` for the start of a fork) into `summary` (mode summary) or the raw tool results (mode raw). User messages stay. Later marks and earlier folds inside that region are removed too. The summary must cover the marks and replaces earlier folds in the region, so it must keep their outcomes. The transcript tool still shows them. A raw fold keeps earlier folds' text. Rewinds in place on the same branch, unlike /tree.",
 		parameters: Type.Object({
 			action: Type.Union([Type.Literal("mark"), Type.Literal("rewind")]),
 			name: Type.Optional(Type.String({ pattern: "^[A-Za-z0-9_.-]{1,40}$" })),
@@ -312,12 +324,7 @@ export default function (pi: ExtensionAPI) {
 		const turnIds = [event.messageEntryId, ...event.toolResultEntryIds];
 		const inResult = readSettings(pi)?.shape === "result";
 		const folded = region.filter((entry) => !(inResult ? turnIds : [resultEntryId]).includes(entry.sourceEntry.id)).flatMap((entry) => entry.messages);
-		const earlier = folded
-			.filter(isFold)
-			.map(foldOutcome)
-			.filter((fold) => FOLD_HEADER.test(fold));
-		const earlierText = earlier.length ? `Earlier folds:\n${earlier.join("\n\n")}\n\n` : "";
-		const content = mode === "raw" ? rawResults(folded) : `${earlierText}${summary ?? ""}`;
+		const content = mode === "raw" ? rawResults(folded) : (summary ?? "");
 		const removedMarks = removed.length ? `\n\nMarks removed with them: ${removed.join(", ")}.` : "";
 		const foldText = `[checkpoint ${mode} to "${targetName}"] The steps since ${since(entries, targetName ?? "")} were run, then removed from your context. Their outcome:\n${content}${removedMarks}\n\n${KEEP_USING_CHECKPOINTS}`;
 		const keptIds = inResult ? turnIds : [];
@@ -328,7 +335,7 @@ export default function (pi: ExtensionAPI) {
 				...regionIds.filter((id) => !keptIds.includes(id)).map((id) => edit(id, null)),
 				inResult
 					? edit(resultEntryId, { content: [{ type: "text", text: foldText }] })
-					: { type: "custom_message" as const, customType: "checkpoint-fold", content: foldText, display: true },
+					: { type: "custom_message" as const, customType: FOLD_TYPE, content: foldText, display: true },
 			],
 		};
 	});
