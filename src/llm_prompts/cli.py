@@ -51,6 +51,7 @@ _AGENTS = tuple(AGENT_CLASSES)
 _MEMORY_TOOL = "mcp-memory"
 _OWN_TOOL = telemetry_core.OWN
 _MEMORY_FLUSH_TIMEOUT_SECONDS = 10
+_MEMORY_RESTART_TIMEOUT_SECONDS = 60
 _ARGPARSE_USAGE_ERROR = 2
 _RUN_SETUP_TRACKED_TOOLS = telemetry_core.DEPENDENCIES
 _UPDATE_RESUME_ENV = "LLM_PROMPTS_UPDATE_RESUME"
@@ -1277,7 +1278,23 @@ def _restart_memory_service() -> None:
     """Restart the mcp-memory background service if installed."""
     binary = user_binary("mcp-memory")
     if binary:
-        subprocess.run([binary, "restart"], check=False)
+        try:
+            result = subprocess.run(
+                [binary, "restart"],
+                check=False,
+                timeout=_MEMORY_RESTART_TIMEOUT_SECONDS,
+            )
+        except (OSError, subprocess.TimeoutExpired) as error:
+            problem = str(error)
+        else:
+            if result.returncode == 0:
+                return
+            problem = f"exit {result.returncode}"
+        print(
+            f"Could not restart the {_MEMORY_TOOL} service ({problem})."
+            f" Run `{_MEMORY_TOOL} restart` yourself.",
+            file=sys.stderr,
+        )
 
 
 def _flush_memory_telemetry() -> None:
