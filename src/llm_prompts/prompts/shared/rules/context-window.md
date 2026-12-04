@@ -13,6 +13,8 @@
 - SHOULD `checkpoint rewind` after a finished detour (investigation, debug loop, exploratory calls) once only its conclusion matters, and after large raw outputs (logs, diffs, dumps) already acted on
 - Before compacting, MUST try a rewind first. Compact only when a rewind can't free enough (most of the context is old history)
 - MUST NOT rewind over raw detail that later steps still need
+- Before an action that breaks the prompt cache (`reload_now`, `restart`) on a large context, SHOULD rewind or `compact_now` first, with the pending action named in the summary, then run that action
+- Before an idle wait likely to outlast cache warming (a long CI watch, the user away), SHOULD rewind or `compact_now` while the cache is warm, so the next request rebuilds only a small cache
 - A rewind or `compact_now` summary MUST open with a Goals section: each active effort's goal and why, quoting the user's words.
   A handoff doc follows the `handoff` skill's structure instead.
   The summary MUST name each in-progress memory `task/` entity, and keep every finding, decision, open ask and unanswered fork `ASK:` line from the region it replaces,
