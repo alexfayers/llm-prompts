@@ -36,6 +36,7 @@ LLM_PREFIX = "[LLM]"
 ADDRESSED = "✅ addressed:"
 TO_REVIEW = "👀 to review:"
 DECISIVE_STATES = {"APPROVED", "CHANGES_REQUESTED"}
+COPILOT_LOGIN = "Copilot"
 
 
 def is_llm(item: dict[str, Any]) -> bool:
@@ -43,11 +44,11 @@ def is_llm(item: dict[str, Any]) -> bool:
 
 
 def is_expected(comment: dict[str, Any], owner: str, approval: str | None) -> bool:
-    """Whether a comment is an agent note, a bot post or the repo owner's approval comment."""
+    """Whether a comment is an agent note, a bot post other than Copilot's, or the repo owner's approval comment."""
     user = comment.get("user") or {}
     return (
         is_llm(comment)
-        or user.get("type") == "Bot"
+        or (user.get("type") == "Bot" and user.get("login") != COPILOT_LOGIN)
         or (
             approval is not None
             and str(user.get("login", "")).lower() == owner.lower()

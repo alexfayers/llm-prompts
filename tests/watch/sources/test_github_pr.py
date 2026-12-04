@@ -812,7 +812,6 @@ def test_gh_pr_comments_change_only_on_a_comment_not_from_an_agent(
 def test_gh_pr_comments_skip_a_bot_comment(github: FakeGithub) -> None:
     github.pr()
     issue = "repos/o/r/issues/7/comments?per_page=100"
-    inline = "repos/o/r/pulls/7/comments?per_page=100"
     pull: dict[str, Any] = github.bodies["repos/o/r/pulls/7"]  # type: ignore[assignment]
     source = GithubPrSource("o/r", 7, None)
     first = source.poll()["comments"]
@@ -825,15 +824,24 @@ def test_gh_pr_comments_skip_a_bot_comment(github: FakeGithub) -> None:
             "body": "## Coverage report",
         }
     ]
-    pull["review_comments"] = 1
-    github.bodies[inline] = [
-        {"id": 2, "user": {"login": "Copilot", "type": "Bot"}, "body": "nit"}
-    ]
     assert source.poll()["comments"] == first
 
     pull["comments"] = 2
     github.bodies[issue] += [{"id": 3, "user": None, "body": "why?"}]  # type: ignore[operator]
     assert source.poll()["comments"] == "i3"
+
+
+def test_gh_pr_comments_count_a_copilot_review_comment(github: FakeGithub) -> None:
+    github.pr()
+    inline = "repos/o/r/pulls/7/comments?per_page=100"
+    pull: dict[str, Any] = github.bodies["repos/o/r/pulls/7"]  # type: ignore[assignment]
+    source = GithubPrSource("o/r", 7, None)
+
+    pull["review_comments"] = 1
+    github.bodies[inline] = [
+        {"id": 2, "user": {"login": "Copilot", "type": "Bot"}, "body": "nit"}
+    ]
+    assert source.poll()["comments"] == "r2"
 
 
 OWNER = {"login": "O", "type": "User"}
