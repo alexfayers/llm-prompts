@@ -56,6 +56,9 @@ _BLANK_LINES = re.compile(r"\n{3,}")
 UNRECORDED_DAYS = 14
 UNRECORDED_NAMES = 5
 BACKUP_DAYS = 7
+HELD_COMMITS = 30
+LANDED_RULES_VERSION = 1
+LANDED_RULES = f"{LANDED_RULES_VERSION}:{HELD_COMMITS}"
 _PR_TEMPLATE_PATH = ".github/PULL_REQUEST_TEMPLATE.md"
 _PR_LIMITS_PATH = ".github/pr-body.json"
 _PR_CHECKER_PATH = ".github/scripts/pr-body.js"
@@ -335,7 +338,7 @@ def _landed(
 ) -> bool:
     """Return whether ``base`` holds ``branch``'s content.
 
-    It does when ``base`` has every patch, a squash with the branch's first or last subject and the same diff, or every file the branch changes as the branch has it.
+    It does when ``base`` has every patch, a squash with the branch's first or last subject and the same diff, every file the branch changes as the branch has it, or a commit that once held the branch's content.
     """
     subjects = _git(
         "log",
@@ -358,26 +361,49 @@ def _landed(
         for sha in squashes.get(subject, ())
     ):
         return True
-    changed = _git("diff", "--name-only", floor, tip, repo=repo).splitlines()
+    changed = _git(
+        "diff", "--name-only", "--no-renames", floor, tip, repo=repo
+    ).splitlines()
     return (
         not changed
         or main_sync.run_git(
             repo, "diff", "--quiet", base, tip, "--", *changed
         ).returncode
         == 0
+        or _held_once(repo, base, floor, tip, changed)
     )
+
+
+def _held_once(
+    repo: Path, base: str, floor: str, tip: str, changed: Sequence[str]
+) -> bool:
+    """Return whether one of the first ``HELD_COMMITS`` commits after ``floor`` on ``base`` that change ``changed`` already held ``tip``: merging ``tip`` into it changes nothing."""
+    rows = _git(
+        "log",
+        "--reverse",
+        "--format=%H %T",
+        f"{floor}..{base}",
+        "--",
+        *changed,
+        repo=repo,
+    ).splitlines()
+    for sha, tree in (row.split() for row in rows[:HELD_COMMITS]):
+        merged = main_sync.run_git(repo, "merge-tree", "--write-tree", sha, tip)
+        if merged.returncode == 0 and merged.stdout.strip() == tree:
+            return True
+    return False
 
 
 def _landed_tips_path() -> Path:
     return home.state_dir("landed-tips.json")
 
 
-def _known_landed_tips(repo: Path, base_sha: str) -> set[str]:
-    """Return the branch tips found landed on an earlier base that ``base_sha`` contains."""
+def _known_landed_tips(repo: Path, base_sha: str) -> tuple[set[str], set[str]]:
+    """Return the branch tips found landed on an earlier base that ``base_sha`` contains, and those found not landed on ``base_sha`` itself."""
     try:
         stored = json.loads(_landed_tips_path().read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
-        return set()
+        return set(), set()
     entry = stored.get(_repo_key(repo), {})
     old = entry.get("base")
     if (
@@ -386,17 +412,26 @@ def _known_landed_tips(repo: Path, base_sha: str) -> set[str]:
             repo, "merge-base", "--is-ancestor", old, base_sha
         ).returncode
     ):
-        return set()
-    return set(entry.get("tips", ()))
+        return set(), set()
+    same = old == base_sha and entry.get("rules") == LANDED_RULES
+    missing = set(entry.get("not_landed", ())) if same else set()
+    return set(entry.get("tips", ())), missing
 
 
-def _save_landed_tips(repo: Path, base_sha: str, tips: Collection[str]) -> None:
+def _save_landed_tips(
+    repo: Path, base_sha: str, tips: Collection[str], not_landed: Collection[str]
+) -> None:
     path = _landed_tips_path()
     try:
         stored = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         stored = {}
-    stored[_repo_key(repo)] = {"base": base_sha, "tips": sorted(tips)}
+    stored[_repo_key(repo)] = {
+        "base": base_sha,
+        "tips": sorted(tips),
+        "not_landed": sorted(not_landed),
+        "rules": LANDED_RULES,
+    }
     with contextlib.suppress(OSError):
         write_json_atomic(path, stored)
 
@@ -440,18 +475,22 @@ def unrecorded_warning(repo: Path, entries: Sequence[WorktreeEntry]) -> str | No
         and (branch in checked_out or int(at) >= since)
     ]
     base_sha = _git("rev-parse", base, repo=repo)
-    known = _known_landed_tips(repo, base_sha)
-    unknown = [(tip, branch) for tip, branch in candidates if tip not in known]
+    known, missing = _known_landed_tips(repo, base_sha)
+    unknown = [
+        (tip, branch) for tip, branch in candidates if tip not in known | missing
+    ]
     landed = partial(_landed, repo, base, squashes)
     with ThreadPoolExecutor() as pool:
-        done = list(pool.map(landed, [branch for _, branch in unknown]))
-    branches = [branch for (_, branch), hit in zip(unknown, done) if not hit]
+        hits = dict(zip(unknown, pool.map(landed, [b for _, b in unknown])))
+    found = {tip for (tip, _), hit in hits.items() if hit}
+    missing |= {tip for (tip, _), hit in hits.items() if not hit}
     _save_landed_tips(
         repo,
         base_sha,
-        {tip for tip, _ in candidates if tip in known}
-        | {tip for (tip, _), hit in zip(unknown, done) if hit},
+        {tip for tip, _ in candidates if tip in known} | found,
+        missing,
     )
+    branches = [branch for tip, branch in candidates if tip in missing]
     if not branches:
         return None
     names = ", ".join(branches[:UNRECORDED_NAMES])
@@ -2469,7 +2508,7 @@ class _RepoSync:
     def landed_login(self, login: Sequence[tuple[str, str]]) -> list[str]:
         """Return the branches of ``login``'s ``(tip, branch)`` pairs with own commits whose content landed on the base."""
         base_sha = _git("rev-parse", self.base, repo=self.repo)
-        known = _known_landed_tips(self.repo, base_sha)
+        known, missing = _known_landed_tips(self.repo, base_sha)
         _prime_reflogs(self.repo, [f"refs/heads/{branch}" for _, branch in login])
         # shortcut: an expired or disabled reflog keeps a fast-forward-landed branch, upgrade if old landed branches pile up.
         own = [
@@ -2479,7 +2518,7 @@ class _RepoSync:
             or not _contains(self.repo, tip, self.base)
         ]
         known |= {tip for tip, _ in own if _contains(self.repo, tip, self.base)}
-        unknown = [(tip, branch) for tip, branch in own if tip not in known]
+        unknown = [(tip, branch) for tip, branch in own if tip not in known | missing]
         found: set[str] = set()
         if unknown:
             check = partial(
@@ -2488,19 +2527,21 @@ class _RepoSync:
             names = [branch for _, branch in unknown]
             with ThreadPoolExecutor() as pool:
                 hits = pool.map(partial(self.kept_on_error, check), names, names)
-            found = {tip for (tip, _), hit in zip(unknown, hits) if hit}
-        _save_landed_tips(self.repo, base_sha, known | found)
+            done = list(hits)
+            found = {tip for (tip, _), hit in zip(unknown, done) if hit}
+            missing |= {tip for (tip, _), hit in zip(unknown, done) if hit is False}
+        _save_landed_tips(self.repo, base_sha, known | found, missing)
         return [branch for tip, branch in own if tip in known | found]
 
     def kept_on_error(
         self, check: Callable[..., bool], branch: str, *args: Any
-    ) -> bool:
-        """Return ``check(*args)``, or say ``branch`` is kept and return false when git fails."""
+    ) -> bool | None:
+        """Return ``check(*args)``, or say ``branch`` is kept and return None when git fails."""
         try:
             return check(*args)
         except subprocess.CalledProcessError as error:
             print(f"{self.label}kept {branch}: {first_stderr_line(error)}")
-            return False
+            return None
 
     def old_backup(self, branch: str, since: float) -> bool:
         """Return whether ``branch`` last moved before ``since`` and the base holds it."""
