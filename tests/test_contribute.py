@@ -258,12 +258,8 @@ class TestRunReady:
         labels_returncode: int = 0,
         ci: str | WatchError = "pass",
         pr_labels: str = "docs",
-        copilot_reviewed: str = "",
     ) -> int:
         fake_subprocess.on("remote", "get-url", "upstream", returncode=2)
-        fake_subprocess.on(
-            "gh", "api", "repos/octo/widgets/pulls/7/reviews", stdout=copilot_reviewed
-        )
         fake_subprocess.on(
             "remote", "get-url", "origin", stdout="git@github.com:octo/widgets.git\n"
         )
@@ -279,7 +275,7 @@ class TestRunReady:
             source.return_value.poll.side_effect = (
                 ci
                 if isinstance(ci, WatchError)
-                else lambda: {"ci": ci, "labels": pr_labels, "head": "abc123"}
+                else lambda: {"ci": ci, "labels": pr_labels}
             )
             return contribute.run_ready(tmp_path, 7, tier)
 
@@ -340,58 +336,11 @@ class TestRunReady:
     ) -> None:
         assert self._run(fake_subprocess, tmp_path, tier) == 0
 
-        assert [verb for verb in fake_subprocess.verbs if verb.startswith("gh pr")] == [
+        assert fake_subprocess.verbs[-3:] == [
             f"gh pr edit 7 --repo octo/widgets --add-label review:{tier} --remove-label {removed}",
             "gh pr ready 7 --repo octo/widgets",
-            "gh pr edit 7 --repo octo/widgets --add-reviewer @copilot",
             "gh pr merge 7 --repo octo/widgets --auto --squash",
         ]
-
-    def test_a_copilot_review_of_the_head_is_not_requested_again(
-        self, fake_subprocess: FakeSubprocess, tmp_path: Path
-    ) -> None:
-        assert self._run(fake_subprocess, tmp_path, copilot_reviewed="abc123\n") == 0
-
-        assert (
-            fake_subprocess.matching(
-                "gh", "pr", "edit", "7", "--repo", "octo/widgets", "--add-reviewer"
-            )
-            == []
-        )
-
-    def test_a_copilot_review_of_an_older_commit_is_requested_again(
-        self, fake_subprocess: FakeSubprocess, tmp_path: Path
-    ) -> None:
-        assert self._run(fake_subprocess, tmp_path, copilot_reviewed="old456\n") == 0
-
-        assert (
-            "gh pr edit 7 --repo octo/widgets --add-reviewer @copilot"
-            in fake_subprocess.verbs
-        )
-
-    def test_a_failed_copilot_request_still_enables_auto_merge(
-        self,
-        fake_subprocess: FakeSubprocess,
-        tmp_path: Path,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        fake_subprocess.on(
-            "gh",
-            "pr",
-            "edit",
-            "7",
-            "--repo",
-            "octo/widgets",
-            "--add-reviewer",
-            returncode=1,
-            stderr="no copilot\n",
-        )
-
-        assert self._run(fake_subprocess, tmp_path) == 0
-
-        assert capsys.readouterr().out == (
-            "#7: Copilot review not requested (no copilot)\n#7: ready, auto-merge on\n"
-        )
 
     def test_tier_missing_from_the_repo_labels_is_refused(
         self,
