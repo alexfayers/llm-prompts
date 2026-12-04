@@ -14,8 +14,8 @@
   This is a choice made when writing the command, NOT licence to probe for the tool first - see the no-pre-check rule above.
 - `cd` persists across separate Bash tool invocations (see above), but only within the project directory or a path added via `additionalDirectories`/`--add-dir`.
   Do not pre-check that setting or test the directory's existence before `cd`ing - just run the `cd`.
-  If the target is outside that scope, the command does not error: Claude Code resets the shell back to the project directory and appends `Shell cwd was reset to <dir>` to the tool result,
-  so check the result/`pwd` rather than assuming the `cd` failed or landed where requested.
+  If the target is outside that scope, the command does not error. Claude Code resets the shell back to the project directory and appends `Shell cwd was reset to <dir>` to the tool result.
+  So check the result/`pwd` rather than assuming the `cd` failed or landed where requested.
 - Where a command's result depends on the working directory, MUST make that directory explicit: `cd <abs-path> && <command>` in one call, absolute paths,
   or a `cd` whose landing spot you have confirmed (see below). MUST NOT use a path flag like `git -C <abs-path>` - permission allowlists do not match it, so it prompts every time.
   A wrong-cwd command usually SUCCEEDS with plausible output rather than failing. MUST state this in any delegate's contract for git or filesystem work.

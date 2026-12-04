@@ -24,8 +24,8 @@ a different engine catches what another pass on the same engine would miss.
 - MUST NOT run the `codex` CLI.
 - A delegate MUST NOT fork - MUST relay the review request to its lead.
 - MUST run the review as a `fork` reader with `model` set to a model from a different engine than your own:
-  from `pi --list-models`, MUST first pick one engine family other than yours (e.g. `openai.` GPT when you run Claude),
-  then its highest-version model id, passed as `<provider>/<model>`.
+  from `pi --list-models`, MUST first pick one engine family other than yours (e.g. `openai.` GPT when you run Claude).
+  Then MUST pick its highest-version model id, passed as `<provider>/<model>`.
 - On a version tie, MUST prefer the plain name over a suffixed one (e.g. `-ultrafast`).
 - If no different-engine model is listed, MUST tell the user and stop.
 - The fork starts empty, so its `task` MUST carry the adversarial prompt plus the content (diff, plan) or the paths to read.

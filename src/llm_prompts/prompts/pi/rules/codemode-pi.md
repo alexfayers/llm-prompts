@@ -12,8 +12,8 @@ roles: all
 - SHOULD put a memory write in the next codemode script you run.
 - MUST print rejected results from `Promise.allSettled`. An MCP result with `isError` rejects too.
 - MUST run a write that targets what another call creates after that call, never in the same `Promise.allSettled` batch.
-- Where a script knows the expected result (a count, a field, a status, a match), it MUST check it in code and return only the failures or a short pass line,
-  not the raw output, except a build or test runner's output.
+- Where a script knows the expected result (a count, a field, a status, a match), it MUST check it in code.
+  It MUST return only the failures or a short pass line, not the raw output, except a build or test runner's output.
   A script that parses output before a write MUST check the parsed fields first. On a failed check, it MUST return the raw sample around the failed field and MUST NOT write.
 - MUST NOT declare a codemode script variable named `tools`.
 - Where the tool name is known, MUST NOT search for it. Before its first call, MUST read its arguments with `describeTool("mcp__<server>__<name>")` unless its schema is already in context.

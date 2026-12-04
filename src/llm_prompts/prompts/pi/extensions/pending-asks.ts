@@ -10,7 +10,7 @@ const REMIND_TYPE = "pending-asks-remind";
 const REMIND_TURNS = 5;
 const ANSWER_SHORTCUT = "ctrl+shift+a";
 const ASK_USER_TOOL = "ask_user";
-const RESTATE_RULE = `Where something awaits the user's decision, MUST restate EVERY pending ask in full in each message until it is answered - MUST NOT back-reference them ("the two from earlier", "the previous proposal").`;
+const RESTATE_RULE = `Where something awaits the user's decision, MUST restate EVERY pending ask in full in each message until it is answered. MUST NOT back-reference them ("the two from earlier", "the previous proposal").`;
 
 type AskEntry = { type: string; customType?: string; message?: { role?: string }; data?: { action?: "add" | "resolve"; id?: string; text?: string; options?: Option[] } };
 type Option = { title: string; description?: string };
