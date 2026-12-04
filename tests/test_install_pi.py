@@ -3618,6 +3618,43 @@ class TestOnlyExtension:
         assert (installed / "other.ts").read_text(encoding="utf-8") == "old other\n"
         assert snapshot() == before
 
+    def test_rewrites_a_directory_extension_whole(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv("PI_CODING_AGENT_DIR", raising=False)
+        prompts = self._checkout(tmp_path / "acme")
+        source = prompts / "pi" / "extensions" / "acme-dir"
+        (source / "lib").mkdir(parents=True)
+        (source / "index.ts").write_text("old index\n", encoding="utf-8")
+        (source / "lib" / "gone.ts").write_text("old gone\n", encoding="utf-8")
+        (source / "old").mkdir()
+        (source / "old" / "x.ts").write_text("old\n", encoding="utf-8")
+        _install(tmp_path / "home", tmp_path / "installed.json", [prompts])
+        (source / "index.ts").write_text("new index\n", encoding="utf-8")
+        (source / "lib" / "gone.ts").unlink()
+        shutil.rmtree(source / "old")
+        (source / "lib" / "added.ts").write_text("added\n", encoding="utf-8")
+        installed = tmp_path / "home" / ".pi" / "agent" / "extensions" / "acme-dir"
+
+        assert self._only(tmp_path, [prompts], source) is None
+
+        assert (installed / "index.ts").read_text(encoding="utf-8") == "new index\n"
+        assert (installed / "lib" / "added.ts").read_text(encoding="utf-8") == "added\n"
+        assert not (installed / "lib" / "gone.ts").exists()
+        assert not (installed / "old").exists()
+
+    def test_refuses_where_the_installed_copy_is_a_file_but_the_source_a_directory(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv("PI_CODING_AGENT_DIR", raising=False)
+        source, copy, prompts = self._installed_ext(tmp_path)
+        source.unlink()
+        source.mkdir()
+        (source / "index.ts").write_text("new index\n", encoding="utf-8")
+
+        assert self._only(tmp_path, [prompts], source) == "install_failed"
+        assert copy.read_text(encoding="utf-8") == "old\n"
+
     def _installed_ext(self, tmp_path: Path) -> tuple[Path, Path, Path]:
         """Install `acme-guard.ts` fully, then edit its source, returning the source, its installed copy and the prompts dir."""
         prompts = self._checkout(tmp_path / "acme")

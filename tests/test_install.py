@@ -2895,6 +2895,17 @@ class TestPartialSource:
 
         assert partial_source(extension) == extension
 
+    def test_maps_a_file_in_a_directory_extension_to_the_directory(
+        self, root: Path
+    ) -> None:
+        extension = root / "pi" / "extensions" / "guard"
+        (extension / "lib").mkdir(parents=True)
+        (extension / "index.ts").write_text("export {}", encoding="utf-8")
+        helper = extension / "lib" / "helper.ts"
+        helper.write_text("export {}", encoding="utf-8")
+
+        assert partial_source(helper) == extension
+
     def test_returns_none_for_vars_json(self, root: Path) -> None:
         vars_file = root / "claude-code" / "vars.json"
         vars_file.parent.mkdir(parents=True)

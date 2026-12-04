@@ -1581,7 +1581,7 @@ def _run_command(
         action="append",
         default=[],
         metavar="PATH",
-        help="Reinstall only the prompt or pi extension (.ts file) built from this edited file. "
+        help="Reinstall only the prompt or pi extension built from this edited file. "
         "Repeatable. Any file that cannot be reinstalled alone runs a full update.",
     )
     uninstall_parser = subparsers.add_parser(
@@ -2133,20 +2133,14 @@ def _run_command(
         from .install import main as install_main
         from .install import partial_source
 
-        only_sources = dict(zip(args.only, map(partial_source, args.only), strict=True))
-        unmapped = [path for path, source in only_sources.items() if source is None]
-        if args.only and all(path.suffix == ".ts" for path in unmapped):
-            for only_source in dict.fromkeys(filter(None, only_sources.values())):
+        only_sources = dict.fromkeys(map(partial_source, args.only))
+        if args.only and None not in only_sources:
+            for only_source in only_sources:
                 if failure := install_main(
                     list(manifest), only=only_source, verbose=args.verbose
                 ):
                     run.fail_install(failure)
                     sys.exit(1)
-            if unmapped:
-                raise ExitReason(
-                    "other",
-                    f"{unmapped[0]} is not a source an extension can be reinstalled from alone.",
-                )
             sys.exit(0)
 
         resumed = os.environ.pop(_UPDATE_RESUME_ENV, None)

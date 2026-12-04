@@ -3062,9 +3062,7 @@ class TestUpdateOnly:
         mock_pull_local.assert_not_called()
         assert exit_code == 0
 
-    def test_mixed_rule_and_unmapped_extension_installs_the_rule_then_reports(
-        self,
-    ) -> None:
+    def test_an_unmapped_extension_runs_a_full_update(self) -> None:
         rule = Path("/synthetic/a.md")
         with (
             patch(
@@ -3076,33 +3074,16 @@ class TestUpdateOnly:
                 return_value={"pi": {"files": []}},
             ),
             patch("llm_prompts.install.partial_source", side_effect=[rule, None]),
-            patch("llm_prompts.install.main", return_value=False) as mock_install,
-            patch("llm_prompts.cli._pull_local_sources") as mock_pull_local,
-        ):
-            exit_code = run_capturing_exit(main)
-
-        mock_install.assert_called_once_with(["pi"], only=rule, verbose=False)
-        mock_pull_local.assert_not_called()
-        assert "/x/n/e.ts" in str(exit_code)
-
-    def test_refuses_an_unmapped_extension_instead_of_running_a_full_update(
-        self,
-    ) -> None:
-        with (
-            patch("sys.argv", ["llm-prompts", "update", "--only", "/synthetic/x.ts"]),
-            patch(
-                "llm_prompts.manifest.read_manifest",
-                return_value={"pi": {"files": []}},
-            ),
-            patch("llm_prompts.install.partial_source", return_value=None),
             patch("llm_prompts.install.main") as mock_install,
-            patch("llm_prompts.cli._pull_local_sources") as mock_pull_local,
+            patch(
+                "llm_prompts.cli._pull_local_sources", side_effect=SystemExit(7)
+            ) as mock_pull_local,
         ):
             exit_code = run_capturing_exit(main)
 
         mock_install.assert_not_called()
-        mock_pull_local.assert_not_called()
-        assert "/synthetic/x.ts" in str(exit_code)
+        mock_pull_local.assert_called_once()
+        assert exit_code == 7
 
 
 class TestInstallRoot:
