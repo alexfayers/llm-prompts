@@ -989,10 +989,14 @@ def run_update(
 
 
 REVIEW_LABEL_PREFIX = "review:"
+COPILOT_REVIEWER = "copilot-pull-request-reviewer[bot]"
 
 
 def run_ready(repo: Path, number: int, tier: str) -> int:
-    """Mark PR ``number`` of ``repo``'s base repository ready with squash auto-merge on, setting its ``review:<tier>`` label first, only if it has no ``blocked*`` label other than ``blocked:dependencies`` and its CI passes."""
+    """Mark PR ``number`` of ``repo``'s base repository ready with squash auto-merge on, setting its ``review:<tier>`` label first, only if it has no ``blocked*`` label other than ``blocked:dependencies`` and its CI passes.
+
+    It requests a Copilot review unless Copilot already reviewed the PR head.
+    """
     owner, name = github_api.base_repo(repo)
     try:
         fields = GithubPrSource(f"{owner}/{name}", number, None).poll()
@@ -1037,6 +1041,19 @@ def run_ready(repo: Path, number: int, tier: str) -> int:
     except subprocess.CalledProcessError as error:
         print(f"#{number}: not marked ready ({first_stderr_line(error)})")
         return 1
+    try:
+        reviewed = _run_with_retries(
+            ["gh", "api", f"repos/{owner}/{name}/pulls/{number}/reviews", "--paginate"]
+            + [
+                "--jq",
+                f'.[] | select(.user.login == "{COPILOT_REVIEWER}") | .commit_id',
+            ],
+            repo,
+        ).split()
+        if fields["head"] not in reviewed:
+            _run_with_retries(pr_command("edit", "--add-reviewer", "@copilot"), repo)
+    except subprocess.CalledProcessError as error:
+        print(f"#{number}: Copilot review not requested ({first_stderr_line(error)})")
     merge = pr_command("merge", "--auto", "--squash")
     try:
         _run_with_retries(merge, repo)
