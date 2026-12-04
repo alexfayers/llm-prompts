@@ -1062,16 +1062,18 @@ class TestUpdateCheckOnTaskStart:
         assert (new / ".llm-prompts-update-check-stamp").exists()
         assert not old.exists()
 
-    def test_task_start_reads_a_fresh_stamp_from_the_old_folder_once(
+    def test_task_start_ignores_a_stamp_in_the_old_folder(
         self, data_dirs: tuple[Path, Path], background: list[list[str]]
     ) -> None:
         old, new = data_dirs
         old.mkdir(parents=True)
         (old / ".llm-prompts-update-check-stamp").write_text(str(time.time()))
-        with patch("llm_prompts.cli._collect_update_messages") as collect:
+        with patch(
+            "llm_prompts.cli._collect_update_messages", return_value=[]
+        ) as collect:
             self._check(AutoReinstallPlugin(), background)
-        collect.assert_not_called()
-        assert not (old / ".llm-prompts-update-check-stamp").exists()
+        collect.assert_called_once()
+        assert (old / ".llm-prompts-update-check-stamp").exists()
         assert (new / ".llm-prompts-update-check-stamp").exists()
 
     def test_task_start_updates_in_the_background(

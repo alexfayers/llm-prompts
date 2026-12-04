@@ -7,7 +7,6 @@ requires-python = ">=3.12"
 dependencies = [
     "cline-hooks",
     "jinja2>=3.1.6",
-    "platformdirs>=4.11.7",
     "rich>=15.0.0",
     "textual>=8.2.8",
     "tomlkit>=0.15.3",
@@ -33,6 +32,9 @@ llm-prompts-commit-guard = "llm_prompts.guards.commit_guard:CommitGuard"
 llm-prompts-primary-checkout-guard = "llm_prompts.guards.commit_guard:PrimaryCheckoutGuard"
 llm-prompts-shell-rules = "llm_prompts.guards.shell_rules:ShellRules"
 llm-prompts-review-limit = "llm_prompts.guards.review_limit:ReviewLimitGuard"
+
+[tool.ruff.format]
+exclude = ["tests/test_shared_tool_paths.py"]  # synced from ci as is
 
 [tool.ruff.lint]
 ignore = [

@@ -17,6 +17,7 @@ Run it again to repair an install that cannot start. It puts back the copy saved
 llm-prompts install <agent>    # set up a new agent: kiro, claude-code, codex, antigravity, opencode, pi, or all
 llm-prompts update             # pull new versions and apply changes
 llm-prompts uninstall <agent>  # remove installed files
+llm-prompts doctor             # list files left at old paths
 llm-prompts --help             # all commands and flags
 ```
 

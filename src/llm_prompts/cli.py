@@ -1186,6 +1186,18 @@ def _print_update_status() -> None:
     print("\n".join(messages) if messages else "No updates found.", flush=True)
 
 
+def _print_leftovers() -> None:
+    """Print the files the tools left at their old paths, which nothing reads any more."""
+    from .home import leftovers, tilde
+
+    found = leftovers()
+    if not found:
+        print("No leftover files at old paths.")
+        return
+    print("Files left at old paths. Nothing reads them, so you can delete them:")
+    print("\n".join(f"  {tilde(path)}" for path in found))
+
+
 def _auto_migrate_memory_db() -> None:
     """Consolidate a split mcp-memory database onto the default path.
 
@@ -1583,6 +1595,10 @@ def _run_command(
     )
     uninstall_parser.add_argument(
         "-v", "--verbose", action="store_true", help="Show debug output."
+    )
+    subparsers.add_parser(
+        "doctor",
+        help="List files the tools left at their old paths. It deletes none.",
     )
     subparsers.add_parser(
         "check",
@@ -2232,6 +2248,8 @@ def _run_command(
         from .install import uninstall
 
         uninstall(None if args.agent == "all" else [args.agent], verbose=args.verbose)
+    elif args.command == "doctor":
+        _print_leftovers()
     elif args.command == "check":
         with run.exit_outcome("check_failed"):
             _run_size_check()

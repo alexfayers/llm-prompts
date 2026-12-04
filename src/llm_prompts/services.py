@@ -13,23 +13,17 @@ DATABASE_NAME = "memory.db"
 
 
 class Services(NamedTuple):
-    """The mcp-memory service files, newest layout first."""
+    """The mcp-memory service files."""
 
     memory_unit: Path
-    memory_databases: tuple[Path, ...]
+    memory_database: Path
 
 
 def services() -> Services:
-    """Return the mcp-memory unit (systemd, or the macOS launch agent) and its database paths."""
+    """Return the mcp-memory unit (systemd, or the macOS launch agent) and its database path."""
     unit = (
         Path.home() / "Library" / "LaunchAgents" / "com.mcp-memory.plist"
         if sys.platform == "darwin"
         else SYSTEMD_UNIT
     )
-    return Services(
-        unit,
-        tuple(
-            folder("mcp-memory", "data") / DATABASE_NAME
-            for folder in (tool_paths.tool_dir, tool_paths.old_tool_dir)
-        ),
-    )
+    return Services(unit, tool_paths.tool_dir("mcp-memory", "data") / DATABASE_NAME)

@@ -93,10 +93,7 @@ def _service_env() -> dict[str, str]:
 def live_memory() -> tuple[Path, int]:
     """Return the live memory database path and port."""
     env = _service_env()
-    databases = services().memory_databases
-    db_path = env.get("MCP_MEMORY_DB_PATH") or next(
-        (str(path) for path in databases if path.exists()), str(databases[0])
-    )
+    db_path = env.get("MCP_MEMORY_DB_PATH") or str(services().memory_database)
     port = env.get("MCP_MEMORY_PORT", "")
     return Path(db_path), int(port) if port.isdecimal() else DEFAULT_PORT
 
