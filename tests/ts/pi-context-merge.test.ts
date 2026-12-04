@@ -526,6 +526,22 @@ describe("landing", () => {
 		const again = await writer(repo, "member");
 		assert.equal(new Set([kept.path, member.path, again.path, kept.branch, member.branch, again.branch]).size, 6);
 	});
+
+	for (const [label, work, reused] of [
+		["holds nothing unmerged is deleted and its name reused", false, true],
+		["holds unmerged commits is kept", true, false],
+	] as const) {
+		test(`a left fork/<name> branch with no worktree that ${label}`, async () => {
+			const repo = newRepo();
+			const left = await writer(repo, "left");
+			if (work) commit(left.path, "left.txt", "1");
+			git(repo, "worktree", "remove", left.path);
+			const tip = git(repo, "rev-parse", "fork/left");
+			const next = await writer(repo, "left");
+			assert.equal(next.branch, reused ? "fork/left" : "fork/left-2");
+			if (!reused) assert.equal(git(repo, "rev-parse", "fork/left"), tip);
+		});
+	}
 });
 
 describe("worktree provider", () => {
