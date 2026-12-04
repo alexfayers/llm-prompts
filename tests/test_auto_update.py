@@ -290,7 +290,76 @@ def test_a_run_blocked_after_taking_the_lock_reports_what_blocked_it(
     properties = _reported(telemetry_popen)
     assert (properties["command"], properties["flags"]) == ("update", ["--auto"])
     assert (properties["outcome"], properties["auto_update"]) == ("blocked", "session")
-    assert not (unblocked / "auto-update.log").exists()
+    log = (unblocked / "auto-update.log").read_text()
+    assert log.startswith("Blocked at ") and log.endswith(": session\n")
+
+
+@pytest.mark.parametrize(
+    ("blocked", "reason"),
+    [("off", "automatic updates are off"), ("failed", "could not fetch")],
+)
+def test_a_blocked_start_adds_one_line_naming_the_outcome_and_reason(
+    unblocked: Path, monkeypatch: pytest.MonkeyPatch, blocked: str, reason: str
+) -> None:
+    monkeypatch.setattr(auto_update, "blocker", lambda fingerprint: blocked)
+    if blocked == "failed":
+        auto_update.record_failure("v1", "could not fetch")
+    (unblocked / "auto-update.log").write_text("Started at t\nerror: could not fetch\n")
+    assert auto_update.start("v1") == (blocked, [])
+    lines = (unblocked / "auto-update.log").read_text().splitlines()
+    assert lines[:2] == ["Started at t", "error: could not fetch"]
+    assert len(lines) == 3 and lines[2].startswith("Blocked at ")
+    assert f": {blocked}: " in lines[2] and reason in lines[2]
+
+
+def test_repeated_blocked_starts_keep_only_the_latest_blocked_line(
+    unblocked: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(auto_update, "blocker", lambda fingerprint: "off")
+    (unblocked / "auto-update.log").write_text("Started at t\nerror: could not fetch\n")
+    for _ in range(3):
+        auto_update.start("v1")
+    lines = (unblocked / "auto-update.log").read_text().splitlines()
+    assert lines[:2] == ["Started at t", "error: could not fetch"]
+    assert len(lines) == 3 and lines[2].startswith("Blocked at ")
+
+
+def test_a_blocked_start_while_another_process_updates_leaves_its_log_alone(
+    unblocked: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(auto_update, "blocker", lambda fingerprint: "off")
+    (unblocked / "auto-update.log").write_text("Started at t\n")
+    with _held_by_another_process():
+        assert auto_update.start("v1") == ("off", [])
+    assert (unblocked / "auto-update.log").read_text() == "Started at t\n"
+
+
+def test_a_blocked_start_that_cannot_write_its_log_still_reports_the_blocker(
+    unblocked: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(auto_update, "blocker", lambda fingerprint: "off")
+    (unblocked / "auto-update.log").mkdir()
+    assert auto_update.start("v1") == ("off", [])
+
+
+def test_a_run_logs_each_checkout_it_holds_and_why(
+    unblocked: Path, monkeypatch: pytest.MonkeyPatch, fake_subprocess: FakeSubprocess
+) -> None:
+    monkeypatch.setattr(
+        auto_update,
+        "held_checkouts",
+        lambda: [("session", "cline-hooks"), ("local-changes", "plugin:p")],
+    )
+    fake_subprocess.on_match(
+        lambda argv: argv[1:3] == ["update", "--auto"], stdout="Updated\n"
+    )
+    auto_update.run("v1")
+    lines = (unblocked / "auto-update.log").read_text().splitlines()
+    assert lines[1:] == [
+        "Held cline-hooks: session",
+        "Held plugin:p: local-changes",
+        "Updated",
+    ]
 
 
 def test_a_run_while_another_holds_the_lock_reports_it_stopped(
@@ -302,6 +371,7 @@ def test_a_run_while_another_holds_the_lock_reports_it_stopped(
     monkeypatch.setattr(
         "llm_prompts.cli._get_installed_version", lambda _: (None, None, False)
     )
+    (unblocked / "auto-update.log").write_text("Started at t\n")
     with _held_by_another_process():
         auto_update.run("v1")
     properties = _reported(telemetry_popen)
@@ -309,6 +379,7 @@ def test_a_run_while_another_holds_the_lock_reports_it_stopped(
         "stopped",
         "update_running",
     )
+    assert (unblocked / "auto-update.log").read_text() == "Started at t\n"
 
 
 def test_a_successful_run_clears_an_old_failure(

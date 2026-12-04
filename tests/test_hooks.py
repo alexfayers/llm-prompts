@@ -1471,6 +1471,9 @@ class TestUpdateCheckOnTaskStart:
         properties = spooled_events(telemetry_popen)[-1]["properties"]
         assert properties["auto_update"] == "check-failed"
         spawn.assert_not_called()
+        log = (auto_update.state_dir() / "auto-update.log").read_text()
+        assert log.startswith("Blocked at ")
+        assert log.endswith(": check-failed: update check failed: offline\n")
 
     @pytest.mark.parametrize(
         ("blocked", "held", "note", "kinds"),
