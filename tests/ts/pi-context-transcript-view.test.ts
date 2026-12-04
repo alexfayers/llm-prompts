@@ -1,0 +1,70 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { MEMBERS_FILE, registryOf, type Run } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/registry.ts";
+import { loadExtension } from "./helpers.ts";
+
+delete process.env.PI_CONTEXT_CHILD;
+
+const PLAIN = { fg: (_color: string, text: string) => text, bold: (text: string) => text };
+const run = (patch: Partial<Run> = {}): Run => ({ id: "r1", name: "scout", role: "reader", state: "running", task: "t", startedAt: 1_000, ...patch });
+const message = (id: string, body: object) => ({ type: "message", id, message: body });
+const seedOf = (files: string, entries: object[]) => {
+	fs.mkdirSync(files, { recursive: true });
+	fs.writeFileSync(path.join(files, "handshake.json"), JSON.stringify({ role: "reader", inherited: "lead-2" }));
+	fs.writeFileSync(path.join(files, "seed.jsonl"), [{ type: "session", id: "h" }, ...entries].map((entry) => JSON.stringify(entry)).join("\n") + "\n");
+};
+const LEAD = [message("lead-1", { role: "user", content: "lead secret" }), message("lead-2", { role: "assistant", content: [{ type: "text", text: "lead reply" }] })];
+const tempDir = () => fs.mkdtempSync(path.join(os.tmpdir(), "transcript-view-"));
+
+test("/forks picks a fork and opens an overlay with its own turns, following its file until escape", async () => {
+	const files = tempDir();
+	const own = [
+		message("f1", { role: "user", content: [{ type: "text", text: "find the bug" }] }),
+		message("f2", { role: "assistant", content: [{ type: "text", text: "Looking." }, { type: "toolCall", id: "c1", name: "bash", arguments: { command: "rg bug" } }] }),
+		message("f3", { role: "toolResult", toolName: "bash", content: [{ type: "text", text: ["a", "b", "c", "d", "e", "f"].join("\n") }] }),
+	];
+	seedOf(files, [...LEAD, ...own]);
+	const extension = await loadExtension("pi-context/index", { agentDir: tempDir() });
+	registryOf().start(run({ id: "tv-live", files }));
+	const team = tempDir();
+	fs.writeFileSync(path.join(team, MEMBERS_FILE), JSON.stringify([run({ id: "tv-member", state: "done", startedAt: 2_000 })]));
+	registryOf().start(run({ id: "tv-team", name: "crew", role: "team", state: "done", files: team, startedAt: 3_000 }));
+	let options: string[] = [];
+	let overlay: unknown;
+	let component: any;
+	let closed = false;
+	let renders = 0;
+	const ui = {
+		...extension.ctx.ui,
+		select: async (_title: string, items: string[]) => ((options = items), items[0]),
+		custom: (factory: any, opts: any) => {
+			overlay = opts?.overlay;
+			component = factory({ requestRender: () => renders++, terminal: { rows: 40 } }, PLAIN, { matches: (data: string, id: string) => data === "\x1b" && id === "tui.select.cancel" }, () => (closed = true));
+			return Promise.resolve();
+		},
+	};
+	await extension.runCommand("forks", "", extension.makeCtx({ ui }));
+	assert.match(options[0], /^1\. scout \[reader\] running/);
+	assert.ok(options.some((option) => /^\d+\. scout \[reader\] done/.test(option)));
+	assert.ok(options.some((option) => /^\d+\. crew \[team\]/.test(option)));
+	assert.equal(overlay, true);
+	assert.deepEqual(component.render(80).slice(1), ["> find the bug", "Looking.", "\u2192 bash: rg bug", "  a", "  b", "  c", "  d", "  ... 2 more lines"]);
+	seedOf(files, [...LEAD, ...own, message("f4", { role: "assistant", content: [{ type: "text", text: "progress" }] })]);
+	component.refresh();
+	assert.ok(renders > 0);
+	assert.equal(component.render(80).at(-1), "progress");
+	component.handleInput("\x1b");
+	assert.ok(closed);
+});
+
+test("/forks opens nothing outside the TUI", async () => {
+	const extension = await loadExtension("pi-context/index", { agentDir: tempDir() });
+	registryOf().start(run({ id: "tv-headless" }));
+	let asked = false;
+	const ui = { ...extension.ctx.ui, select: async () => ((asked = true), undefined) };
+	await extension.runCommand("forks", "", extension.makeCtx({ mode: "rpc", ui }));
+	assert.equal(asked, false);
+});

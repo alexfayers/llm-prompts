@@ -103,7 +103,7 @@ const summaryRow = (runs: Run[], now: number, paint: Paint): string => {
 	const cache = minutes.length ? ` · cache ${low === high ? low : `${low}-${high}`}m` : runs.some((run) => run.lastRequestAt !== undefined) ? ` · ${cacheText(0)}` : "";
 	return `${counts.join(paint.fg("dim", " · "))}${paint.fg("dim", cache)}`;
 };
-const membersOf = (files: string): Run[] => {
+export const membersOf = (files: string): Run[] => {
 	try {
 		return JSON.parse(fs.readFileSync(path.join(files, MEMBERS_FILE), "utf8")) as Run[];
 	} catch {
