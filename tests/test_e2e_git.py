@@ -10,7 +10,7 @@ import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 
@@ -308,6 +308,52 @@ class TestPullLocalSourceE2E:
         assert git(clone, "rev-parse", branch) == local
         assert git(clone, "status", "--porcelain") == ""
         assert subjects(clone) == ["upstream change", "base"]
+
+    @pytest.mark.parametrize(
+        ("rule_file", "mode", "replayed", "main_subjects"),
+        [
+            ("shared.txt", "saved", 1, []),
+            ("rule.txt", "squash-synced", 2, ["feat: rule"]),
+        ],
+    )
+    def test_e2e_a_local_commit_whose_reworded_squash_merged_upstream_is_saved_or_replayed(
+        self,
+        clone: Path,
+        other: Path,
+        rule_file: str,
+        mode: Literal["saved", "squash-synced"],
+        replayed: int,
+        main_subjects: list[str],
+    ) -> None:
+        lines = "".join(f"l{n}\n" for n in range(1, 11))
+        push_commit(other, "chore: lines", lines)
+        git(clone, "pull", "-q", "--ff-only")
+        commit_file(clone, "other.txt", "other\n", "chore: other")
+        commit_file(clone, rule_file, lines.replace("l2\n", "l2\nrule\n"), "feat: rule")
+        local = git(clone, "rev-parse", "HEAD")
+        push_commit(
+            other, "feat: rule (#5)", lines.replace("l8\n", "l8\nreworded rule\n")
+        )
+        git(clone, "fetch", "-q")
+
+        result = main_sync.sync_diverged(clone)
+
+        branch = f"llm-prompts/conflict-{local[:12]}" if mode == "saved" else ""
+        assert result == main_sync.SyncResult(mode, replayed=replayed, detail=branch)
+        assert subjects(clone) == [
+            *main_subjects,
+            "chore: other",
+            "feat: rule (#5)",
+            "chore: lines",
+            "base",
+        ]
+        conflict_tips = git(
+            clone,
+            "for-each-ref",
+            "--format=%(objectname)",
+            "refs/heads/llm-prompts/conflict-*",
+        )
+        assert conflict_tips == (local if branch else "")
 
     def test_e2e_only_conflicting_local_commits_stay_off_main(
         self, clone: Path, other: Path

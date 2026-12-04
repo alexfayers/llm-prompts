@@ -315,17 +315,33 @@ def _sync_clean(repo: Path, upstream: str) -> SyncResult:
         return SyncResult(
             "failed", detail="local edits; commit or stash them, then rerun"
         )
-    rebase = run_git(repo, "rebase", "--quiet", "--no-autostash", upstream)
-    if rebase.returncode == 0:
-        return SyncResult("rebased")
-    abort = run_git(repo, "rebase", "--abort")
-    if rebase.returncode == GIT_TIMED_OUT:
-        return _failed(repo, rebase.stderr.strip())
-    if abort.returncode != 0:
-        failure = rebase if _operation_in_progress(repo) is None else abort
-        return _failed(repo, failure.stderr.strip())
+    if not _replays_a_merged_subject(repo, upstream):
+        rebase = run_git(repo, "rebase", "--quiet", "--no-autostash", upstream)
+        if rebase.returncode == 0:
+            return SyncResult("rebased")
+        abort = run_git(repo, "rebase", "--abort")
+        if rebase.returncode == GIT_TIMED_OUT:
+            return _failed(repo, rebase.stderr.strip())
+        if abort.returncode != 0:
+            failure = rebase if _operation_in_progress(repo) is None else abort
+            return _failed(repo, failure.stderr.strip())
     synced = _squash_sync(repo, upstream)
     return _failed(repo, synced.detail) if synced.mode == "failed" else synced
+
+
+def _replays_a_merged_subject(repo: Path, upstream: str) -> bool:
+    """Return whether a local commit that git rebase would replay has the subject of a squash merge on ``upstream``."""
+    try:
+        merge_base = _read(repo, "merge-base", "HEAD", upstream).strip()
+        if not (squashes := _merged_squashes(repo, merge_base, upstream)):
+            return False
+        new = set(_cherry(repo, upstream, "HEAD", "+"))
+        return any(
+            commit.sha in new and commit.subject in squashes
+            for commit in _local_commits(repo, merge_base)
+        )
+    except _Bail:
+        return False
 
 
 def saved_conflicts(repo: Path) -> list[str]:
@@ -963,11 +979,12 @@ def _replay_or_open_pr_version(
     tip: str,
     commit: LocalCommit,
     open_pr_commits: Callable[[], dict[_Identity, list[_OpenPrCommit]]],
-    merged_squashes: Mapping[str, list[str]] | None = None,
+    merged_squashes: Mapping[str, list[str]],
 ) -> str:
-    reuse = commit.subject not in (merged_squashes or {})
+    squashes = merged_squashes.get(commit.subject, ())
+    reuse = not squashes
     try:
-        return _replay(repo, tip, commit, reuse=reuse)
+        replayed = _replay(repo, tip, commit, reuse=reuse)
     except _ReplayConflict:
         for pr_commit in open_pr_commits().get(
             (commit.authored_at, commit.subject), ()
@@ -977,12 +994,20 @@ def _replay_or_open_pr_version(
                     return _replay(
                         repo, tip, commit._replace(sha=pr_commit.sha), reuse=reuse
                     )
-        if any(
-            holds_changes(repo, squash, commit.sha)
-            for squash in (merged_squashes or {}).get(commit.subject, ())
-        ):
+        if any(holds_changes(repo, squash, commit.sha) for squash in squashes):
             return tip
         raise
+    if replayed == tip or not squashes:
+        return replayed
+    changed = set(_changed_paths(repo, f"{commit.sha}^", commit.sha))
+    if any(
+        changed & set(_changed_paths(repo, f"{squash}^", squash)) for squash in squashes
+    ):
+        raise _ReplayConflict(
+            f"local commit {commit.sha[:12]} ({commit.subject}) changes files"
+            " that its squash merge changed"
+        )
+    return replayed
 
 
 def _fixup_target(subject: str) -> str | None:
@@ -1034,13 +1059,7 @@ def _build_sync(repo: Path, upstream: str) -> SyncResult:
     tip = _read(repo, "rev-parse", upstream).strip()
     open_pr_commits = cache(lambda: _open_pr_commits(repo, remote, upstream))
     local_shas = {commit.sha for commit in local}
-    merged_squashes: dict[str, list[str]] = {}
-    for line in _read(
-        repo, "log", "--format=%H%x09%s", f"{merge_base}..{upstream}"
-    ).splitlines():
-        sha, _, subject = line.partition("\t")
-        if squash_pr_number(subject) is not None:
-            merged_squashes.setdefault(_SQUASH_SUFFIX.sub("", subject), []).append(sha)
+    merged_squashes = _merged_squashes(repo, merge_base, upstream)
     kept = 0
     conflicted = False
     for commit in replayed:
@@ -1078,6 +1097,20 @@ def _build_sync(repo: Path, upstream: str) -> SyncResult:
     return SyncResult(
         "saved" if branch else "squash-synced", replayed=kept, detail=branch
     )
+
+
+def _merged_squashes(
+    repo: Path, merge_base: str, upstream: str
+) -> dict[str, list[str]]:
+    """Map the subject of each squash merge on ``upstream`` since ``merge_base``, without its PR number, to its commits."""
+    squashes: dict[str, list[str]] = {}
+    for line in _read(
+        repo, "log", "--format=%H%x09%s", f"{merge_base}..{upstream}"
+    ).splitlines():
+        sha, _, subject = line.partition("\t")
+        if squash_pr_number(subject) is not None:
+            squashes.setdefault(_SQUASH_SUFFIX.sub("", subject), []).append(sha)
+    return squashes
 
 
 def _squash_sync(repo: Path, upstream: str) -> SyncResult:
