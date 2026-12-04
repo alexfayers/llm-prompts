@@ -16,6 +16,7 @@ from conftest import FakeSubprocess, run_capturing_exit
 
 from llm_prompts import cli
 from llm_prompts.cli import (
+    _MEMORY_RESTART_TIMEOUT_SECONDS,
     UpdateCheckFailure,
     _auto_migrate_memory_db,
     _check_for_updates,
@@ -1648,8 +1649,32 @@ class TestRestartMemoryService:
             _restart_memory_service()
 
         assert fake_subprocess.calls == [
-            (["/usr/local/bin/mcp-memory", "restart"], {"check": False})
+            (
+                ["/usr/local/bin/mcp-memory", "restart"],
+                {"check": False, "timeout": _MEMORY_RESTART_TIMEOUT_SECONDS},
+            )
         ]
+
+    @pytest.mark.parametrize(
+        "outcome",
+        [
+            {"returncode": 1},
+            {"side_effect": subprocess.TimeoutExpired("mcp-memory", 1)},
+            {"side_effect": PermissionError("not executable")},
+        ],
+    )
+    def test_a_failed_restart_warns_with_the_manual_command(
+        self,
+        fake_subprocess: FakeSubprocess,
+        capsys: pytest.CaptureFixture[str],
+        outcome: dict[str, Any],
+    ) -> None:
+        fake_subprocess.on("/usr/local/bin/mcp-memory", **outcome)
+
+        with patch("shutil.which", return_value="/usr/local/bin/mcp-memory"):
+            _restart_memory_service()
+
+        assert "mcp-memory restart" in capsys.readouterr().err
 
     def test_prints_nothing_itself(
         self, fake_subprocess: FakeSubprocess, capsys: pytest.CaptureFixture[str]
