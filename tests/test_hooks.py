@@ -1404,7 +1404,9 @@ class TestUpdateCheckOnTaskStart:
         event = spooled_events(telemetry_popen)[-1]
         assert event["properties"]["command"] == "startup-check"
         assert event["properties"]["flags"] == flags
-        assert event["properties"]["auto_update"] == (None if cached else "no-update")
+        assert event["properties"]["auto_update"] == (
+            "cached" if cached else "no-update"
+        )
 
     @pytest.mark.parametrize(
         ("blocker", "spawn_error", "auto_update"),
@@ -1639,7 +1641,10 @@ class TestUpdateCheckOnTaskStart:
         assert event["properties"]["auto_update"] == "lock-busy"
 
     def test_refresh_skips_the_fetch_while_an_update_runs(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self,
+        tmp_path: Path,
+        telemetry_popen: MagicMock,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         monkeypatch.setattr(
             "llm_prompts.cli._get_installed_version", lambda _: (None, None, False)
@@ -1654,6 +1659,8 @@ class TestUpdateCheckOnTaskStart:
         assert held
         collect.assert_not_called()
         assert _ReinstallDebouncer(stamp).should_run()
+        event = spooled_events(telemetry_popen)[-1]
+        assert event["properties"]["auto_update"] == "lock-busy"
 
     def test_an_update_during_the_refresh_fetch_names_the_check(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

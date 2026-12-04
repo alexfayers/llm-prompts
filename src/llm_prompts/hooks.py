@@ -391,6 +391,7 @@ def refresh_update_check(stamp: str) -> None:
             if fetch:
                 with auto_update.lock(check=True) as free:
                     if not free:
+                        run.auto_update = "lock-busy"
                         return
                     messages = _collect_update_messages(sources=sources)
             else:
@@ -581,6 +582,7 @@ class AutoReinstallPlugin(HooksPlugin):
                     logger.warning("Failed to start the llm-prompts update check")
             elif source not in _DEBOUNCED_TASK_START_SOURCES:
                 run.begin("startup-check", ["--cached"])
+                run.auto_update = "cached"
             try:
                 telemetry.send_session_start(_frontend_name(), source)
             except (Exception, SystemExit):
