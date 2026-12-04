@@ -222,8 +222,8 @@ def _installed(command: str, toplevel: Path) -> bool:
     )
 
 
-def _gate_files(toplevel: Path) -> Callable[[str], bool]:
-    """Return the check of whether a path from the repo top level counts for gate detection: it is on disk and, on an orphan branch, in the index too."""
+def _gate_files(toplevel: Path, removed: set[str]) -> Callable[[str], bool]:
+    """Return the check of whether a path from the repo top level counts for gate detection: it is on disk, not in ``removed`` and, on an orphan branch, in the index too."""
 
     def git(*args: str) -> str:
         return os.fsdecode(
@@ -236,17 +236,30 @@ def _gate_files(toplevel: Path) -> Callable[[str], bool]:
         "for-each-ref", "--count=1", "refs/heads"
     )
     return lambda name: (
-        (toplevel / name).exists()
+        not _removed(toplevel / name, toplevel, removed)
+        and (toplevel / name).exists()
         and (not orphan or bool(git("ls-files", "-z", "--", name)))
     )
 
 
-def _detected_gate(toplevel: Path) -> _TestRun | None:
-    """Return the test run of the gate overlay, then core, test-gates.json detects, or None."""
+def _removed(path: Path, toplevel: Path, removed: set[str]) -> bool:
+    """Return whether the path is one of the ``removed`` repo-relative names, or a directory holding only files among them."""
+    if not removed:
+        return False
+    files = (
+        [path] if not path.is_dir() else [f for f in path.rglob("*") if not f.is_dir()]
+    )
+    return bool(files) and all(
+        f.relative_to(toplevel).as_posix() in removed for f in files
+    )
+
+
+def _detected_gate(toplevel: Path, removed: set[str]) -> _TestRun | None:
+    """Return the test run of the gate overlay, then core, test-gates.json detects without the ``removed`` paths, or None."""
     from ..install import _discover_overlay_paths
     from ..overlay_merge import TEST_GATES, merged_test_gates
 
-    present = _gate_files(toplevel)
+    present = _gate_files(toplevel, removed)
 
     gates = [
         (cast("_Gate", gate), root / TEST_GATES)
@@ -283,10 +296,14 @@ def _detected_gate(toplevel: Path) -> _TestRun | None:
     return None
 
 
-def _test_gate(toplevel: Path) -> _TestRun | None:
-    """Return the repo's test run: the env setting as a command, else the detected gate's, else None."""
+def _test_gate(toplevel: Path, removed: set[str] | None = None) -> _TestRun | None:
+    """Return the repo's test run: the env setting as a command, else the gate detected without the ``removed`` paths, else None."""
     configured = os.environ.get(TEST_COMMAND_ENV)
-    return _from_command(configured) if configured else _detected_gate(toplevel)
+    return (
+        _from_command(configured)
+        if configured
+        else _detected_gate(toplevel, removed or set())
+    )
 
 
 def _run_fingerprint(toplevel: Path) -> str:
@@ -789,6 +806,60 @@ _COMMIT_OPTIONS = _OptionSpec(
 )
 
 
+_RM_SHORT_OPTIONS = {"n": "dry-run", "r": "recursive", "f": "force", "q": "quiet"}
+_RM_OPTIONS = _OptionSpec(
+    _RM_SHORT_OPTIONS,
+    (
+        *_RM_SHORT_OPTIONS.values(),
+        *("cached", "ignore-unmatch", "sparse", "pathspec-from-file"),
+        "pathspec-file-nul",
+    ),
+    frozenset({"pathspec-from-file"}),
+)
+
+
+def _removed_earlier(
+    command: str,
+    commands: list[ParsedCommand],
+    index: int,
+    roots: list[str],
+    toplevel: Path,
+) -> set[str]:
+    """Return the repo-relative names of the tracked files that the `git rm` steps right before the command at ``index`` delete from disk, in the repo at ``toplevel``.
+
+    Only `git rm`, `git add` and `cd` steps may sit between such a removal and the command, in a line of simple commands joined to it by `&&`.
+    A negated step, or one with an assignment or a substitution, ends the scan. A dry run, a removal from the index alone or one with a glob counts for none.
+    """
+    removed: set[str] = set()
+    steps = _chained_steps(command, index)
+    if steps is None:
+        return removed
+    for earlier in reversed(range(index)):
+        cmd = commands[earlier]
+        if (
+            steps[earlier].kind != "command"
+            or _kinds(steps[earlier]) & _UNSAFE_STEP_KINDS
+        ):
+            break
+        if cmd.name == "cd":
+            continue
+        words = cmd.words[_subcommand_at(cmd.words) :]
+        if cmd.name != "git" or words[:1] not in (["rm"], ["add"]):
+            break
+        directory = _git_directory(commands, earlier, roots)
+        repo = _repo(directory)
+        parsed = _RM_OPTIONS.parse(words[1:])
+        if words[0] == "add" or not repo or repo[0] != toplevel or not parsed:
+            continue
+        if (
+            parsed[1]
+            and not parsed[0] & {"dry-run", "cached", "pathspec-from-file"}
+            and not any(set(pathspec) & set("*?[") for pathspec in parsed[1])
+        ):
+            removed |= _ls_files(directory, "--", *parsed[1])
+    return removed
+
+
 def _and_chain(command: str, count: int) -> list[Any] | None:
     """Return the bashlex nodes of the line's first ``count`` simple commands, or None unless `&&` alone joins them."""
     nodes = _shell_nodes(command)
@@ -1082,7 +1153,12 @@ class CommitGuard(HooksPlugin):
                 repo[0], _push_refspecs(repo[0], cmd.words)[1]
             ):
                 return HookResult(block=review_block("git push"))
-            gate = _test_gate(repo[0])
+            gate = _test_gate(
+                repo[0],
+                _removed_earlier(command, commands, index, workspace_roots, repo[0])
+                if verb == "commit"
+                else set(),
+            )
             if not gate or in_progress:
                 continue
             if verb == "push" and _dirty(repo[0]):
