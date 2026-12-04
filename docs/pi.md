@@ -31,6 +31,7 @@ Each extension file starts with a header that says what it does and lists its co
 - `model` starts a cold worker on that model, with a fresh session. Without it, the fork copies the session, unless the session is too large.
 - `fork_resume`, `fork_steer` and `fork_cancel` continue, message or stop a fork.
 - `max_live` under `[forks]` in `config.toml` caps how many forks run at once in a session, counting the forks of its teams. The rest queue.
+- A team needs a `max_live` of 2 or more. Teams hold at most `max_live` - 1 slots, and each team member counts toward `max_live`.
 - `--orchestrate` lets the main session only plan and delegate.
 
 ## Repair fork usage
