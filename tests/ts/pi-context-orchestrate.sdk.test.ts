@@ -10,7 +10,7 @@ import { useEnv } from "./helpers.ts";
 import { Background } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/background.ts";
 import { registerFork } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/fork.ts";
 import { registryOf } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/registry.ts";
-import { registerOrchestrator } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/roles.ts";
+import { registerOrchestrator, UPGRADE_HINT } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/roles.ts";
 
 const FORK_STUB = join(import.meta.dirname, "fixtures/fork-stub.mjs");
 const dir = mkdtempSync(join(tmpdir(), "pi-context-orchestrate-sdk-"));
@@ -89,7 +89,7 @@ test("under --orchestrate a proxied fork reaches the MCP tools of its role, not 
 		["fork", false, "[fork allowed failed] echo: mcp__semble__search ran"],
 		["mcp__semble__search", true, "role orchestrator may not use mcp__semble__search"],
 		["codemode", false, 'nested error: [{"type":"text","text":"role orchestrator may not use mcp__semble__search"}]'],
-		["fork", false, "[fork denied failed] echo: error role reader may not use mcp__memory__create_entities"],
+		["fork", false, `[fork denied failed] echo: error role reader may not use mcp__memory__create_entities ${UPGRADE_HINT}`],
 	]);
 });
 

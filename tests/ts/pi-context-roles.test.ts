@@ -4,14 +4,14 @@ import os from "node:os";
 import path from "node:path";
 import { after, describe, test } from "node:test";
 import { loadExtension, useEnv } from "./helpers.ts";
-import { ROLES, checkReadMcp, decide, forwardCall, readOnlyMcp, rewriteForWorktree, withReadMcp } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/roles.ts";
+import { ROLES, UPGRADE_HINT, checkReadMcp, decide, forwardCall, readOnlyMcp, rewriteForWorktree, withReadMcp } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/roles.ts";
 
 describe("decide", () => {
 	test("a reader reads but may not edit, write or fork", () => {
 		assert.equal(decide(ROLES.reader, "read", { path: "a.ts" }), undefined);
 		assert.equal(decide(ROLES.reader, "codemode", { code: "1" }), undefined);
-		assert.deepEqual(decide(ROLES.reader, "edit", { path: "a.ts" }), { block: true, reason: "role reader may not use edit" });
-		assert.match(decide(ROLES.reader, "fork", {})?.reason ?? "", /may not use fork/);
+		assert.deepEqual(decide(ROLES.reader, "edit", { path: "a.ts" }), { block: true, reason: `role reader may not use edit ${UPGRADE_HINT}` });
+		assert.equal(decide(ROLES.reader, "fork", {})?.reason, "role reader may not use fork");
 	});
 
 	test("readers and writers may compact and consult", () => {
@@ -121,7 +121,7 @@ describe("decide", () => {
 		assert.equal(decide(role, "mcp__demo__exec", { command: "read x" }), undefined);
 		assert.equal(decide(role, "mcp__demo__list_items", { page: 2 }), undefined);
 		assert.equal(decide(role, "mcp__memory__search_nodes", { query: "y" }), undefined);
-		for (const input of [{ command: "write x" }, { command: "unread x" }, { command: "read x\n" }, {}, { command: 1 }]) assert.deepEqual(decide(role, "mcp__demo__exec", input), { block: true, reason: "role reader may call mcp__demo__exec only with arguments the llmPrompts.forks.readMcp setting allows" });
+		for (const input of [{ command: "write x" }, { command: "unread x" }, { command: "read x\n" }, {}, { command: 1 }]) assert.deepEqual(decide(role, "mcp__demo__exec", input), { block: true, reason: `role reader may call mcp__demo__exec only with arguments the llmPrompts.forks.readMcp setting allows ${UPGRADE_HINT}` });
 		assert.match(decide(role, "mcp__demo__write", {})?.reason ?? "", /may not use mcp__demo__write/);
 		assert.match(decide(role, "edit", {})?.reason ?? "", /may not use edit/);
 		assert.match(decide(ROLES.reader, "mcp__demo__exec", { command: "read x" })?.reason ?? "", /may not use mcp__demo__exec/);
