@@ -30,6 +30,7 @@ from .receipts import ReceiptStore, review_block, reviewed, tree_fingerprint
 
 if TYPE_CHECKING:
     import logging
+    from collections.abc import Callable
 
 TEST_COMMAND_ENV = "PI_CONTEXT_TEST_CMD"
 _PROMPTS = Path(__file__).parent.parent / "prompts"
@@ -221,10 +222,31 @@ def _installed(command: str, toplevel: Path) -> bool:
     )
 
 
+def _gate_files(toplevel: Path) -> Callable[[str], bool]:
+    """Return the check of whether a path from the repo top level counts for gate detection: it is on disk and, on an orphan branch, in the index too."""
+
+    def git(*args: str) -> str:
+        return os.fsdecode(
+            subprocess.run(
+                ["git", "-C", str(toplevel), *args], capture_output=True, check=False
+            ).stdout
+        )
+
+    orphan = not git("rev-parse", "-q", "--verify", "HEAD") and git(
+        "for-each-ref", "--count=1", "refs/heads"
+    )
+    return lambda name: (
+        (toplevel / name).exists()
+        and (not orphan or bool(git("ls-files", "-z", "--", name)))
+    )
+
+
 def _detected_gate(toplevel: Path) -> _TestRun | None:
     """Return the test run of the gate overlay, then core, test-gates.json detects, or None."""
     from ..install import _discover_overlay_paths
     from ..overlay_merge import TEST_GATES, merged_test_gates
+
+    present = _gate_files(toplevel)
 
     gates = [
         (cast("_Gate", gate), root / TEST_GATES)
@@ -239,18 +261,17 @@ def _detected_gate(toplevel: Path) -> _TestRun | None:
         every = gate.get("all", [])
         some = gate.get("any")
         match = gate.get("match")
-        if not all((toplevel / name).exists() for name in every):
+        if not all(map(present, every)):
             continue
-        if some is not None and not any((toplevel / name).exists() for name in some):
+        if some is not None and not any(map(present, some)):
             continue
         file = match and (
             match.get("file")
-            or next(
-                (n for n in [*every, *(some or [])] if (toplevel / n).exists()), None
-            )
+            or next((n for n in [*every, *(some or [])] if present(n)), None)
         )
         if match and not (
             file
+            and present(file)
             and re.search(
                 match["pattern"],
                 (toplevel / file).read_text(encoding="utf-8", errors="replace"),

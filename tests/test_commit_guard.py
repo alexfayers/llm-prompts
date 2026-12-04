@@ -1028,6 +1028,16 @@ class TestCommitGuard:
         (repo / "justfile").unlink()
         assert hook("PreShell", command="git commit -m x") is None
 
+    def test_an_orphan_branch_whose_index_holds_no_justfile_is_left_alone(
+        self, hook: RunHook, repo: Path
+    ) -> None:
+        git = _with_remote(repo)
+        subprocess.run([*git, "checkout", "-q", "--orphan", "assets"], check=True)
+        subprocess.run([*git, "rm", "-rq", "--cached", "."], check=True)
+        (repo / "shot.png").write_text("png", encoding="utf-8")
+        subprocess.run([*git, "add", "shot.png"], check=True)
+        assert hook("PreShell", command="git commit -m x") is None
+
     def test_does_nothing_with_the_gate_off(
         self,
         hook: RunHook,
