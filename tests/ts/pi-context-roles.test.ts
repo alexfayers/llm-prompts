@@ -311,8 +311,11 @@ describe("child mode", () => {
 	});
 });
 
-test("every delegate card asks for a mark before each detour and a rewind once it is acted on", () => {
-	for (const role of Object.values(ROLES)) assert.ok(role.card.includes("Mark before each detour (a test run, a debug loop, a large log or diff) and checkpoint rewind it once acted on."), role.name);
+test("every delegate card asks for a rewind of each detour once it is acted on, and no mark", () => {
+	for (const role of Object.values(ROLES)) {
+		assert.ok(role.card.includes("Checkpoint rewind each detour (a test run, a debug loop, a large log or diff) once acted on."), role.name);
+		assert.doesNotMatch(role.card, /\bmark\b/i, role.name);
+	}
 });
 
 describe("orchestrate mode", () => {
@@ -400,7 +403,7 @@ describe("inline-work guard", () => {
 		for (let index = 0; index < count; index++) assert.equal(await blocked(ext, "bash", { command: "ls" }), false);
 	};
 
-	test("blocks the work call after the limit across user messages, until a fork or checkpoint call", async () => {
+	test("blocks the work call after the limit across user messages, until a fork, ask_user or checkpoint rewind call", async () => {
 		const ext = await main();
 		for (const toolName of ["read", "grep", "find"]) {
 			await ext.fire("input", { text: "next", source: "interactive" });
@@ -411,14 +414,14 @@ describe("inline-work guard", () => {
 		await blocked(ext, "fork");
 		for (const toolName of ["codemode", "mcp__semble__search", "result_fetch"]) assert.equal(await blocked(ext, toolName), false, toolName);
 		assert.equal(await blocked(ext, "web_search"), true);
-		for (const reset of ["fork", "fork_resume", "fork_steer", "checkpoint", "ask_user"]) {
+		for (const reset of ["fork", "fork_resume", "fork_steer", "ask_user"]) {
 			await blocked(ext, reset);
 			await work(ext, 3);
 			assert.equal(await blocked(ext, "result_fetch"), true, reset);
 		}
 	});
 
-	test("does not count exempt calls, nested calls or calls while a mark is open", async () => {
+	test("does not count exempt calls or nested calls", async () => {
 		const ext = await main();
 		await ext.fire("input", { text: "look at @src/x/roles.ts", source: "interactive" });
 		for (const command of ["git push origin HEAD", "cd /repo && gh pr view 1", "llm-prompts contribute", "gh pr create --title 'a; b' --body \"$(cat <<'EOF'\nline | two\n\"q\" && x\nEOF\n)\""]) assert.equal(await blocked(ext, "bash", { command }), false);
@@ -429,25 +432,20 @@ describe("inline-work guard", () => {
 		await work(ext, 3);
 		assert.equal(await blocked(ext, "bash", { command: "git push && rm -r x" }), true);
 		assert.equal(await blocked(ext, "read", { path: "/other/roles.ts" }), true);
-		await blocked(ext, "checkpoint");
-		await ext.fire("tool_result", { toolName: "checkpoint", details: { action: "mark", name: "m1" }, content: [], isError: false });
-		await work(ext, 5);
-		await blocked(ext, "checkpoint");
-		await ext.fire("tool_result", { toolName: "checkpoint", details: { action: "rewind" }, content: [], isError: false });
-		await work(ext, 3);
-		assert.equal(await blocked(ext, "bash", { command: "ls" }), true);
 	});
 
-	test("ends an open checkpoint mark at the next user message", async () => {
+	test("only a rewind resets the count, not a mark, and the block says to fork or rewind", async () => {
 		const ext = await main();
-		await blocked(ext, "checkpoint");
-		await ext.fire("tool_result", { toolName: "checkpoint", details: { action: "mark", name: "m1" }, content: [], isError: false });
-		await work(ext, 5);
-		await ext.fire("input", { text: "next", source: "extension" });
-		await work(ext, 5);
-		await ext.fire("input", { text: "next", source: "interactive" });
 		await work(ext, 3);
+		await blocked(ext, "checkpoint", { action: "mark" });
+		await ext.fire("tool_result", { toolName: "checkpoint", details: { action: "mark", name: "m1" }, content: [], isError: false });
 		assert.equal(await blocked(ext, "bash", { command: "ls" }), true);
+		await blocked(ext, "checkpoint", { action: "rewind" });
+		await ext.fire("tool_result", { toolName: "checkpoint", details: { action: "rewind", target: "-1" }, content: [], isError: false });
+		await work(ext, 3);
+		const reason = ((await ext.fire("tool_call", { toolName: "bash", input: { command: "ls" } })) as { reason?: string } | undefined)?.reason ?? "";
+		assert.match(reason, /Delegate this work to a fork, or checkpoint rewind the finished detour, then retry\./);
+		assert.doesNotMatch(reason, /\bmark\b/);
 	});
 
 	test("does not count reads of the agent dir's rules and skills or the loaded skill files", async () => {

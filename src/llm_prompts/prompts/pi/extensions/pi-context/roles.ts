@@ -25,7 +25,7 @@ export type ReadMcp = { tool: string; argsMatch?: Record<string, string> };
 
 const WARM_OPENING = "You are the delegate that the conversation above asked to fork, so do not call fork.";
 const COLD_OPENING = "You are a delegate given one self-contained task, so do not call fork.";
-const OUTCOME = "Mark before each detour (a test run, a debug loop, a large log or diff) and checkpoint rewind it once acted on. End by calling `reply` with your outcome, ref and report. Put any question only the user can answer in its `asks` and do not ask the user directly.";
+const OUTCOME = "Checkpoint rewind each detour (a test run, a debug loop, a large log or diff) once acted on. End by calling `reply` with your outcome, ref and report. Put any question only the user can answer in its `asks` and do not ask the user directly.";
 const READ_TOOLS = ["checkpoint", "read", "grep", "find", "ls", "bash", "codemode", "web_search", "fetch_content", "get_search_content", "result_fetch", "result_query", "transcript", "reply", "compact_now", "consult"];
 const FORK_TOOLS = ["fork", "fork_resume", "fork_cancel", "fork_steer"];
 const ASK_TOOLS = ["ask_user", "asks"];
@@ -305,7 +305,7 @@ export function registerOrchestrator(pi: ExtensionAPI, agentDir = getAgentDir())
 
 export const INLINE_WORK_LIMIT = 3;
 const INLINE_WORK_TOOLS = ["bash", "read", "grep", "find", "ls", "codemode", "web_search", "fetch_content", "get_search_content", "result_fetch", "mcp__*"];
-const INLINE_RESET_TOOLS = ["fork", "fork_resume", "fork_steer", "checkpoint", "ask_user"];
+const INLINE_RESET_TOOLS = ["fork", "fork_resume", "fork_steer", "ask_user"];
 const INLINE_EXEMPT_COMMANDS = ["git push", "gh pr", "llm-prompts contribute"];
 const INLINE_EXEMPT_MCP = ["mcp__memory__*"];
 type InlineGuardSettings = { limit?: unknown; commands?: unknown; mcp?: unknown };
@@ -319,26 +319,23 @@ const onlyRuns = (command: string, prefixes: string[]) =>
 		.split(/&&|\|\||[;|\n]/).map((part) => part.trim()).filter((part) => part && !/^cd(\s|$)/.test(part)).every((part) => prefixes.some((prefix) => part === prefix || part.startsWith(`${prefix} `))) && /\S/.test(command);
 
 /**
- * In the top-level session, blocks a work call once `llmPrompts.inlineGuard.limit` work calls ran since the last fork, fork_resume, fork_steer, checkpoint or ask_user call, across user messages.
- * Exempt: shell commands of `commands` alone, MCP tools of `mcp`, a read of a file the latest user message names by path or `mayReadDoc` allows, and every call while a checkpoint mark is open until the next user message.
+ * In the top-level session, blocks a work call once `llmPrompts.inlineGuard.limit` work calls ran since the last fork, fork_resume, fork_steer or ask_user call or checkpoint rewind, across user messages.
+ * Exempt: shell commands of `commands` alone, MCP tools of `mcp`, and a read of a file the latest user message names by path or `mayReadDoc` allows.
  */
 export function registerInlineGuard(pi: ExtensionAPI, agentDir = getAgentDir()): void {
 	const mayRead = docReader(pi, agentDir);
 	let calls = 0;
-	let markOpen = false;
 	let userText = "";
 	pi.on("input", ({ text, source }) => {
 		if (source === "extension") return;
 		userText = text;
-		markOpen = false;
 	});
 	pi.on("tool_result", ({ toolName, details, isError }) => {
-		const action = (details as { action?: string } | undefined)?.action;
-		if (toolName === "checkpoint" && !isError && action) markOpen = action === "mark";
+		if (toolName === "checkpoint" && !isError && (details as { action?: string } | undefined)?.action === "rewind") calls = 0;
 	});
 	pi.on("tool_call", ({ toolName, parentToolCallId, input }, { cwd }) => {
 		if (INLINE_RESET_TOOLS.includes(toolName)) return void (calls = 0);
-		if (markOpen || pi.getFlag("orchestrate") === true || parentToolCallId !== undefined || !matches(INLINE_WORK_TOOLS, toolName)) return undefined;
+		if (pi.getFlag("orchestrate") === true || parentToolCallId !== undefined || !matches(INLINE_WORK_TOOLS, toolName)) return undefined;
 		const settings = ((pi.getSettings?.() as { llmPrompts?: { inlineGuard?: InlineGuardSettings } } | undefined)?.llmPrompts?.inlineGuard ?? {}) as InlineGuardSettings;
 		if (toolName === "bash" && typeof input.command === "string" && onlyRuns(input.command, stringsOr(settings.commands, INLINE_EXEMPT_COMMANDS))) return undefined;
 		if (toolName.startsWith("mcp__") && matches(stringsOr(settings.mcp, INLINE_EXEMPT_MCP), toolName)) return undefined;
@@ -346,7 +343,7 @@ export function registerInlineGuard(pi: ExtensionAPI, agentDir = getAgentDir()):
 		if (toolName === "read" && typeof target === "string" && target && (mayRead(target, cwd) || namesPath(userText, target, cwd))) return undefined;
 		const limit = typeof settings.limit === "number" ? settings.limit : INLINE_WORK_LIMIT;
 		if (calls < limit) return void calls++;
-		return { block: true, reason: `${calls} work calls ran inline since the last fork or checkpoint. Delegate this work to a fork, or checkpoint mark before the detour, then retry.` };
+		return { block: true, reason: `${calls} work calls ran inline since the last fork or checkpoint rewind. Delegate this work to a fork, or checkpoint rewind the finished detour, then retry.` };
 	});
 }
 

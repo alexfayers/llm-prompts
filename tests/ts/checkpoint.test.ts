@@ -54,7 +54,7 @@ describe("checkpoint tool", () => {
 		const { ext, ctx } = await load(TWO_MARKS, ["r3"]);
 		assert.equal((await ext.callTool("checkpoint", { action: "rewind", summary: "s" }, ctx)).details.target, "a");
 		await assert.rejects(ext.callTool("checkpoint", { action: "rewind", target: "b", summary: "s" }, ctx), /unknown checkpoint "b".*a/);
-		await assert.rejects(load([]).then(({ ext, ctx }) => ext.callTool("checkpoint", { action: "rewind", summary: "s" }, ctx)), /call mark first/);
+		await assert.rejects(load([]).then(({ ext, ctx }) => ext.callTool("checkpoint", { action: "rewind", summary: "s" }, ctx)), /no marks to rewind to\. Target a mark \(none yet\), -N/);
 		await assert.rejects(ext.callTool("checkpoint", { action: "rewind" }, ctx), /needs a summary/);
 	});
 
@@ -77,7 +77,7 @@ describe("folding to the first of two marks", () => {
 		const { ext, ctx } = await fixture();
 		const out = await endTurn(ext, ctx, rewindResult("r5", "c5", "a"), { messageEntryId: "a5", resultIds: ["r5"] });
 		assert.deepEqual(nulled(out), ["a2", "r2", "a3", "r3", "a4", "r4", "a5", "r5"]);
-		assert.match(out.entries.at(-1).content, /to "a"\] The steps since mark "a" were run.*Their outcome:\nS\n\nMarks removed with them: b\.\n\nKeep using checkpoints: mark before a detour, rewind after it\.$/s);
+		assert.match(out.entries.at(-1).content, /to "a"\] The steps since mark "a" were run.*Their outcome:\nS\n\nMarks removed with them: b\.\n\nKeep using checkpoints: rewind after each detour\.$/s);
 		assert.equal(out.entries.at(-1).type, "custom_message");
 	});
 
@@ -213,6 +213,92 @@ describe("rewinding to a tool call", () => {
 	});
 });
 
+describe("rewinding to a built-in target", () => {
+	const ENTRIES = [
+		entry("u0", { role: "user", content: "go" }),
+		call("a1", ["c1", "fork", { task: "t" }]),
+		result("r1", "c1", "fork", "started fork fork-ab12cd (background)", { name: "fork-ab12cd" }),
+		call("a2", ["c2", "read", { path: "x" }]),
+		result("r2", "c2", "read", "x text"),
+		fold("f1", "hook context"),
+		entry("u1", { role: "user", content: "next" }),
+		call("a3", ["c3", "codemode", { code: "fork twice" }]),
+		result("r3", "c3", "codemode", "started fork w1 (background)\nstarted cold worker w2 on opus (no shared context) (background)"),
+		call("a4", ["c4", "bash", { command: "pwd" }]),
+		result("r4", "c4", "bash", "first bash"),
+		call("a5", ["c5", "fork", { name: "w1", task: "again" }]),
+		result("r5", "c5", "fork", "started fork w1 (background)", { name: "w1" }),
+		call("a6", ["c6", "bash", { command: "ls" }]),
+		result("r6", "c6", "bash", "second bash"),
+		call("a7", ["c7", "checkpoint", { action: "rewind" }]),
+	];
+	const AFTER_U1 = ["a3", "r3", "a4", "r4", "a5", "r5", "a6", "r6", "a7", "r7"];
+	const rewind = (ext: any, ctx: any, target: string) => ext.tools.checkpoint.execute("c7", { action: "rewind", target, summary: "S" }, undefined, undefined, ctx);
+	const foldTo = async (target: string, mode = "summary", shape?: string) => {
+		const entries = [...ENTRIES, rewindResult("r7", "c7", target, mode)];
+		const { ext, ctx } = await load(entries, [], shape);
+		return endTurn(ext, ctx, entries.at(-1), { messageEntryId: "a7", resultIds: ["r7"] });
+	};
+
+	test("user folds everything after the last user message", async () => {
+		const out = await foldTo("user");
+		assert.deepEqual(nulled(out), AFTER_U1);
+		assert.match(out.entries.at(-1).content, /to "user"\] The steps since the last user message were run/);
+	});
+
+	test("turn folds the previous exchange and everything after it, keeping user messages", async () => {
+		const out = await foldTo("turn");
+		assert.deepEqual(nulled(out), ["a1", "r1", "a2", "r2", "f1", ...AFTER_U1]);
+		assert.match(out.entries.at(-1).content, /The steps since the previous user message were run/);
+	});
+
+	test("fork:<name> folds everything after the latest start of that fork, by a named, unnamed or codemode start", async () => {
+		const latest = await foldTo("fork:w1");
+		assert.deepEqual(nulled(latest), ["a6", "r6", "a7", "r7"]);
+		assert.match(latest.entries.at(-1).content, /The steps since fork "w1" started were run/);
+		assert.deepEqual(nulled(await foldTo("fork:fork-ab12cd")), ["a2", "r2", "f1", ...AFTER_U1]);
+		assert.deepEqual(nulled(await foldTo("fork:w2")), AFTER_U1.slice(2));
+	});
+
+	test("fork:<name> resolves forks a codemode script returns as an array on one line, with names ending in a hyphen", async () => {
+		const entries = [
+			entry("u0", { role: "user", content: "go" }),
+			call("a1", ["c1", "codemode", { code: "return [await tools.fork(a), await tools.fork(b)]" }]),
+			result("r1", "c1", "codemode", JSON.stringify(["started fork w3 (background)", "started fork w- (background)", "started cold worker w4 on opus (no shared context) (background)"])),
+			call("a2", ["c2", "checkpoint", { action: "rewind" }]),
+		];
+		const { ext, ctx } = await load(entries);
+		for (const target of ["fork:w3", "fork:w4", "fork:w-"]) assert.equal((await rewind(ext, ctx, target)).details.target, target);
+	});
+
+	test("fork:<name> works in raw mode and in the result shape", async () => {
+		const raw = await foldTo("fork:w1", "raw");
+		assert.match(raw.entries.at(-1).content, /second bash/);
+		assert.doesNotMatch(raw.entries.at(-1).content, /first bash/);
+		const inResult = await foldTo("fork:w1", "summary", "result");
+		assert.deepEqual(nulled(inResult), ["a6", "r6"]);
+		assert.match(inResult.entries.find((e: any) => e.targetId === "r7").replacement.content[0].text, /to "fork:w1"\] The steps since fork "w1" started/);
+	});
+
+	test("an unknown target lists the built-in targets that resolve now and the forks to rewind to", async () => {
+		const { ext, ctx } = await load(ENTRIES);
+		assert.equal((await rewind(ext, ctx, "fork:w1")).details.target, "fork:w1");
+		await assert.rejects(
+			rewind(ext, ctx, "fork:w9"),
+			/unknown checkpoint "fork:w9"\. Target a mark \(none yet\), `user` for the last user message, `turn` for the previous exchange, `fork:<name>` for the start of a fork \(fork:w1, fork:w2, fork:fork-ab12cd\), -N/,
+		);
+		const noUser = await load([call("a1", ["c1", "read", {}]), result("r1", "c1", "read", "x")]);
+		await assert.rejects(rewind(noUser.ext, noUser.ctx, "user"), /unknown checkpoint "user" \(no user message\)\. Target a mark \(none yet\), -N/);
+		const oneUser = await load([entry("u0", { role: "user", content: "go" }), call("a1", ["c1", "read", {}]), result("r1", "c1", "read", "x")]);
+		await assert.rejects(rewind(oneUser.ext, oneUser.ctx, "turn"), /unknown checkpoint "turn" \(no earlier user message\)\. Target a mark \(none yet\), `user` for the last user message, -N/);
+	});
+
+	test("mark rejects the reserved names user and turn", async () => {
+		const { ext, ctx } = await load([]);
+		for (const name of ["user", "turn"]) await assert.rejects(ext.callTool("checkpoint", { action: "mark", name }, ctx), /reserved/);
+	});
+});
+
 test("a rewind keeps a user message sent after the target in context, in summary and raw mode", async () => {
 	const entries = [...TWO_MARKS.slice(0, 3), entry("u1", { role: "user", content: "also answer this" }), ...TWO_MARKS.slice(3), rewindResult("r5", "c5", "a")];
 	const { ext, ctx } = await load(entries);
@@ -238,7 +324,7 @@ describe("checkpoint nudge", () => {
 		for (let i = 0; i < 8; i++) outs.push(await ext.fire("tool_result", sized(300)));
 		assert.deepEqual(outs.map(nudged), [false, false, false, true, false, false, false, true]);
 		assert.equal(outs[3].content[0].text.length, 1200);
-		assert.match(outs[3].content[1].text, /4 calls, ~1K tokens since the last checkpoint.*checkpoint rewind to the call before it, or to a mark set before it, with a summary/);
+		assert.match(outs[3].content[1].text, /4 calls, ~1K tokens since the last checkpoint.*checkpoint rewind to the call before it, or to `user`, `turn` or `fork:<name>`, with a summary/);
 		assert.equal(outs[7].content[1].text, "[checkpoint] 8 calls, ~2K tokens since the last checkpoint.");
 
 		await ext.fire("tool_result", sized(0, "checkpoint"));
