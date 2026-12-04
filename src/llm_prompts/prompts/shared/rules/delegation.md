@@ -6,17 +6,17 @@ targets: claude-code, pi
 # Delegate complex thought to subagents
 
 - MUST delegate complex thought to {% if AGENT == "pi" %}a judgment agent{% else %}an Opus agent{% endif %}, not inline.
-- Main MUST run work (research, builds) in background agents, except a known-target read.{% if AGENT == "pi" %} After large inline work, SHOULD `checkpoint rewind` to its outcome.{% endif %}
+- Main MUST run work (research, builds) in background agents, except a known-target read.{% if AGENT == "pi" %} After large inline work, SHOULD `checkpoint rewind` to its outcome.{% endif +%}
 {% if AGENT == "pi" %}
-- SHOULD run mechanical or lookup work as a cold worker (`fork` + `model`), judgment as a warm fork.
+- SHOULD run mechanical, lookup or review work as a cold worker (`fork` + its tier's `agent`, else `model`), judgment as a warm fork.
 {% else %}
 - SHOULD match {{TOOL_AGENT}}'s `model` to the work; name one only for expected follow-up, e.g. a foreseeable-blocker stop (size/lint gate, permission denial, build slot).
 {% endif %}
 {% if AGENT == "pi" %}
-  - By job, the cheapest fitting installed model, escalating on evidence.
-  - Judgment (`opus`-class) - design, architecture, root causes, debugging, planning, synthesis.
-  - Mechanical (`sonnet`-class) - decided parallel work: edit pattern, bounded search.
-  - Lookup (`haiku`-class) - exact change, known shell recipe; never real reasoning.
+  - By job, the cheapest fitting installed tier, escalating on evidence.
+  - Judgment (`opus`, `reasoner`/`reviewer`) - design, architecture, root causes, debugging, planning, synthesis.
+  - Mechanical (`sonnet`, `worker`/`surveyor`) - decided parallel work: edit pattern, bounded search.
+  - Lookup (`haiku`, `<agent>@haiku`) - exact change, known shell recipe, never real reasoning.
 {% else %}
   - **Opus** - design, architecture, root-cause work, debugging, planning, synthesis.
   - **Sonnet** - parallel mechanical work Opus decided: edit pattern, bounded search.
@@ -37,9 +37,9 @@ targets: claude-code, pi
 {% if AGENT == "pi" %}
 - Any delegate except a `team` MUST NOT fork.
 - A `team` forks its readers and writers and reports once. Its writers land in its worktree. A team given `branch` pushes it and owns that change per the `lead` skill.
-- A `reader` (default) only reads. A `writer` works only in its worktree, and its commits land on the current branch or its `branch` - one writer per branch.
+- A `reader` (default) only reads. A `writer` works only in its worktree, landing on the current branch or its `branch`, one per branch.
 - SHOULD size a writer's task to one context (a package or fixed-interface part), not relay it across contexts.
-- A cold worker (`model` set) starts with an empty session: its `task` MUST carry every binding constraint.
+- A cold worker starts with an empty session: its `task` MUST carry every binding constraint.
 {% else %}
 - MUST use only named tiers, passing the installed `<tier>-<model>-<effort>` name, never the bare tier - `reasoner` (Opus, holds `{{TOOL_AGENT}}`), `worker` (mechanical),
   `surveyor` (read-only), `coordinator` (breakdown, `Explore`-only `{{TOOL_AGENT}}`); never `general-purpose`.
@@ -90,13 +90,15 @@ State derivable mechanics only if risky or ambiguous.{% if AGENT != "pi" %} `Sen
 {% endif %}
 ## Effort, not model tier
 
-- Unset, a delegate inherits the spawner's effort: {% if AGENT == "pi" %}a mechanical/lookup agent SHOULD run `low`/`medium`{% else %}a mechanical Sonnet/Haiku SHOULD run `low`/`medium`{% endif %}.
-- Within {% if AGENT == "pi" %}judgment{% else %}Opus{% endif %}: a quick or two-option call is `medium`; `high`/`xhigh` only for architecture, hard root cause, cross-source synthesis.
 {% if AGENT == "pi" %}
-- A warm fork runs at main's model and effort, a cold worker at its `model`'s `:<effort>`.
+- A warm fork runs at main's model and effort, a cold one at its `agent`/`model` effort, else pi's default. Mechanical/lookup SHOULD run `low`/`medium`.
 {% else %}
-- {% if AGENT != "pi" %}`{{TOOL_AGENT}}` has no `effort` param - a{% else %}A{% endif %} delegate runs at its `subagent_type`'s pin{% if TOOL_WORKFLOW %};
-  `{{TOOL_WORKFLOW}}`'s `agent()` takes `opts.effort`{% if AGENT == "pi" %} (minimal/low/medium/high/xhigh/max){% endif %}{% endif %}.
+- Unset, a delegate inherits the spawner's effort: a mechanical Sonnet/Haiku SHOULD run `low`/`medium`.
+{% endif %}
+- Within {% if AGENT == "pi" %}judgment{% else %}Opus{% endif %}: a quick or two-option call is `medium`; `high`/`xhigh` only for architecture, hard root cause, cross-source synthesis.
+{% if AGENT != "pi" %}
+- `{{TOOL_AGENT}}` has no `effort` param - a delegate runs at its `subagent_type`'s pin{% if TOOL_WORKFLOW %};
+  `{{TOOL_WORKFLOW}}`'s `agent()` takes `opts.effort`{% endif %}.
 {% endif %}
 
 ## Escalation and waiting

@@ -1,5 +1,6 @@
 // Adds the fork tool, which runs a delegate on a copy of this session that shares its prompt cache, or a cold worker on a cheaper model. A writer works in a git worktree and lands its commits through the merge queue. fork_resume with role writer turns a finished reader into a writer.
 // Config: llmPrompts.forks in pi settings: mcpProxy (unset: a fork uses main's MCP servers, except a warm fork a reload resumed, which starts its own; true: always main's; false: a warm fork starts its own), privateNames (regex of names a writer's commits may not land with), memoryMax and cpuQuota (systemd limits of one fork and its processes, defaulting to a quarter of the host's memory and half its cores), readMcp (array of {tool, argsMatch?}: extra MCP tools, as globs, a delegate may call when each argsMatch regex matches the whole of that string argument), checkInMinutes (see background.ts)
+// Config: agent-role-variants.json in the pi agent directory, written by llm-prompts install (the models and efforts per role that the fork tool's agent param picks from)
 // Config: pi-context/forks.json in the pi agent directory, written by llm-prompts install from `max_live` under `[forks]` in config.toml (most forks that run at once, default 10: more wait in a queue), and `maxWork` from `max_in_flight` under `[work]` (most user asks in progress at once in one session, default 3)
 // Env: PI_CONTEXT_CHILD (set in a delegate, which cannot fork unless its role is team), PI_CONTEXT_ROLE, PI_CONTEXT_RUN_ID and PI_CONTEXT_FORK_MODE (set for a delegate: warm, cold, from or resume), PI_CONTEXT_WORKTREE (set for a writer: its worktree, for hooks that resolve the session repo), PI_CONTEXT_MEMBERS_FILE (set for a team: the file where its registry writes its members' state), PI_CONTEXT_SLOTS_DIR (the fork slot files the root session and its delegates share, so the fork limit counts every delegate in the tree), PI_CACHE_RETENTION (set to short for a delegate other than a team, so its prompt cache lives five minutes)
 import { createHash, randomUUID } from "node:crypto";
@@ -69,6 +70,37 @@ export function resolveModel(model: string, agentDir = getAgentDir()): string {
 	const resolved = tiers[tier];
 	if (!resolved) throw new Error(`unknown model tier ${tier}: use provider/id or one of ${Object.keys(tiers).sort().join(", ")}`);
 	return effort ? `${resolved}:${effort}` : resolved;
+}
+
+type RoleVariants = Record<string, Record<string, { model: string; efforts: Record<string, string> }>>;
+
+const listed = (names: string[]) => names.join(", ");
+
+/** The model and role an `agent` value (`role`, `role@alias` or `role@alias:effort`) names, from the installed `agent-role-variants.json` and the role's installed agent file. */
+export function resolveAgent(agent: string, agentDir = getAgentDir()): { model: string; role: "reader" | "writer" } {
+	let variants: RoleVariants;
+	try {
+		variants = JSON.parse(fs.readFileSync(path.join(agentDir, "agent-role-variants.json"), "utf8"));
+	} catch {
+		throw new Error("agent needs agent-role-variants.json in the pi agent directory, which is missing or unreadable: run llm-prompts update");
+	}
+	const [spec, effort] = agent.split(":", 2);
+	const [name, alias] = spec.split("@", 2);
+	const aliases = variants[name];
+	if (!aliases) throw new Error(`unknown agent ${name}: use one of ${listed(Object.keys(variants))}`);
+	const variant = aliases[alias ?? Object.keys(aliases)[0]];
+	if (!variant) throw new Error(`unknown alias ${alias} for ${name}: use one of ${listed(Object.keys(aliases))}`);
+	const thinking = variant.efforts[effort ?? Object.keys(variant.efforts)[0]];
+	if (!thinking) throw new Error(`unknown effort ${effort} for ${spec}: use one of ${listed(Object.keys(variant.efforts))}`);
+	let source: string;
+	try {
+		source = fs.readFileSync(path.join(agentDir, "agents", `${name}.md`), "utf8");
+	} catch {
+		throw new Error(`agent ${name} needs agents/${name}.md in the pi agent directory, which is missing or unreadable: run llm-prompts update`);
+	}
+	const excluded = /^excludeTools:(.*)$/m.exec(source);
+	if (!excluded) throw new Error(`agent ${name} needs an excludeTools line in agents/${name}.md: run llm-prompts update`);
+	return { model: `${variant.model}:${thinking}`, role: excluded[1].includes('"write"') ? "reader" : "writer" };
 }
 
 /** A warm fork copies the session, so one over this many tokens of context starts cold with a summary instead. */
@@ -703,6 +735,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 		branch: Type.Optional(Type.String({ description: "Writer or team only: a new branch for its worktree to start on, which it pushes instead of landing on the current branch" })),
 		from: Type.Optional(Type.String({ pattern: "^[a-z0-9-]{1,24}$", description: "Name of a finished fork: run on a new copy of its session, at its model and effort, instead of on this session" })),
 		model: Type.Optional(Type.String({ pattern: "^[A-Za-z0-9][\\w./:@-]*$", description: "Run as a cold worker on this model: provider/id (optionally :thinking) or a tier name such as sol or opus. Any model starts an empty session with no context and no prompt cache from you, so the task must be self-contained" })),
+		agent: Type.Optional(Type.String({ pattern: "^[a-z][\\w-]*(@[\\w.-]+(:[\\w-]+)?)?$", description: "Run as a cold worker of this agent type: <role>, <role>@<alias> or <role>@<alias>:<effort>, such as worker or reasoner@opus:xhigh. It picks the model and, unless role is set, the role. A missing alias or effort is the first installed one. Not with model, from or mode" })),
 		mode: Type.Optional(Type.Literal("cold", { description: "cold, without model or from: start cold on your model with a summary of this session instead of a copy" })),
 	});
 	const forkTool = defineTool({
@@ -786,6 +819,13 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 	const coldTool = {
 		...forkTool,
 		async execute(toolCallId: string, params: Static<typeof forkParams>, signal: AbortSignal | undefined, onUpdate: Parameters<typeof forkTool.execute>[3], ctx: Parameters<typeof forkTool.execute>[4]): Promise<AgentToolResult<unknown>> {
+			if (params.agent !== undefined) {
+				const clash = (["model", "from", "mode"] as const).find((key) => params[key] !== undefined);
+				if (clash) throw new Error(`agent picks the model: drop ${clash}`);
+				const { agent, ...rest } = params;
+				const picked = resolveAgent(agent);
+				return coldTool.execute(toolCallId, { ...rest, model: picked.model, role: params.role ?? picked.role }, signal, onUpdate, ctx);
+			}
 			if (process.env.PI_CONTEXT_CHILD || params.model === undefined || params.from !== undefined || params.mode !== undefined || params.branch !== undefined || params.base !== undefined) return forkTool.execute(toolCallId, params, signal, onUpdate, ctx);
 			const model = resolveModel(params.model);
 			const role = ROLES[params.role ?? "reader"];

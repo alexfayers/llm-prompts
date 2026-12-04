@@ -1412,6 +1412,60 @@ describe("fork tool", () => {
 		});
 	});
 
+	describe("with an agent type", () => {
+		const variants = { worker: { haiku: { model: "prov/haiku", efforts: { low: "low", high: "high" } }, sonnet: { model: "prov/sonnet", efforts: { medium: "med" } } }, reasoner: { opus: { model: "prov/opus", efforts: { high: "high", xhigh: "xhigh" } } } };
+		beforeEach(() => {
+			fs.writeFileSync(path.join(agentDir, "agent-role-variants.json"), JSON.stringify(variants));
+			fs.mkdirSync(path.join(agentDir, "agents"), { recursive: true });
+			fs.writeFileSync(path.join(agentDir, "agents", "worker.md"), '---\nname: worker\nexcludeTools: ["agent"]\n---\n');
+			fs.writeFileSync(path.join(agentDir, "agents", "reasoner.md"), '---\nname: reasoner\nexcludeTools: ["agent", "write", "edit"]\n---\n');
+		});
+		const started = async (agent: string, params: Record<string, unknown> = {}) => {
+			const name = `typed-${registryOf().all().length}`;
+			await fork({ task: "STUB_REPORT", name, agent, target: agentDir, ...params });
+			const run = registryOf().all().find((run) => run.name === name)!;
+			return [run.model, run.role];
+		};
+		const refused = async (params: Record<string, unknown>) => String((await fork({ task: "hi", name: "typed", ...params })).tool);
+
+		test("starts the first alias and effort of a role, as a writer when the role may write", async () => {
+			assert.deepEqual(await started("worker"), ["prov/haiku:low", "writer"]);
+		});
+
+		test("starts the named alias and effort, as a reader when the role excludes write", async () => {
+			assert.deepEqual(await started("reasoner@opus:xhigh"), ["prov/opus:xhigh", "reader"]);
+			assert.deepEqual(await started("worker@sonnet"), ["prov/sonnet:med", "writer"]);
+		});
+
+		test("an explicit role overrides the role of the agent type", async () => {
+			assert.deepEqual(await started("worker@haiku:high", { role: "reader" }), ["prov/haiku:high", "reader"]);
+		});
+
+		test("refuses agent with model or from, and an unknown role, alias or effort", async () => {
+			assert.match(await refused({ agent: "worker", model: "prov/cheap" }), /agent picks the model: drop model/);
+			assert.match(await refused({ agent: "worker", from: "x" }), /agent picks the model: drop from/);
+			assert.match(await refused({ agent: "worker", mode: "cold" }), /agent picks the model: drop mode/);
+			assert.match(await refused({ agent: "nope" }), /unknown agent nope: use one of worker, reasoner/);
+			assert.match(await refused({ agent: "worker@nope" }), /unknown alias nope for worker: use one of haiku, sonnet/);
+			assert.match(await refused({ agent: "worker@haiku:max" }), /unknown effort max for worker@haiku: use one of low, high/);
+		});
+
+		test("refuses when the variants file is missing", async () => {
+			fs.rmSync(path.join(agentDir, "agent-role-variants.json"));
+			assert.match(await refused({ agent: "worker" }), /agent-role-variants\.json.*llm-prompts update/);
+		});
+
+		test("refuses when the role's agent file is missing", async () => {
+			fs.rmSync(path.join(agentDir, "agents", "worker.md"));
+			assert.match(await refused({ agent: "worker" }), /agents\/worker\.md.*llm-prompts update/);
+		});
+
+		test("refuses when the role's agent file has no excludeTools line", async () => {
+			fs.writeFileSync(path.join(agentDir, "agents", "worker.md"), "---\nname: worker\n---\n");
+			assert.match(await refused({ agent: "worker" }), /excludeTools line in agents\/worker\.md.*llm-prompts update/);
+		});
+	});
+
 	describe("as a writer", () => {
 		const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 		useEnv({ PI_CONTEXT_TEST_CMD: "true" });
