@@ -56,6 +56,21 @@ _MODEL_TIERS = ("opus", "sonnet", "haiku")
 _GPT_TIER = re.compile(r"gpt-[\d.]+-(luna|terra|sol|astra)$")
 _PR_OPENED_VIA = ("contribute", "gh")
 _FORK_MODES = ("main", "warm", "cold", "from", "resume")
+_ROLES = "|".join((*(r for r in _SESSION_ROLES if r != "main"), "other"))
+_FORK_SUFFIXES = ("cold", "from")
+_KEPT_FORK = "kept"
+_BUILT_IN_SUBAGENTS = (
+    "general-purpose",
+    "Plan",
+    "statusline-setup",
+    "output-style-setup",
+    "claude-code-guide",
+    "Explore",
+)
+_AGENT_CODE = re.compile(
+    rf"fork:({_ROLES}){''.join(f'(:{s})?' for s in _FORK_SUFFIXES)}"
+    rf"|fork_resume:({_ROLES}|{_KEPT_FORK})|spawn_agent|{'|'.join(_BUILT_IN_SUBAGENTS)}"
+)
 _CONTRIBUTE_SUBCOMMANDS = ("list", "sync", "ready", "update", "check-body")
 _FRONTENDS = ("claude-code", "codex", "kiro", "pi", "antigravity", "opencode")
 _SESSION_START_SOURCES = {
@@ -317,6 +332,8 @@ def send_session_end(frontend: str, counts: dict[str, dict[str, int]]) -> None:
     prompts, plugins = _public_names()
 
     def public_key(kind: str, name: str) -> str:
+        if kind == "agents" and _AGENT_CODE.fullmatch(name):
+            return name
         if kind in ("blocks", "plugins"):
             return name if name.partition(":")[0] in plugins else "other"
         bare = name.rpartition(":")[2]

@@ -1278,6 +1278,35 @@ def test_a_session_end_names_only_public_prompts_and_plugins(
     }
 
 
+@pytest.mark.parametrize(
+    ("agent", "sent"),
+    [
+        *[
+            (code, code)
+            for code in (
+                *("fork:reader", "fork:team:cold", "fork:writer:from"),
+                *("fork:writer:cold:from", "fork_resume:team", "spawn_agent"),
+                *("fork:other", "fork_resume:other", "fork_resume:kept"),
+                *("general-purpose", "Plan", "statusline-setup", "output-style-setup"),
+                *("claude-code-guide", "Explore"),
+            )
+        ],
+        ("fork:acme-secret-fork", "other"),
+        ("fork:reader:acme", "other"),
+        ("fork_resume:acme-secret-fork", "other"),
+    ],
+)
+def test_a_session_end_names_only_fixed_agent_codes(
+    telemetry_popen: MagicMock, isolated_config_dir: Path, agent: str, sent: str
+) -> None:
+    _fresh_record(isolated_config_dir)
+
+    telemetry.send_session_end("pi", {"agents": {agent: 2}})
+
+    [event] = _events(telemetry_popen)
+    assert event["properties"]["agents"] == {sent: 2}
+
+
 def test_a_session_end_names_only_public_overlay_skills(
     telemetry_popen: MagicMock,
     isolated_config_dir: Path,
