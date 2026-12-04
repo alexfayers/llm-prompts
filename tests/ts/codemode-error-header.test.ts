@@ -44,6 +44,15 @@ for (const [label, code] of [
 	});
 }
 
+test("an MCP result with isError rejects with its text", async () => {
+	const mcp = async (isError: boolean) => ({ isError, content: [text("Entity 'x' not found")] });
+	const input = { code: "return Promise.allSettled([tools.mcp__m__get(true), tools.mcp__m__get(false)])" };
+	await ext.fire("tool_call", { toolName: "codemode", input });
+	const [failed, ok] = (await new AsyncFunction("tools", input.code)({ mcp__m__get: mcp })) as PromiseSettledResult<unknown>[];
+	assert.equal(failed.status === "rejected" && failed.reason.message, "Entity 'x' not found");
+	assert.deepEqual(ok, { status: "fulfilled", value: await mcp(false) });
+});
+
 const UNDEFINED_READ = "TypeError: Cannot read properties of undefined (reading 'slice')";
 const READ_ACTIONS = { name: "mcp__docs__ReadActions", parameters: { properties: { action: {}, stage: {} }, required: ["action"] } };
 const VALIDATION = 'Error: Validation failed for tool "mcp__docs__ReadActions":\n  - stage: bad';

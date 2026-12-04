@@ -1,4 +1,5 @@
-// Puts the first error line of a failed codemode script into the result header and makes reading a missing tool give undefined.
+// Puts the first error line of a failed codemode script into the result header, makes reading a missing tool give undefined,
+// and makes an MCP call whose result has isError reject with the result's text.
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 const FAILED_HEADER = "Script failed";
@@ -13,7 +14,8 @@ const HINTS = [
 
 const OPTIONS_PREFIX = "// @options:";
 const DIRECTIVE_PROLOGUE = /^(?:\s*(?:\/\/[^\n]*\n\s*)*(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')[ \t]*;)*/;
-const SHADOW_TOOLS = ';tools=new Proxy(tools,{get:(t,p)=>typeof p!=="string"||p in t?t[p]:void 0});';
+const MCP_REJECT = 'async(a)=>{const r=await f.call(t,a);if(r?.isError!==true)return r;throw new Error((r.content??[]).filter(c=>c.text).map(c=>c.text).join("\\n")||p+" failed")}';
+const SHADOW_TOOLS = `;tools=new Proxy(tools,{get:(t,p)=>{if(typeof p!=="string")return t[p];if(!(p in t))return void 0;const f=t[p];return p.startsWith("mcp__")&&typeof f==="function"?${MCP_REJECT}:f}});`;
 
 type Block = { type: string; text?: string };
 type ToolInfo = { name: string; parameters?: { properties?: Record<string, unknown>; required?: string[] } };
