@@ -29,7 +29,7 @@ Chat replies MAY give the how or why where the user wants it.
 
 # Report substance before outcome
 
-At a milestone only - work finished, change committed, task done; not a question, ack or progress note.
+At a milestone only - work finished, change committed, task done. Not a question, ack or progress note.
 This governs the HIGH-LEVEL framing, not the detail: a report on a specific edit still names what it changed.
 
 MUST open with ONE plain sentence: what you did and how.

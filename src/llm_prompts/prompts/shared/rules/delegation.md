@@ -10,7 +10,7 @@ targets: claude-code, pi
 {% if AGENT == "pi" %}
 - SHOULD run mechanical, lookup or review work as a cold worker (`fork` + its tier's `agent`, else `model`), judgment as a warm fork.
 {% else %}
-- SHOULD match {{TOOL_AGENT}}'s `model` to the work; name one only for expected follow-up, e.g. a foreseeable-blocker stop (size/lint gate, permission denial, build slot).
+- SHOULD match {{TOOL_AGENT}}'s `model` to the work. Name one only for expected follow-up, e.g. a foreseeable-blocker stop (size/lint gate, permission denial, build slot).
 {% endif %}
 {% if AGENT == "pi" %}
   - By job, the cheapest fitting installed tier, escalating on evidence.
@@ -20,15 +20,15 @@ targets: claude-code, pi
 {% else %}
   - **Opus** - design, architecture, root-cause work, debugging, planning, synthesis.
   - **Sonnet** - parallel mechanical work Opus decided: edit pattern, bounded search.
-  - **Haiku** - a lookup, exact change, known shell recipe. Judgment, not file count, sets tier; never real reasoning.
+  - **Haiku** - a lookup, exact change, known shell recipe. Judgment, not file count, sets tier. Never real reasoning.
 {% endif %}
 {% if AGENT == "pi" %}
 - A known target (file, symbol, doc) is a trivial lookup: read it yourself or `fork` a cold worker if cheaper. MUST NOT let it become "find out about X". 2+ units: one `fork` each.
 - MUST start, resume or steer 2+ forks in one codemode script and read their results in one.
 - A fork commits that dimension: MUST NOT resume reads on it or reread its report.
 {% else %}
-- A known target (file, symbol, doc) is a trivial lookup: SHOULD go to Haiku, or read it yourself if cheaper; MUST NOT let it become "find out about X". 2+ units go to `coordinator`.
-- A spawn commits that dimension: MUST NOT resume reads on it or re-read its report; `SendMessage` instead.
+- A known target (file, symbol, doc) is a trivial lookup: SHOULD go to Haiku, or read it yourself if cheaper. MUST NOT let it become "find out about X". 2+ units go to `coordinator`.
+- A spawn commits that dimension: MUST NOT resume reads on it or re-read its report. `SendMessage` instead.
 {% endif %}
 - Design/editor agents MUST NOT run tests.
 
@@ -42,9 +42,9 @@ targets: claude-code, pi
 - A cold worker starts with an empty session: its `task` MUST carry every binding constraint.
 {% else %}
 - MUST use only named tiers, passing the installed `<tier>-<model>-<effort>` name, never the bare tier - `reasoner` (Opus, holds `{{TOOL_AGENT}}`), `worker` (mechanical),
-  `surveyor` (read-only), `coordinator` (breakdown, `Explore`-only `{{TOOL_AGENT}}`); never `general-purpose`.
+  `surveyor` (read-only), `coordinator` (breakdown, `Explore`-only `{{TOOL_AGENT}}`). Never `general-purpose`.
 - `Explore`/`Plan` inherit no rules: their prompt MUST carry every binding constraint. SHOULD prefer `Explore` to `surveyor` for bounded read-only search.
-- Only main spawns a NAMED teammate; roster is flat. `reasoner` MAY fan out unnamed subagents (may recurse), `coordinator` unnamed `Explore` only; else report to `coordinator` for the AGENT REQUEST.
+- Only main spawns a NAMED teammate. Roster is flat. `reasoner` MAY fan out unnamed subagents (may recurse), `coordinator` unnamed `Explore` only. Else report to `coordinator` for the AGENT REQUEST.
 {% endif %}
 
 ## Spawn prompt contract
@@ -61,14 +61,14 @@ State derivable mechanics only if risky or ambiguous.{% if AGENT != "pi" %} `Sen
 {% endif %}Every {% if AGENT == "pi" %}cold worker's {% endif %}spawn prompt MUST specify:
 
 {% if AGENT == "pi" %}
-- the memory/MCP facts it needs;
+- the memory/MCP facts it needs.
 {% endif %}
-- source order - memory, local checkout, internal/official docs, public web last - report back if unanswered, never widen;
-- for a tracked task (memory `task/`, plan slice, ticket): its recorded decisions, and that new ones come back in the report, never to memory;
-- the scope boundary it MUST NOT cross - remote/live systems: read-only, naming disallowed mutations and whether it may push;
-- where the user or another session edits the same files: its own paths, and that it MUST NOT touch or repair others, even half-written;
-- lint/format/test conventions: package config outranks memory/global preferences - MUST match the file edited;
-- where the prompt pins a shape (signature, return type, format) and says match a sibling, MUST reconcile them;
+- source order - memory, local checkout, internal/official docs, public web last - report back if unanswered, never widen.
+- for a tracked task (memory `task/`, plan slice, ticket): its recorded decisions, and that new ones come back in the report, never to memory.
+- the scope boundary it MUST NOT cross - remote/live systems: read-only, naming disallowed mutations and whether it may push.
+- where the user or another session edits the same files: its own paths, and that it MUST NOT touch or repair others, even half-written.
+- lint/format/test conventions: package config outranks memory/global preferences - MUST match the file edited.
+- where the prompt pins a shape (signature, return type, format) and says match a sibling, MUST reconcile them.
 - for code/prose, the output-size limit - minimal diff, no unrequested comments/refactors/reformatting, terse report.
 - for a UI/visual change: coding.md's rendered check, reported as seen - MUST NOT accept "done" from a test pass or "folded into another slice".
 - for a shell-restricted delegate: name {% if AGENT == "pi" %}`read`/`grep`/`find`{% else %}Read/Grep/Glob{% endif %} to investigate, and exactly which command it MAY run -
@@ -77,7 +77,7 @@ State derivable mechanics only if risky or ambiguous.{% if AGENT != "pi" %} `Sen
 
 ## Parallelise by default
 
-- SHOULD parallelise decomposable work, design/research too; serial only if a step needs prior output.
+- SHOULD parallelise decomposable work, design/research too. Serial only if a step needs prior output.
 - On open design questions, SHOULD send a few {% if AGENT == "pi" %}judgment{% else %}Opus{% endif %} delegates on different angles and synthesize.
 
 {% if AGENT == "pi" %}
@@ -95,10 +95,10 @@ State derivable mechanics only if risky or ambiguous.{% if AGENT != "pi" %} `Sen
 {% else %}
 - Unset, a delegate inherits the spawner's effort: a mechanical Sonnet/Haiku SHOULD run `low`/`medium`.
 {% endif %}
-- Within {% if AGENT == "pi" %}judgment{% else %}Opus{% endif %}: a quick or two-option call is `medium`; `high`/`xhigh` only for architecture, hard root cause, cross-source synthesis.
+- Within {% if AGENT == "pi" %}judgment{% else %}Opus{% endif %}: a quick or two-option call is `medium`. `high`/`xhigh` only for architecture, hard root cause, cross-source synthesis.
 {% if AGENT != "pi" %}
-- `{{TOOL_AGENT}}` has no `effort` param - a delegate runs at its `subagent_type`'s pin{% if TOOL_WORKFLOW %};
-  `{{TOOL_WORKFLOW}}`'s `agent()` takes `opts.effort`{% endif %}.
+- `{{TOOL_AGENT}}` has no `effort` param - a delegate runs at its `subagent_type`'s pin.{% if TOOL_WORKFLOW %}
+  `{{TOOL_WORKFLOW}}`'s `agent()` takes `opts.effort`.{% endif %}
 {% endif %}
 
 ## Escalation and waiting
@@ -106,9 +106,9 @@ State derivable mechanics only if risky or ambiguous.{% if AGENT != "pi" %} `Sen
 - A delegate stuck on ambiguity or needing a user preference SHOULD escalate.
 - MUST stop a review loop per `pr-review`'s `review-loop.md`.
 - A delegate whose work outgrows its estimate (steps/files/phases) MUST stop and escalate to its owner, noting more agents may help.
-- MUST NOT idle-wait on a background agent/command, `sleep` or placeholder - completion wakes you; work or end turn.{% if AGENT != "pi" %} Exception: while any delegate runs,
+- MUST NOT idle-wait on a background agent/command, `sleep` or placeholder - completion wakes you. Work or end turn.{% if AGENT != "pi" %} Exception: while any delegate runs,
   MUST keep ONE background `sleep 300` armed per session. On firing, MUST `SendMessage` each delegate silent since arming for status, then re-arm.{% endif +%}
 {% if AGENT != "pi" %}
 - A mid-turn message is ignored: wait or re-verify. Once idle, `SendMessage` resumes a NAMED delegate - ask for a missing/truncated section, not re-derive.
-- A resend returns a SUMMARY; read its transcript `.jsonl` under `subagents/` - MUST NOT re-ask/re-run.
+- A resend returns a SUMMARY. Read its transcript `.jsonl` under `subagents/` - MUST NOT re-ask/re-run.
 {% endif %}

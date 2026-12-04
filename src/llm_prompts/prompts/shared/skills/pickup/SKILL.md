@@ -36,7 +36,7 @@ MUST instead make that one call a subagent spawn ({% if AGENT == "pi" %}`fork`{%
 {% endif %}
 
 Only fall back to the `handoff` skill's write flow if the user's wording is
-actually about ending *this* session or handing off to someone else - if in
+about ending *this* session or handing off to someone else - if in
 doubt, treat "do the handoff" for an already-existing doc as an instruction to
 act on it, not to verify or rewrite it.
 

@@ -54,7 +54,7 @@ codex exec -p {{CODEX_REVIEW_PROFILE}} -s read-only --skip-git-repo-check "<adve
 MUST NOT use `codex exec review`: its diff-selection flags (e.g. `--base`) are mutually exclusive with a custom prompt in current codex versions,
 so it cannot carry an adversarial framing alongside a diff. The generic form always composes with any prompt, regardless of the content's source.
 
-`-s read-only` keeps codex from writing anything; `--skip-git-repo-check` lets it run from any cwd. MUST NOT pass `-m` unless the user asks for a specific model - use codex's default.
+`-s read-only` keeps codex from writing anything. `--skip-git-repo-check` lets it run from any cwd. MUST NOT pass `-m` unless the user asks for a specific model - use codex's default.
 
 MUST pipe large content (a diff, a long plan) via stdin, not an arg, to avoid `ARG_MAX`:
 
@@ -78,10 +78,10 @@ codex exec -p {{CODEX_REVIEW_PROFILE}} -s read-only --skip-git-repo-check "Use y
 - Where the reviewer disagrees with your view, MUST present both to the user - MUST NOT silently pick a side.
 {% if AGENT != "pi" %}
 - MUST read codex's stdout directly. MUST NOT use `-o <file>`.
-- Codex has its own auth/config under `~/.codex`. On an auth failure, MUST tell the user to run `codex login`; MUST NOT swallow the error.
+- Codex has its own auth/config under `~/.codex`. On an auth failure, MUST tell the user to run `codex login`. MUST NOT swallow the error.
 - MUST NOT use `--dangerously-bypass-approvals-and-sandbox`, `-s workspace-write`, or `-s danger-full-access`.
 {% endif %}
-- A review can take a while; MUST fire a notification when it finishes, per the notify rule.
+- A review can take a while. MUST fire a notification when it finishes, per the notify rule.
 
 ## Relationship to other skills
 

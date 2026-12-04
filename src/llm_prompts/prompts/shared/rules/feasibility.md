@@ -7,7 +7,7 @@ targets: claude-code, pi
 
 - Before investing in a design, SHOULD state the mechanism the request depends on and confirm it can deliver the goal.
 - MUST surface a constraint fatal to the approach rather than carry it forward.
-- SHOULD distinguish "can this do X" from "can it do a related-but-different Y"; favour the user's instinct over the plan.
+- SHOULD distinguish "can this do X" from "can it do a related-but-different Y". Favour the user's instinct over the plan.
 - Before rejecting a mechanism, SHOULD check whether you narrowed the goal it was judged against, and re-read the user's literal words on pushback.
 - SHOULD NOT build a fix for an unmeasured problem - confirm the gap is real, or measure it cheaply first.
 - Where an existing mechanism falls short of the goal, MUST find why before proposing a new mechanism or asking the user to accept the gap.

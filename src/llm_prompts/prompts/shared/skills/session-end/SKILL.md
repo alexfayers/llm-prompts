@@ -39,7 +39,7 @@ Before you end the session or {{TOOL_COMPLETE}}, work through this checklist:
    | <project> | TODO | <file>:<line> | <text> |
    ```
 
-   Append bracketed tags only when they apply. Render a positive vote_score as star symbols (e.g. ★3) after the task name.
+   Append bracketed tags only when they apply. Render a positive vote_score as star symbols (e.g. `★3`) after the task name.
 
 5. **Hand off remaining work (conditional).**
    If incomplete work in this project or directly related remains (`in-progress` tasks, related `planned` tasks{% if AGENT != "pi" %},
