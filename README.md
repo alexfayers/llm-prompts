@@ -206,7 +206,7 @@
 | tests/test\_settings.py                                                  |      110 |        0 |    100% |           |
 | tests/test\_settings\_app.py                                             |      344 |        0 |    100% |           |
 | tests/test\_setup.py                                                     |      645 |        0 |    100% |           |
-| tests/test\_shared\_tool\_paths.py                                       |       64 |        0 |    100% |           |
+| tests/test\_shared\_tool\_paths.py                                       |       66 |        0 |    100% |           |
 | tests/test\_shell\_rules.py                                              |       61 |        0 |    100% |           |
 | tests/test\_size\_guard.py                                               |      168 |        0 |    100% |           |
 | tests/test\_size\_report.py                                              |      254 |        0 |    100% |           |
@@ -226,7 +226,7 @@
 | tests/watch/test\_runner.py                                              |      120 |        0 |    100% |           |
 | tests/watch/test\_watch\_cli.py                                          |       57 |        0 |    100% |           |
 | tests/worker\_share.py                                                   |       54 |        1 |     98% |        21 |
-| **TOTAL**                                                                | **44493** |  **793** | **98%** |           |
+| **TOTAL**                                                                | **44495** |  **793** | **98%** |           |
 
 
 ## Setup coverage badge
