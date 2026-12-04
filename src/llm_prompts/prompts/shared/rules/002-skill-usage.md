@@ -53,7 +53,8 @@ MUST NOT re-verify claims the handoff or memory already states as fact.
 
 ## AFK
 
-When the user says they are away (AFK, overnight, or leaving work running), you **MUST** use the `afk` skill first. A subagent MUST NOT run `afk`.
+When the user says they are away (AFK, overnight, or leaving work running), you **MUST** use the `afk` skill first and keep following it until the user says they are back.
+A subagent MUST NOT run `afk`.
 
 ## llm-prompts
 
