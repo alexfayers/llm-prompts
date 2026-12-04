@@ -8,7 +8,7 @@ import { useEnv } from "./helpers.ts";
 import { openAsks } from "../../src/llm_prompts/prompts/pi/extensions/pending-asks.ts";
 import { Background, RECENT_RUNS_KEPT, registerBackgroundHooks, renderResults, Slots, TEAM_LIMIT_ERROR } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/background.ts";
 import { LiveView } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/live-view.ts";
-import { Registry, type Run } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/registry.ts";
+import { AUTO_RESUME_LIMIT, canResume, Registry, type Run } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/registry.ts";
 
 const run = (id: string, patch: Partial<Run> = {}): Run => ({ id, name: id, role: "reader", state: "running", task: "t", startedAt: 1, ...patch });
 const done = (code = "done") => ({ state: "done" as const, outcome: code, ref: "rc" });
@@ -105,11 +105,47 @@ describe("Background", () => {
 	});
 
 	test("steers before the child is attached are held and passed on in order when it is", async () => {
-		assert.equal(await background.steer("a", "one"), "held the message for fork a until it starts. A reload before then drops it.");
+		assert.equal(await background.steer("a", "one"), "held the message for fork a until it starts.");
 		await background.steer("a", "two");
 		const steered: string[] = [];
 		background.attach("a", { steer: async (text) => void steered.push(text), watch: () => () => undefined });
 		assert.deepEqual(steered, ["one", "two"]);
+	});
+
+	test("held steers stay in the run while the child holds its first prompt, and clear once it takes it", async () => {
+		await background.steer("a", "one");
+		let take!: () => void;
+		const child = { holding: true, taken: new Promise<void>((resolve) => (take = resolve)), steer: async () => undefined, watch: () => () => undefined };
+		background.attach("a", child);
+		assert.equal(await background.steer("a", "two"), "held the message for fork a until it starts.");
+		await Promise.resolve();
+		assert.deepEqual(registry.get("a")?.held, ["one", "two"]);
+		child.holding = false;
+		take();
+		await child.taken;
+		await Promise.resolve();
+		assert.equal(registry.get("a")?.held, undefined);
+	});
+
+	test("held steers are kept in the run, so the session after a reload passes them on", async () => {
+		await background.steer("a", "one");
+		assert.deepEqual(registry.get("a")?.held, ["one"]);
+		const steered: string[] = [];
+		new Background({ sendMessage: () => undefined, appendEntry: () => undefined }, registry).attach("a", { steer: async (text) => void steered.push(text), watch: () => () => undefined });
+		assert.deepEqual(steered, ["one"]);
+	});
+
+	test("the first reply of a child clears its run's automatic resume count", () => {
+		registry.update("a", { autoResumes: 2 });
+		let listener: ((record: any) => void) | undefined;
+		background.attach("a", { steer: async () => undefined, watch: (watcher) => ((listener = watcher), () => (listener = undefined)) });
+		listener!({ type: "message_end", message: { role: "user" } });
+		assert.equal(registry.get("a")?.autoResumes, 2);
+		for (const stopReason of ["error", "aborted"]) listener!({ type: "message_end", message: { role: "assistant", stopReason } });
+		assert.equal(registry.get("a")?.autoResumes, 2);
+		listener!({ type: "message_end", message: { role: "assistant" } });
+		assert.equal(registry.get("a")?.autoResumes, undefined);
+		assert.equal(listener, undefined);
 	});
 
 	test("finish and cancel name the held steers that the run did not take", async () => {
@@ -406,21 +442,65 @@ describe("hooks", () => {
 		assert.deepEqual(sent.map(([message]) => message.content), ["[fork w lost] a /reload ended it before it finished. Its worktree /wt/w is kept. Task: t"]);
 	});
 
-	test("a run that reload_now's reload ended and can resume is not reported as lost", () => {
+	for (const [ended, reason] of [["reload", "reload"], ["quit", "startup"], ["quit", "resume"], [undefined, "startup"]] as const)
+		test(`a run that can resume is not reported as lost when ${ended ?? "a crash"} ends its session and ${reason} starts the next`, () => {
+			const files = fs.mkdtempSync(path.join(os.tmpdir(), "resume-"));
+			fs.writeFileSync(path.join(files, "seed.jsonl"), "");
+			handlers.session_start({ reason: "startup" }, session());
+			registry.start(run("w", { files }));
+			appended = [];
+			if (ended) handlers.session_shutdown({ reason: ended }, ctx());
+			else registry.update("w", {});
+			sent = [];
+			handlers.session_start({ reason }, session(...appended.map(([, data]) => data)));
+			assert.deepEqual(sent, []);
+		});
+
+	test("a run that can resume is reported as lost after a new or forked session, or past the automatic resume limit", () => {
+		const files = fs.mkdtempSync(path.join(os.tmpdir(), "resume-"));
+		fs.writeFileSync(path.join(files, "seed.jsonl"), "");
+		const lost = run("w", { files, endedBy: "reload" });
+		for (const reason of ["new", "fork"]) {
+			sent = [];
+			handlers.session_start({ reason }, session(lost));
+			assert.equal(sent.length, 1);
+		}
+		sent = [];
+		handlers.session_start({ reason: "reload" }, session({ ...lost, autoResumes: AUTO_RESUME_LIMIT }));
+		assert.deepEqual(sent.map(([message]) => message.content), [`[fork w lost] a /reload ended it before it finished. It stopped resuming by itself after ${AUTO_RESUME_LIMIT} tries without a reply. fork_resume w continues it. Task: t`]);
+	});
+
+	test("a steer held while the child holds its first prompt reaches the child of the next session", async () => {
 		const files = fs.mkdtempSync(path.join(os.tmpdir(), "resume-"));
 		fs.writeFileSync(path.join(files, "seed.jsonl"), "");
 		handlers.session_start({ reason: "startup" }, session());
 		registry.start(run("w", { files }));
-		appended = [];
-		handlers.session_shutdown({ reason: "reload" }, ctx());
-		sent = [];
-		(globalThis as any)[Symbol.for("llm-prompts.reload-now.requested")] = true;
-		try {
-			handlers.session_start({ reason: "reload" }, session(...appended.map(([, data]) => data)));
-		} finally {
-			delete (globalThis as any)[Symbol.for("llm-prompts.reload-now.requested")];
-		}
-		assert.deepEqual(sent, []);
+		background.attach("w", { holding: true, steer: async () => undefined, watch: () => () => undefined });
+		await background.steer("w", "one");
+		await handlers.session_shutdown({ reason: "reload" }, ctx());
+		const saved = appended.map(([, data]) => data);
+		boot();
+		handlers.session_start({ reason: "reload" }, session(...saved));
+		registry.update("w", { state: "running" });
+		const steered: string[] = [];
+		background.attach("w", { steer: async (text) => void steered.push(text), watch: () => () => undefined });
+		assert.deepEqual(steered, ["one"]);
+	});
+
+	test("a run another live pi process still runs is noted as running there, not saved or restored as lost", () => {
+		const files = fs.mkdtempSync(path.join(os.tmpdir(), "resume-"));
+		fs.writeFileSync(path.join(files, "seed.jsonl"), "");
+		handlers.session_start({ reason: "startup" }, session(run("w", { files, pid: process.ppid })));
+		assert.deepEqual(sent.map(([message]) => message.content), [`fork w is running in pid ${process.ppid}.`]);
+		assert.deepEqual(appended, []);
+		assert.deepEqual(registry.takeRestored(), []);
+		assert.equal(canResume({ ...registry.get("w")!, state: "lost" }), false);
+	});
+
+	test("finishing a run clears its automatic resume count", () => {
+		registry.start(run("w", { autoResumes: 2 }));
+		background.finish(ctx(), "w", done(), "OUTCOME done ref:rc");
+		assert.equal(registry.get("w")?.autoResumes, undefined);
 	});
 
 	test("shutdown marks the live runs lost without saving that, so the next session reports them", () => {

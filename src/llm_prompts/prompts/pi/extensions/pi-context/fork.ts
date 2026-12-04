@@ -16,7 +16,7 @@ import { describeMain, LEAD_PREFIX_FILE, narrowBridge, readBridgeConfig, serveBr
 import { createWorktree, dropIfClean, gitOut, land, restoreWorktree, resumeWorktree, type Event, type Landing, type Worktree } from "./merge.ts";
 import { checkReadMcp, COLD_CARD, declaredRole, delegateRulesFile, expandHome, forwardCall, isTeam, readHandshake, readOnlyMcp, ROLES, withReadMcp, WRITER_RULES, type ReadMcp, type Role } from "./roles.ts";
 import { findModel, tokens } from "./live-view.ts";
-import { cacheLeftMs, cacheRetentionOf, cacheText, canResume, FINISHED, isLive, isOwnRun, mainToolsContext, MEMBERS_FILE, recordMainTools, registryOf, reloadRequested, sessionFileOf, type ForkMode, type Run, type RunState } from "./registry.ts";
+import { autoResumes, cacheLeftMs, cacheRetentionOf, cacheText, canResume, FINISHED, isLive, isOwnRun, mainToolsContext, MEMBERS_FILE, recordMainTools, registryOf, runsElsewhere, sessionFileOf, type ForkMode, type Run, type RunState } from "./registry.ts";
 import type { ForkLimits } from "./cap.ts";
 import { RpcChild, type Turn, type UiAnswer, type UiRequest } from "./runner.ts";
 import { retainSession } from "./usage-sessions.ts";
@@ -962,6 +962,8 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 			if (params.task !== undefined) return continueRun(ctx, params.name, params.task, toolCallId, params.role === "writer");
 			const resumable = registry.all().filter(canResume);
 			const run = resumable.filter((candidate) => candidate.name === params.name).at(-1);
+			const elsewhere = run ? undefined : registry.all().filter((candidate) => candidate.name === params.name && candidate.state === "lost" && runsElsewhere(candidate)).at(-1);
+			if (elsewhere) throw new Error(`fork ${params.name} is running in pid ${elsewhere.pid}, so resuming it here would start a second copy`);
 			if (!run?.files) throw new Error(`no lost fork ${params.name} to resume. Resumable: ${resumable.map((candidate) => candidate.name).join(", ") || "none"}`);
 			await resumeRun(ctx, { ...run, files: run.files }, toolCallId);
 			return { content: [{ type: "text", text: `resumed fork ${run.name} (background)` }], details: { name: run.name, runId: run.id } };
@@ -984,14 +986,27 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 		},
 	});
 
+	const resuming = new Set<string>();
 	pi.on("session_shutdown", () => recordMainTools(undefined));
 	pi.on("session_start", async (event, ctx) => {
-		if ((process.env.PI_CONTEXT_CHILD && !isTeam()) || event.reason !== "reload" || !reloadRequested()) return;
+		if (process.env.PI_CONTEXT_CHILD && !isTeam()) return;
 		const resumed: string[] = [];
-		for (const run of registry.all().filter((candidate) => isOwnRun(candidate) && candidate.endedBy === "reload" && canResume(candidate))) {
-			await resumeRun(ctx as ExtensionToolContext, { ...run, files: run.files! }, `reload-${run.id}`, true);
-			resumed.push(run.name);
+		const failed: string[] = [];
+		for (const id of registry.takeRestored()) {
+			const run = registry.get(id);
+			if (!run || resuming.has(id) || !autoResumes(run, event.reason)) continue;
+			resuming.add(run.id);
+			if (!run.queued) registry.update(run.id, { autoResumes: (run.autoResumes ?? 0) + 1 });
+			try {
+				await resumeRun(ctx as ExtensionToolContext, { ...run, files: run.files! }, `reload-${run.id}`, true);
+				resumed.push(run.name);
+			} catch (error) {
+				failed.push(`${run.name} (${error instanceof Error ? error.message : String(error)})`);
+			} finally {
+				resuming.delete(run.id);
+			}
 		}
+		if (failed.length) pi.sendMessage({ customType: RESULTS_TYPE, content: `could not resume lost forks: ${failed.join(", ")}. fork_resume continues each.`, display: true }, { deliverAs: "nextTurn" });
 		if (resumed.length) pi.sendMessage({ customType: RESULTS_TYPE, content: `resumed forks: ${resumed.join(", ")}`, display: true }, { deliverAs: "nextTurn" });
 	});
 }

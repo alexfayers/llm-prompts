@@ -100,6 +100,9 @@ export class RpcChild {
 	private early: string[] | undefined = [];
 	/** The held steering messages that the child did not take. */
 	private unsent: string[] = [];
+	private markTaken!: () => void;
+	/** Settles once the child has been sent its first prompt and the steering messages held for it. */
+	readonly taken = new Promise<void>((resolve) => (this.markTaken = resolve));
 	private onRecord: ((record: Message) => void) | undefined;
 	private watchers = new Set<(record: Message) => void>();
 
@@ -235,6 +238,7 @@ export class RpcChild {
 		const taken = accepted.success && accepted.data?.disposition !== "handled";
 		for (const message of this.early ?? []) if (!taken || !(await this.request({ type: "steer", message })).success) this.unsent.push(message);
 		this.early = undefined;
+		this.markTaken();
 		if (!accepted.success) return failedTurn(accepted.error ?? this.endReason());
 		if (accepted.data?.disposition === "handled") return { text: "", usage };
 		await Promise.race([settled, this.exited]);
