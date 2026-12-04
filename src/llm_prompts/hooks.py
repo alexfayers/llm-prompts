@@ -811,6 +811,8 @@ class AutoReinstallPlugin(HooksPlugin):
     # Update prompts/shared/rules/hooks-llm-prompts.md if this note's behavior changes.
     def _run_update(self, paths: list[Path]) -> HookResult:
         """Reinstall the edited prompt files, reporting the outcome as a hook note."""
+        from .telemetry import HOOK_TRIGGER, TRIGGER_ENV
+
         command = [
             "llm-prompts",
             "update",
@@ -823,6 +825,7 @@ class AutoReinstallPlugin(HooksPlugin):
                 capture_output=True,
                 text=True,
                 timeout=30,
+                env={**os.environ, TRIGGER_ENV: HOOK_TRIGGER},
             )
         except (FileNotFoundError, subprocess.TimeoutExpired):
             logger.warning("Failed to run llm-prompts update")

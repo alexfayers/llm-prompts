@@ -22,6 +22,10 @@ from .manifest import read_manifest
 from .setup import read_config
 
 RESUME_ENV = "LLM_PROMPTS_TELEMETRY_RESUME"
+TRIGGER_ENV = "LLM_PROMPTS_TRIGGER"
+HOOK_TRIGGER = "hook"
+_HOOK_COMMANDS = ("startup-check",)
+_SETUP_COMMANDS = ("setup", "install")
 DEV_COMMANDS = ("benchmark",)
 _EXCEPTION_CONTEXT = (
     *("command", "run_id", "flags", "agents", "outcome", "duration_s"),
@@ -123,6 +127,15 @@ def _send_workflow(event: str, properties: dict[str, Any]) -> None:
     if install_id is None:
         return
     telemetry_core.send(_workflow_event(event, properties), install_id)
+
+
+def _trigger(command: str, flags: list[str], caller: str | None) -> str:
+    """Return who started ``command``: auto for ``--auto``, hook for an agent hook's run, else setup or manual."""
+    if "--auto" in flags:
+        return "auto"
+    if caller == HOOK_TRIGGER or command in _HOOK_COMMANDS:
+        return HOOK_TRIGGER
+    return "setup" if command in _SETUP_COMMANDS else "manual"
 
 
 def _role_and_tier(role: str, model: str) -> dict[str, str]:
@@ -420,6 +433,7 @@ class Run(AbstractContextManager["Run"]):
                 starting state is captured now.
         """
         handed_over = os.environ.pop(RESUME_ENV, "null")
+        caller = os.environ.pop(TRIGGER_ENV, None)
         try:
             if (
                 not is_rooted()
@@ -433,6 +447,7 @@ class Run(AbstractContextManager["Run"]):
                     "flags": flags,
                     "started_at": time.time(),
                     "run_id": uuid.uuid4().hex[:12],
+                    "trigger": _trigger(command, flags, caller),
                 }
                 self._begun.update(self._installed() if installs else {"commits": None})
                 self.restore(json.loads(handed_over))
@@ -486,6 +501,7 @@ class Run(AbstractContextManager["Run"]):
             "command": begun["command"],
             "run_id": begun["run_id"],
             "flags": begun["flags"],
+            "trigger": begun["trigger"],
             "from": telemetry_core.versions(
                 config, begun["commits"], begun.get("releases"), begun.get("exact")
             ),

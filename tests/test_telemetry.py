@@ -120,7 +120,7 @@ def test_event_carries_only_allowlisted_properties(
     assert set(properties) == {
         *("command", "from", "to", "agents", "overlay_count", "overlays", "outcome"),
         *("exit_reason", "auto_update", "auto_update_held", "check_failed_source"),
-        *("subcommand",),
+        *("subcommand", "trigger"),
         *("pi_failed", "error_kind", "run_id", "stages"),
         *("flags", "duration_s", "os", "python", "schema", "$process_person_profile"),
     }
@@ -618,6 +618,33 @@ def test_the_event_lists_sorted_flag_names_and_never_their_values(
     flags = _props(telemetry_popen)["flags"]
     assert flags == ["--agent-config", "--no-update", "-v"]
     assert "synthetic" not in json.dumps(_props(telemetry_popen))
+
+
+@pytest.mark.usefixtures("stubbed_cli")
+@pytest.mark.parametrize(
+    ("argv", "started_by", "trigger"),
+    [
+        (["update"], None, "manual"),
+        (["update"], "hook", "hook"),
+        (["update"], "auto", "manual"),
+        (["update"], "acme-caller", "manual"),
+        (["setup"], None, "setup"),
+    ],
+)
+def test_command_run_reports_who_started_it(
+    telemetry_popen: MagicMock,
+    monkeypatch: pytest.MonkeyPatch,
+    argv: list[str],
+    started_by: str | None,
+    trigger: str,
+) -> None:
+    if started_by is not None:
+        monkeypatch.setenv(telemetry.TRIGGER_ENV, started_by)
+
+    _main(*argv)
+
+    assert _props(telemetry_popen)["trigger"] == trigger
+    assert telemetry.TRIGGER_ENV not in os.environ
 
 
 @pytest.mark.usefixtures("stubbed_cli")
