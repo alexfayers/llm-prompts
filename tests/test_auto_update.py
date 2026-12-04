@@ -290,6 +290,7 @@ def test_a_run_blocked_after_taking_the_lock_reports_what_blocked_it(
     properties = _reported(telemetry_popen)
     assert (properties["command"], properties["flags"]) == ("update", ["--auto"])
     assert (properties["outcome"], properties["auto_update"]) == ("blocked", "session")
+    assert properties["trigger"] == "auto"
     log = (unblocked / "auto-update.log").read_text()
     assert log.startswith("Blocked at ") and log.endswith(": session\n")
 

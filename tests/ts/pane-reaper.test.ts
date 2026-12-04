@@ -22,6 +22,7 @@ const liveForks = (...runs: Json[]) => ((globalThis as any)[REGISTRY] = { live: 
 
 let world: World;
 let statusLocks: (string | undefined)[] = [];
+let sourceTriggers: (string | undefined)[] = [];
 const memory = useMemoryFs();
 const root = memory.root;
 
@@ -93,6 +94,7 @@ function run(command: string, args: string[], cwd?: string): string {
 const execFile = Object.assign(() => {}, {
 	[promisify.custom]: async (command: string, args: string[], options: { cwd?: string; maxBuffer?: number; env?: NodeJS.ProcessEnv }) => {
 		if (command === "git" && args[0] === "status") statusLocks.push(options.env?.GIT_OPTIONAL_LOCKS);
+		if (command === "llm-prompts") sourceTriggers.push(options.env?.LLM_PROMPTS_TRIGGER);
 		const stdout = run(command, args, options.cwd);
 		if (stdout.length > (options.maxBuffer ?? NODE_DEFAULT_MAX_BUFFER)) throw new RangeError("stdout maxBuffer length exceeded");
 		return { stdout, stderr: "" };
@@ -144,6 +146,7 @@ beforeEach(() => {
 	world = { panes: [], workspaces: [], worktrees: [], mainLine: "branch refs/heads/main", herdr: [], ghCalls: [], gitCalls: [], cwds: [], others: {}, removedIn: [] };
 	delete (globalThis as any)[REGISTRY];
 	statusLocks = [];
+	sourceTriggers = [];
 });
 after(restoreMocks);
 
@@ -393,6 +396,7 @@ describe("session start", () => {
 		await start(await load());
 		assert.ok(world.gitCalls.includes(`worktree remove ${done.path}`));
 		assert.deepEqual([...new Set(world.removedIn)], [other]);
+		assert.deepEqual(sourceTriggers, ["hook"]);
 	});
 
 	test("sweeps a source repository once when the session runs in one of its linked worktrees", async () => {

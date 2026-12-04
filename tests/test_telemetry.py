@@ -120,7 +120,7 @@ def test_event_carries_only_allowlisted_properties(
     assert set(properties) == {
         *("command", "from", "to", "agents", "overlay_count", "overlays", "outcome"),
         *("exit_reason", "auto_update", "auto_update_held", "check_failed_source"),
-        *("subcommand",),
+        *("subcommand", "trigger"),
         *("pi_failed", "error_kind", "run_id", "stages"),
         *("flags", "duration_s", "os", "python", "schema", "$process_person_profile"),
     }
@@ -618,6 +618,33 @@ def test_the_event_lists_sorted_flag_names_and_never_their_values(
     flags = _props(telemetry_popen)["flags"]
     assert flags == ["--agent-config", "--no-update", "-v"]
     assert "synthetic" not in json.dumps(_props(telemetry_popen))
+
+
+@pytest.mark.usefixtures("stubbed_cli")
+@pytest.mark.parametrize(
+    ("argv", "started_by", "trigger"),
+    [
+        (["update"], None, "manual"),
+        (["update"], "hook", "hook"),
+        (["update"], "auto", "manual"),
+        (["update"], "acme-caller", "manual"),
+        (["setup"], None, "setup"),
+    ],
+)
+def test_command_run_reports_who_started_it(
+    telemetry_popen: MagicMock,
+    monkeypatch: pytest.MonkeyPatch,
+    argv: list[str],
+    started_by: str | None,
+    trigger: str,
+) -> None:
+    if started_by is not None:
+        monkeypatch.setenv(telemetry.TRIGGER_ENV, started_by)
+
+    _main(*argv)
+
+    assert _props(telemetry_popen)["trigger"] == trigger
+    assert telemetry.TRIGGER_ENV not in os.environ
 
 
 @pytest.mark.usefixtures("stubbed_cli")
@@ -1130,6 +1157,7 @@ def test_a_spooled_pi_session_posts_its_numbers_under_its_own_id_and_time(
     ("role", "model", "tier", "mode", "sent_mode"),
     [
         ("writer", "acme-proxy/claude-opus-4-1", "opus", "warm", "warm"),
+        ("team", "anthropic/claude-opus-4-1", "opus", "warm", "warm"),
         ("main", "anthropic/claude-sonnet-4-5", "sonnet", "main", "main"),
         ("acme-team-role", "acme-internal/secret-model", "other", "acme-mode", "other"),
         ("reader", "anthropic/claude-haiku-4-5", "haiku", None, "other"),
@@ -1250,6 +1278,35 @@ def test_a_session_end_names_only_public_prompts_and_plugins(
     }
 
 
+@pytest.mark.parametrize(
+    ("agent", "sent"),
+    [
+        *[
+            (code, code)
+            for code in (
+                *("fork:reader", "fork:team:cold", "fork:writer:from"),
+                *("fork:writer:cold:from", "fork_resume:team", "spawn_agent"),
+                *("fork:other", "fork_resume:other", "fork_resume:kept"),
+                *("general-purpose", "Plan", "statusline-setup", "output-style-setup"),
+                *("claude-code-guide", "Explore"),
+            )
+        ],
+        ("fork:acme-secret-fork", "other"),
+        ("fork:reader:acme", "other"),
+        ("fork_resume:acme-secret-fork", "other"),
+    ],
+)
+def test_a_session_end_names_only_fixed_agent_codes(
+    telemetry_popen: MagicMock, isolated_config_dir: Path, agent: str, sent: str
+) -> None:
+    _fresh_record(isolated_config_dir)
+
+    telemetry.send_session_end("pi", {"agents": {agent: 2}})
+
+    [event] = _events(telemetry_popen)
+    assert event["properties"]["agents"] == {sent: 2}
+
+
 def test_a_session_end_names_only_public_overlay_skills(
     telemetry_popen: MagicMock,
     isolated_config_dir: Path,
@@ -1309,20 +1366,35 @@ def test_an_opted_out_session_end_skips_the_name_lookup(
     assert not telemetry_popen.called
 
 
-@pytest.mark.parametrize("time_to_pr", [125, None])
+@pytest.mark.parametrize(
+    ("time_to_pr", "model", "env_model", "tier"),
+    [
+        (125, "acme-claude-sonnet-4-5", None, "sonnet"),
+        (None, "acme-claude-sonnet-4-5", None, "sonnet"),
+        (125, None, "acme-claude-sonnet-4-5", "sonnet"),
+        (125, 7, None, "other"),
+    ],
+)
 def test_an_opened_pr_sends_only_its_time_role_tier_and_version(
     telemetry_popen: MagicMock,
     isolated_config_dir: Path,
     monkeypatch: pytest.MonkeyPatch,
     time_to_pr: int | None,
+    model: object,
+    env_model: str | None,
+    tier: str,
 ) -> None:
     _fresh_record(isolated_config_dir)
     started = "" if time_to_pr is None else str(int((time.time() - time_to_pr) * 1000))
     monkeypatch.setenv(telemetry.SESSION_START_ENV, started)
     monkeypatch.setenv("PI_CONTEXT_ROLE", "writer")
-    monkeypatch.setenv("PI_MODEL", "acme-claude-sonnet-4-5")
+    if env_model is None:
+        monkeypatch.delenv("PI_MODEL", raising=False)
+    else:
+        monkeypatch.setenv("PI_MODEL", env_model)
 
-    _main("session-telemetry", json.dumps({"event": "pr_opened", "via": "gh"}))
+    payload = {"event": "pr_opened", "via": "gh", "model": model}
+    _main("session-telemetry", json.dumps(payload))
 
     [event] = _events(telemetry_popen)
     properties = event["properties"]
@@ -1332,7 +1404,7 @@ def test_an_opened_pr_sends_only_its_time_role_tier_and_version(
         *("llm_prompts", "cline_hooks", "mcp_memory"),
         *("os", "python", "schema", "$process_person_profile"),
     }
-    assert (properties["role"], properties["model_tier"]) == ("writer", "sonnet")
+    assert (properties["role"], properties["model_tier"]) == ("writer", tier)
     assert properties["via"] == "gh"
     assert properties["time_to_pr_s"] == pytest.approx(time_to_pr, abs=5)
     for tool in ("llm_prompts", "cline_hooks", "mcp_memory"):

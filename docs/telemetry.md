@@ -17,12 +17,12 @@ Paths, usernames, hostnames, repo names, PR numbers, branches, titles, review te
 
 ## Events
 
-- Each command sends one event: the command and its flag names (never their values), agent names, tool and public overlay versions, outcome, duration, platform, a random run id and a random install id. An early exit adds one code from a fixed list. A failed pi install step adds one code: the name of a public pi package llm-prompts installs, `cline-hooks` or `other`. A failed update step adds one kind: `conflict`, `timeout`, `auth`, `network`, `npm_exit`, `size_guard`, `dirty`, `crash` or `other`. `contribute` adds its subcommand: `list`, `sync`, `ready`, `update`, `check-body` or `other`. `update` adds the seconds of each stage it ran: `pull`, `setup`, `install` and `finish`.
+- Each command sends one event: the command and its flag names (never their values), agent names, tool and public overlay versions, outcome, duration, platform, a random run id and a random install id. It adds who started it: `manual`, `auto` for the automatic update, `hook` for a run started by an agent hook or extension, such as the startup check or the reinstall after an edit, or `setup` for `setup` and `install`. An early exit adds one code from a fixed list. A failed pi install step adds one code: the name of a public pi package llm-prompts installs, `cline-hooks` or `other`. A failed update step adds one kind: `conflict`, `timeout`, `auth`, `network`, `npm_exit`, `size_guard`, `dirty`, `crash` or `other`. `contribute` adds its subcommand: `list`, `sync`, `ready`, `update`, `check-body` or `other`. `update` adds the seconds of each stage it ran: `pull`, `setup`, `install` and `finish`.
 - A failure sends a second event with the exception types and the llm-prompts, cline-hooks and mcp-memory stack frames. Only llm-prompts and cline-hooks send a message, cut short and with local values removed.
 - Session events cover session start, the startup update check, pi session usage, PRs opened and `llm-prompts pr` review loops. They hold counts, timings, fixed codes, tool versions and platform fields.
 - A failed command sends only its exit status. Ctrl-C sends no failure event.
 - A message from mcp-memory or any other tool sends `<message withheld>`.
-- A `session_end` name that no public source ships counts as `other`.
+- A `session_end` name that no public source ships counts as `other`. Agent names also pass as fixed codes: a pi fork's role and mode, such as `fork:reader:cold` or `fork_resume:writer`, never its name, `spawn_agent` for an agent call with no subagent type, and Claude Code's built-in subagent types.
 - `pi_session` is sent only if an llm-prompts command recorded the opt-out choice in the last 24 hours.
 - Overlay versions come from an anonymous GitHub API call.
 

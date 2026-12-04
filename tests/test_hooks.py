@@ -23,7 +23,7 @@ from cline_hooks.settings import load_settings
 from cline_hooks.state.paths import get_data_dir
 from conftest import VERSION_KEYS, FakeSubprocess, spooled_events
 
-from llm_prompts import auto_update
+from llm_prompts import auto_update, telemetry
 from llm_prompts.cli import UpdateCheckFailure, _source_identity
 from llm_prompts.hooks import (
     _ANSI_COLOR,
@@ -339,6 +339,7 @@ class TestAutoReinstallPlugin:
         assert fake_subprocess.commands == [
             [*_UPDATE_COMMAND, "--only", str(Path(path).resolve())]
         ]
+        assert fake_subprocess.calls[0][1]["env"][telemetry.TRIGGER_ENV] == "hook"
 
     def test_picks_up_file_added_to_manifest(
         self,
@@ -1404,7 +1405,10 @@ class TestUpdateCheckOnTaskStart:
         event = spooled_events(telemetry_popen)[-1]
         assert event["properties"]["command"] == "startup-check"
         assert event["properties"]["flags"] == flags
-        assert event["properties"]["auto_update"] == (None if cached else "no-update")
+        assert event["properties"]["trigger"] == "hook"
+        assert event["properties"]["auto_update"] == (
+            "cached" if cached else "no-update"
+        )
 
     @pytest.mark.parametrize(
         ("blocker", "spawn_error", "auto_update"),
@@ -1639,7 +1643,10 @@ class TestUpdateCheckOnTaskStart:
         assert event["properties"]["auto_update"] == "lock-busy"
 
     def test_refresh_skips_the_fetch_while_an_update_runs(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self,
+        tmp_path: Path,
+        telemetry_popen: MagicMock,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         monkeypatch.setattr(
             "llm_prompts.cli._get_installed_version", lambda _: (None, None, False)
@@ -1654,6 +1661,8 @@ class TestUpdateCheckOnTaskStart:
         assert held
         collect.assert_not_called()
         assert _ReinstallDebouncer(stamp).should_run()
+        event = spooled_events(telemetry_popen)[-1]
+        assert event["properties"]["auto_update"] == "lock-busy"
 
     def test_an_update_during_the_refresh_fetch_names_the_check(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

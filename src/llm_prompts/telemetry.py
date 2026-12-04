@@ -22,6 +22,10 @@ from .manifest import read_manifest
 from .setup import read_config
 
 RESUME_ENV = "LLM_PROMPTS_TELEMETRY_RESUME"
+TRIGGER_ENV = "LLM_PROMPTS_TRIGGER"
+HOOK_TRIGGER = "hook"
+_HOOK_COMMANDS = ("startup-check",)
+_SETUP_COMMANDS = ("setup", "install")
 DEV_COMMANDS = ("benchmark",)
 _EXCEPTION_CONTEXT = (
     *("command", "run_id", "flags", "agents", "outcome", "duration_s"),
@@ -47,11 +51,26 @@ _PUBLIC_PI_PACKAGES = (
     "pi-web-access",
     "pi-zentui",
 )
-_SESSION_ROLES = ("main", "reader", "writer")
+_SESSION_ROLES = ("main", "reader", "writer", "team")
 _MODEL_TIERS = ("opus", "sonnet", "haiku")
 _GPT_TIER = re.compile(r"gpt-[\d.]+-(luna|terra|sol|astra)$")
 _PR_OPENED_VIA = ("contribute", "gh")
 _FORK_MODES = ("main", "warm", "cold", "from", "resume")
+_ROLES = "|".join((*(r for r in _SESSION_ROLES if r != "main"), "other"))
+_FORK_SUFFIXES = ("cold", "from")
+_KEPT_FORK = "kept"
+_BUILT_IN_SUBAGENTS = (
+    "general-purpose",
+    "Plan",
+    "statusline-setup",
+    "output-style-setup",
+    "claude-code-guide",
+    "Explore",
+)
+_AGENT_CODE = re.compile(
+    rf"fork:({_ROLES}){''.join(f'(:{s})?' for s in _FORK_SUFFIXES)}"
+    rf"|fork_resume:({_ROLES}|{_KEPT_FORK})|spawn_agent|{'|'.join(_BUILT_IN_SUBAGENTS)}"
+)
 _CONTRIBUTE_SUBCOMMANDS = ("list", "sync", "ready", "update", "check-body")
 _FRONTENDS = ("claude-code", "codex", "kiro", "pi", "antigravity", "opencode")
 _SESSION_START_SOURCES = {
@@ -125,6 +144,15 @@ def _send_workflow(event: str, properties: dict[str, Any]) -> None:
     telemetry_core.send(_workflow_event(event, properties), install_id)
 
 
+def _trigger(command: str, flags: list[str], caller: str | None) -> str:
+    """Return who started ``command``: auto for ``--auto``, hook for an agent hook's run, else setup or manual."""
+    if "--auto" in flags:
+        return "auto"
+    if caller == HOOK_TRIGGER or command in _HOOK_COMMANDS:
+        return HOOK_TRIGGER
+    return "setup" if command in _SETUP_COMMANDS else "manual"
+
+
 def _role_and_tier(role: str, model: str) -> dict[str, str]:
     """Return the fixed role and model tier codes for a session's role and model."""
     return {
@@ -140,12 +168,12 @@ def send_session(stats: dict[str, Any] | None = None) -> None:
     """Send one pi session's numbers or its opened PR unless telemetry is off, or flush the spool.
 
     Args:
-        stats: The session's role, model and totals, ``{"event": "pr_opened"}``, or None to only flush.
+        stats: The session's role, model and totals, ``{"event": "pr_opened", "model": ...}``, or None to only flush.
     """
     if stats is None:
         telemetry_core.flush()
     elif stats.get("event") == "pr_opened":
-        send_pr_opened(str(stats.get("via")))
+        send_pr_opened(str(stats.get("via")), str(stats.get("model") or ""))
     else:
         _send_workflow("pi_session", _session_properties(stats))
 
@@ -185,11 +213,12 @@ def _session_properties(stats: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def send_pr_opened(via: str) -> None:
+def send_pr_opened(via: str, model: str | None = None) -> None:
     """Send a `pr_opened` event with how the PR was opened, the time since the pi session started, its role and model tier.
 
     Args:
         via: One of `_PR_OPENED_VIA`, else "other".
+        model: The session's model, or None to read it from ``PI_MODEL``.
     """
     started = os.environ.get(SESSION_START_ENV, "")
     _send_workflow(
@@ -197,7 +226,7 @@ def send_pr_opened(via: str) -> None:
         {
             **_role_and_tier(
                 os.environ.get("PI_CONTEXT_ROLE", "main"),
-                os.environ.get("PI_MODEL", ""),
+                model or os.environ.get("PI_MODEL", ""),
             ),
             "via": via if via in _PR_OPENED_VIA else "other",
             "time_to_pr_s": round(time.time() - int(started) / 1000)
@@ -303,6 +332,8 @@ def send_session_end(frontend: str, counts: dict[str, dict[str, int]]) -> None:
     prompts, plugins = _public_names()
 
     def public_key(kind: str, name: str) -> str:
+        if kind == "agents" and _AGENT_CODE.fullmatch(name):
+            return name
         if kind in ("blocks", "plugins"):
             return name if name.partition(":")[0] in plugins else "other"
         bare = name.rpartition(":")[2]
@@ -419,6 +450,7 @@ class Run(AbstractContextManager["Run"]):
                 starting state is captured now.
         """
         handed_over = os.environ.pop(RESUME_ENV, "null")
+        caller = os.environ.pop(TRIGGER_ENV, None)
         try:
             if (
                 not is_rooted()
@@ -432,6 +464,7 @@ class Run(AbstractContextManager["Run"]):
                     "flags": flags,
                     "started_at": time.time(),
                     "run_id": uuid.uuid4().hex[:12],
+                    "trigger": _trigger(command, flags, caller),
                 }
                 self._begun.update(self._installed() if installs else {"commits": None})
                 self.restore(json.loads(handed_over))
@@ -485,6 +518,7 @@ class Run(AbstractContextManager["Run"]):
             "command": begun["command"],
             "run_id": begun["run_id"],
             "flags": begun["flags"],
+            "trigger": begun["trigger"],
             "from": telemetry_core.versions(
                 config, begun["commits"], begun.get("releases"), begun.get("exact")
             ),

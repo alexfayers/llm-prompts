@@ -34,6 +34,7 @@ from llm_prompts import (
     github_api,
     install,
     setup,
+    telemetry,
     telemetry_core,
     tool_paths,
 )
@@ -981,6 +982,7 @@ def telemetry_popen(
         "LLM_PROMPTS_NO_TELEMETRY",
         "CI",
         telemetry_core.DEV_RUN_ENV,
+        telemetry.TRIGGER_ENV,
     ):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr("llm_prompts.telemetry_core._CODE_ROOT", isolated_config_dir)
