@@ -6,7 +6,7 @@ import asyncio
 from pathlib import Path
 
 import pytest
-from textual.widgets import Button, Input, Label, Select, Static
+from textual.widgets import Button, Collapsible, Input, Label, Select, Static
 
 from llm_prompts import config_edit
 from llm_prompts.config_edit import load_doc
@@ -219,6 +219,51 @@ def test_keys_open_the_review_and_save(isolated_config_dir: Path) -> None:
     assert (
         path.read_text(encoding="utf-8") == f"{_TOOL}\n[telemetry]\nenabled = false\n"
     )
+
+
+def test_an_edit_is_marked_and_counted_in_its_group(
+    isolated_config_dir: Path, tmp_path: Path
+) -> None:
+    _write_config(isolated_config_dir, _TOOL)
+
+    async def marks() -> list[tuple[str, str]]:
+        app = SettingsApp(load_doc(), [_tool(tmp_path / "config.toml")])
+        seen = []
+        async with app.run_test() as pilot:
+            for value in ("8", ""):
+                app.query_one("#benchmark-jobs", Input).value = value
+                await pilot.pause()
+                own = app.query_one("#group-own", Collapsible)
+                seen.append(
+                    (
+                        str(app.query_one("#mark-benchmark-jobs", Static).render()),
+                        own.title,
+                    )
+                )
+        return seen
+
+    assert asyncio.run(marks()) == [
+        ("*", "llm-prompts - 1 unsaved"),
+        (" ", "llm-prompts"),
+    ]
+
+
+def test_the_save_key_on_the_entries_screen_keeps_its_edits(
+    isolated_config_dir: Path,
+) -> None:
+    path = _write_config(isolated_config_dir, _TOOL)
+
+    async def edit() -> None:
+        app = SettingsApp(load_doc())
+        async with app.run_test(size=(160, 50)) as pilot:
+            await pilot.click("#tools")
+            app.screen.query_one("#tools-0-ref", Input).value = "v1"
+            await pilot.press("ctrl+s", "ctrl+s", "ctrl+s")
+        assert app.return_value is True
+
+    asyncio.run(edit())
+
+    assert path.read_text(encoding="utf-8") == f'{_TOOL}ref = "v1"\n'
 
 
 def _save(*steps: tuple[str, str]) -> None:
@@ -530,14 +575,14 @@ def test_a_setting_it_cannot_edit_is_shown_read_only(
     tool_file = tmp_path / "config.toml"
     tool_file.write_text('enabled = "yes"\n', encoding="utf-8")
 
-    async def labels() -> list[str]:
+    async def lines() -> list[str]:
         app = SettingsApp(load_doc(), [_tool(tool_file)])
         async with app.run_test():
-            return [str(label.render()) for label in app.query(Label)]
+            return [str(static.render()) for static in app.query(Static)]
 
-    shown = asyncio.run(labels())
+    shown = asyncio.run(lines())
     assert "limits = unset (default), not editable here" in shown
-    assert "enabled (invalid: enabled must be boolean)" in shown
+    assert "Invalid in the file: enabled must be boolean" in shown
 
 
 def test_a_failed_tool_save_leaves_the_own_config_unsaved(

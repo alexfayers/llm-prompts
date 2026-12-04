@@ -10,10 +10,20 @@ from typing import Any, ClassVar, NamedTuple
 
 import tomlkit
 from textual.app import App, ComposeResult
-from textual.binding import BindingType
+from textual.binding import Binding, BindingType
 from textual.containers import Horizontal, VerticalScroll
 from textual.screen import Screen
-from textual.widgets import Button, Footer, Input, Label, Select, Static, Switch
+from textual.widget import Widget
+from textual.widgets import (
+    Button,
+    Collapsible,
+    Footer,
+    Input,
+    Label,
+    Select,
+    Static,
+    Switch,
+)
 from tomlkit import TOMLDocument
 from tomlkit.exceptions import TOMLKitError
 from tomlkit.items import Table
@@ -59,7 +69,11 @@ ENTRY_FIELDS = {
         Field("source", "git URL"),
         Field("ref", "default branch (default)"),
         Field("skills", "all skills (default)", is_list=True),
-        Field("frontmatter_overrides", 'skill = {key = "value"}', is_table=True),
+        Field(
+            "frontmatter_overrides",
+            'none (default), e.g. skill = {key = "value"}',
+            is_table=True,
+        ),
     ),
 }
 Row = tuple[int | None, dict[str, str]]
@@ -147,7 +161,10 @@ def _describe_rows(table: str, before: list[Row], rows: list[Row]) -> list[str]:
 class EntriesScreen(Screen[list[Row]]):
     """Edit, add, move and remove the entries of ``[[tools]]`` or ``[[plugins]]``."""
 
-    BINDINGS: ClassVar[list[BindingType]] = [("escape", "done", "Done")]
+    BINDINGS: ClassVar[list[BindingType]] = [
+        ("escape", "done", "Done"),
+        Binding("ctrl+s", "done", "Done", show=False),
+    ]
 
     def __init__(self, table: str, rows: list[Row]) -> None:
         super().__init__()
@@ -157,20 +174,35 @@ class EntriesScreen(Screen[list[Row]]):
     def compose(self) -> ComposeResult:
         fields = ENTRY_FIELDS[self._table]
         with VerticalScroll():
-            yield Label(f"[[{self._table}]]", markup=False)
+            yield Static(
+                f"[[{self._table}]] entries. An empty field uses the default shown in it.",
+                id="intro",
+                markup=False,
+            )
             for number, (_, texts) in enumerate(self._rows):
-                with Horizontal(classes="entry"):
-                    for field in fields:
+                yield Label(
+                    f"{number + 1}. {texts['name'] or 'new entry'}",
+                    classes="entry-title",
+                    markup=False,
+                )
+                for field in fields:
+                    with Horizontal(classes="field"):
+                        yield Label(field.key, classes="key", markup=False)
                         yield Input(
                             texts[field.key],
                             placeholder=field.hint,
                             id=f"{self._table}-{number}-{field.key}",
+                            compact=True,
                         )
-                    yield Button("Up", id=f"up-{number}", disabled=not number)
-                    yield Button("Remove", id=f"remove-{number}")
+                with Horizontal(classes="field"):
+                    yield Static(classes="key")
+                    yield Button(
+                        "Move up", id=f"up-{number}", disabled=not number, compact=True
+                    )
+                    yield Button("Remove", id=f"remove-{number}", compact=True)
         with Horizontal(id="buttons"):
-            yield Button("Add", id="add")
-            yield Button("Done", id="done", variant="primary")
+            yield Button(f"Add {self._table[:-1]}", id="add", compact=True)
+            yield Button("Done", id="done", variant="primary", compact=True)
         yield Footer()
 
     def _read(self) -> None:
@@ -366,9 +398,10 @@ def _tool_widget(
     if setting.kind == "boolean":
         return Select(
             [("true", "true"), ("false", "false")],
-            prompt=f"{shown(setting.default)} (default)",
+            prompt=f"default: {shown(setting.default)}",
             value=shown(value) if valid else Select.NULL,
             id=widget_id,
+            compact=True,
         )
     if setting.kind == "array":
         text = _list_text(setting, value) if valid else ""
@@ -376,13 +409,14 @@ def _tool_widget(
         text = "" if value is None else str(value)
     return Input(
         text,
-        placeholder=f"{shown(setting.default)} (default)",
+        placeholder=f"default: {shown(setting.default)}",
         type="integer"
         if setting.kind == "integer"
         else "number"
         if setting.kind == "number"
         else "text",
         id=widget_id,
+        compact=True,
     )
 
 
@@ -397,13 +431,26 @@ def _list_text(setting: ToolSetting, items: list[Any]) -> str:
         return toml_text(items)
 
 
-def _tool_label(setting: ToolSetting, values: dict[str, Any]) -> Label:
-    """Return the row label of a tool setting, naming a file value its schema rejects."""
-    problem = setting.problem(values[setting.key]) if setting.key in values else None
-    return Label(
-        f"{setting.key} (invalid: {problem})" if problem else setting.key,
-        markup=False,
-    ).with_tooltip(setting.description or None)
+def _on_off(value: bool) -> str:
+    return "on" if value else "off"
+
+
+def _row(
+    key: str, widget: Widget, description: str, problem: str = ""
+) -> ComposeResult:
+    """Yield one setting's row: an edit mark, its key and its widget, then its description and any file problem."""
+    with Horizontal(classes="row"):
+        yield Static(" ", id=f"mark-{widget.id}", classes="mark")
+        yield Label(key, classes="key -invalid" if problem else "key", markup=False)
+        yield widget
+        if isinstance(widget, Switch):
+            yield Static(
+                _on_off(widget.value), id=f"state-{widget.id}", classes="state"
+            )
+    if problem:
+        yield Static(f"Invalid in the file: {problem}", classes="problem", markup=False)
+    if description:
+        yield Static(description, classes="desc", markup=False)
 
 
 class ReviewScreen(Screen[None]):
@@ -449,8 +496,9 @@ class ReviewScreen(Screen[None]):
                 variant="primary",
                 disabled=not self._changes
                 or (self._own_changed and bool(self._errors)),
+                compact=True,
             )
-            yield Button("Back", id="back")
+            yield Button("Back", id="back", compact=True)
         yield Footer()
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
@@ -483,18 +531,34 @@ class SettingsApp(App[bool]):
 
     TITLE = "llm-prompts settings"
     CSS = """
-    .row { height: auto; }
-    .row Label { width: 28; padding: 1 0; }
-    .row Input { width: 16; }
-    #reviews-repos { width: 1fr; }
-    .entry { height: auto; }
-    .entry Input { width: 1fr; }
+    #intro, .path, .desc { color: $text-muted; }
+    .desc, .problem { padding-left: 4; }
+    .problem, .key.-invalid { color: $error; }
+    .row { height: auto; margin-top: 1; }
+    .row .mark { width: 2; color: $accent; text-style: bold; }
+    .row .key { width: 30; }
+    .row Input, .row Select { width: 1fr; max-width: 48; background: $foreground 8%; }
+    .row Button { background: $foreground 12%; }
+    #reviews-repos { max-width: 100%; }
+    .row .state { width: auto; padding-left: 1; }
+    .row Switch { border: none; height: 1; padding: 0; }
+    .row Switch:focus > .switch--slider { background: $accent; }
+    .readonly { padding-left: 2; margin-top: 1; }
+    Input > .input--placeholder, SelectCurrent > Static#label { color: $text-muted; }
+    SelectCurrent.-has-value > Static#label { color: $foreground; }
+    Collapsible { padding-bottom: 1; }
+    .entry-title { margin-top: 1; text-style: bold; }
+    .field { height: auto; padding-left: 2; }
+    .field .key { width: 24; }
+    .field Input { width: 1fr; background: $foreground 8%; }
+    .field Button { margin-right: 2; background: $foreground 12%; }
     #errors, #input-errors { color: $error; }
-    #buttons { height: auto; }
+    #buttons { height: auto; padding: 1 1 0 1; }
+    #buttons Button { margin-right: 2; }
     """
     BINDINGS: ClassVar[list[BindingType]] = [
         ("escape", "quit", "Quit"),
-        ("ctrl+s", "review", "Review"),
+        ("ctrl+s", "review", "Review and save"),
     ]
 
     def __init__(self, loaded: LoadedConfig, tools: Sequence[Tool | str] = ()) -> None:
@@ -505,71 +569,153 @@ class SettingsApp(App[bool]):
         self._initial_rows = {table: _rows(config, table) for table in ENTRY_FIELDS}
         self._rows = copy.deepcopy(self._initial_rows)
         self.changed_tables: set[str] = set()
+        self._titles: dict[str, str] = {}
+        self._initial_tools: dict[str, object] | None = None
 
     def compose(self) -> ComposeResult:
         config = self._loaded.doc.unwrap()
         with VerticalScroll():
-            yield Label(f"Config: {config_path()}", markup=False)
-            for setting in SETTINGS:
-                value = _table(config, setting.table).get(setting.key)
-                with Horizontal(classes="row"):
-                    yield Label(f"{setting.table}.{setting.key}")
+            yield Static(
+                "Tab moves between fields. Enter opens a group. "
+                "An empty field uses its default. * marks an unsaved edit.",
+                id="intro",
+            )
+            with self._group("group-own", "llm-prompts", collapsed=False):
+                yield Static(str(config_path()), classes="path", markup=False)
+                for setting in SETTINGS:
+                    value = _table(config, setting.table).get(setting.key)
+                    widget: Widget
                     if isinstance(setting.default, bool):
-                        yield Switch(
+                        widget = Switch(
                             value=setting.default if value is None else bool(value),
                             id=_widget_id(setting),
                         )
                     else:
-                        yield Input(
+                        widget = Input(
                             "" if value is None else str(value),
-                            placeholder=f"{setting.default} (default)",
+                            placeholder=f"default: {setting.default}",
                             type="integer",
                             id=_widget_id(setting),
+                            compact=True,
                         )
-            with Horizontal(classes="row"):
-                yield Label("reviews.repos")
-                yield Input(
-                    _repos_text(config),
-                    placeholder="owner/repo=number, ...",
-                    id="reviews-repos",
+                    yield from _row(
+                        f"{setting.table}.{setting.key}", widget, setting.description
+                    )
+                yield from _row(
+                    "reviews.repos",
+                    Input(
+                        _repos_text(config),
+                        placeholder="owner/repo=number, ...",
+                        id="reviews-repos",
+                        compact=True,
+                    ),
+                    "Review limits for single repos, as owner/repo=number pairs.",
                 )
+                for table in ENTRY_FIELDS:
+                    rows = self._initial_rows[table]
+                    with Horizontal(classes="row"):
+                        yield Static(" ", classes="mark")
+                        yield Label(f"[[{table}]]", classes="key", markup=False)
+                        yield Button(
+                            f"Edit {table} ({len(rows or [])})",
+                            id=table,
+                            disabled=rows is None,
+                            compact=True,
+                        )
             for number, entry in enumerate(self._tools):
                 if isinstance(entry, str):
-                    yield Label(entry, markup=False)
+                    yield Label(entry, classes="readonly", markup=False)
                     continue
                 tool, tool_doc = entry
-                yield Label(f"{tool.name}: {tool.config_file}", markup=False)
                 values = tool_doc.doc.unwrap()
-                for index, tool_setting in enumerate(tool.settings):
-                    if not tool_setting.editable:
-                        yield Label(
-                            f"{tool_setting.key} = {value_text(tool_setting, values)}",
-                            markup=False,
-                        ).with_tooltip(tool_setting.description or None)
-                        continue
-                    with Horizontal(classes="row"):
-                        yield _tool_label(tool_setting, values)
-                        yield _tool_widget(
-                            tool_setting,
-                            values.get(tool_setting.key),
-                            f"tool-{number}-{index}",
+                with self._group(
+                    f"group-{number}",
+                    f"{tool.name} ({len(tool.settings)} settings)",
+                    collapsed=True,
+                ):
+                    yield Static(str(tool.config_file), classes="path", markup=False)
+                    for index, tool_setting in enumerate(tool.settings):
+                        if not tool_setting.editable:
+                            yield Label(
+                                f"{tool_setting.key} = {value_text(tool_setting, values)}",
+                                classes="readonly",
+                                markup=False,
+                            )
+                            yield Static(
+                                tool_setting.description, classes="desc", markup=False
+                            )
+                            continue
+                        problem = (
+                            tool_setting.problem(values[tool_setting.key])
+                            if tool_setting.key in values
+                            else None
+                        )
+                        yield from _row(
+                            tool_setting.key,
+                            _tool_widget(
+                                tool_setting,
+                                values.get(tool_setting.key),
+                                f"tool-{number}-{index}",
+                            ),
+                            tool_setting.description,
+                            problem or "",
                         )
             yield Static(id="input-errors", markup=False)
         with Horizontal(id="buttons"):
-            for table in ENTRY_FIELDS:
-                yield Button(
-                    table.capitalize(),
-                    id=table,
-                    disabled=self._initial_rows[table] is None,
-                )
-            yield Button("Review", id="review", variant="primary")
-            yield Button("Quit", id="quit")
+            yield Button(
+                "Review and save", id="review", variant="primary", compact=True
+            )
+            yield Button("Quit", id="quit", compact=True)
         yield Footer()
+
+    def _group(self, group_id: str, title: str, *, collapsed: bool) -> Collapsible:
+        self._titles[group_id] = title
+        return Collapsible(title=title, collapsed=collapsed, id=group_id)
 
     def on_mount(self) -> None:
         self._initial = self._widget_values()
         self._initial_repos = self.query_one("#reviews-repos", Input).value
         self._initial_tools = self._tool_values()
+
+    def _mark_edits(self) -> None:
+        """Mark each widget whose value differs from the loaded one, and count the edits in its group's title."""
+        if self._initial_tools is None:
+            return
+        initial: dict[str, object] = {
+            _widget_id(setting): value for setting, value in self._initial.items()
+        }
+        initial["reviews-repos"] = self._initial_repos
+        initial.update(self._initial_tools)
+        current: dict[str, object] = {
+            _widget_id(setting): value
+            for setting, value in self._widget_values().items()
+        }
+        current["reviews-repos"] = self.query_one("#reviews-repos", Input).value
+        current.update(self._tool_values())
+        edits = dict.fromkeys(self._titles, 0)
+        for widget_id, value in current.items():
+            edited = value != initial[widget_id]
+            self.query_one(f"#mark-{widget_id}", Static).update("*" if edited else " ")
+            group = (
+                f"group-{widget_id.split('-')[1]}"
+                if widget_id.startswith("tool-")
+                else "group-own"
+            )
+            edits[group] += edited
+        for group, count in edits.items():
+            self.query_one(f"#{group}", Collapsible).title = self._titles[group] + (
+                f" - {count} unsaved" if count else ""
+            )
+
+    def on_input_changed(self) -> None:
+        self._mark_edits()
+
+    def on_select_changed(self) -> None:
+        self._mark_edits()
+
+    def on_switch_changed(self, event: Switch.Changed) -> None:
+        self.query_one(f"#state-{event.switch.id}", Static).update(_on_off(event.value))
+        self._mark_edits()
 
     def _tool_values(self) -> dict[str, object]:
         return {
@@ -597,7 +743,7 @@ class SettingsApp(App[bool]):
             for index, setting in enumerate(tool.settings):
                 widget_id = f"tool-{number}-{index}"
                 widget_value = current.get(widget_id)
-                if widget_value == self._initial_tools.get(widget_id):
+                if widget_value == (self._initial_tools or {}).get(widget_id):
                     continue
                 text = widget_value.strip() if isinstance(widget_value, str) else ""
                 try:
@@ -686,12 +832,19 @@ class SettingsApp(App[bool]):
             for entry in self._tools
         ]
 
+    def _entries_done(self, table: str, rows: list[Row] | None) -> None:
+        self._rows[table] = rows
+        edited = rows != self._initial_rows[table]
+        self.query_one(f"#{table}", Button).label = (
+            f"Edit {table} ({len(rows or [])})" + (" *" if edited else "")
+        )
+
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id in ENTRY_FIELDS:
             table = event.button.id
             self.push_screen(
                 EntriesScreen(table, copy.deepcopy(self._rows[table] or [])),
-                lambda rows: self._rows.__setitem__(table, rows),
+                lambda rows: self._entries_done(table, rows),
             )
         elif event.button.id == "review":
             self.action_review()
