@@ -642,6 +642,42 @@ class TestCommitGuard:
         ran(hook, f"{command} && echo done")
         assert hook("PreShell", command="git commit -m x") is None
 
+    def test_a_gradle_wrapper_run_satisfies_the_gradlew_gate(
+        self, hook: RunHook, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        which = shutil.which
+        monkeypatch.setattr(
+            shutil, "which", lambda name: which(name) if "/" in name else None
+        )
+        (repo / "justfile").unlink()
+        (repo / "gradlew").write_text("", encoding="utf-8")
+        (repo / "gradlew").chmod(0o755)
+        blocked = hook("PreShell", command="git commit -m x")
+        assert blocked is not None and "`./gradlew test`" in (blocked.block or "")
+
+        ran(hook, "./gradlew test && echo done")
+        assert hook("PreShell", command="git commit -m x") is None
+
+    def test_a_gate_whose_path_program_is_not_executable_is_skipped(
+        self, hook: RunHook, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        which = shutil.which
+        monkeypatch.setattr(
+            shutil, "which", lambda name: which(name) if "/" in name else None
+        )
+        (repo / "justfile").unlink()
+        (repo / "gradlew").write_text("", encoding="utf-8")
+        assert hook("PreShell", command="git commit -m x") is None
+
+    @pytest.mark.parametrize(
+        "command", ["/usr/bin/just", "/usr/bin/timeout 600 just", ".venv/bin/just"]
+    )
+    def test_a_run_typed_with_a_path_still_satisfies_the_gate(
+        self, hook: RunHook, command: str
+    ) -> None:
+        ran(hook, command)
+        assert hook("PreShell", command="git commit -m x") is None
+
     def test_a_gate_whose_tool_is_missing_gives_way_to_the_next(
         self, hook: RunHook, repo: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
