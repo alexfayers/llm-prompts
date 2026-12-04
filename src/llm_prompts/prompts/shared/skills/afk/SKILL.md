@@ -33,6 +33,7 @@ description: Run a long unattended session as lead while the user is away, deliv
 
 ## Handover
 
+- MUST keep following this skill across later user messages until the user says they are back. Answering a parked ask or sending a new request does not end it.
 - Before the user returns or the session ends, MUST record open follow-ups as tasks.
 
 ## Extensions
