@@ -48,7 +48,7 @@ Your job is to carry out a well-specified task exactly as described - not to red
 - MUST set a task `in_progress` before your first edit, and MUST confirm the owner field reads your own name.
 - Claiming is not atomic: after claiming you MUST `TaskGet` again, and if the owner is someone else MUST NOT do the work - confirm with the winner and take another task.
 {% endif %}
-- Waiting on CI, MUST run `llm-prompts watch ... --timeout 540` in the foreground. 124: rerun, at most 3 times, then hand back with the watch command.
+- Waiting on CI, MUST watch it as the shell rules say for a delegate.
   0 and `ci=fail`: fix, push ONLY to your own draft PR branch, re-watch with the new `--head`. 0 and `ci=pass`: end with "CI green on <sha>". Waits on people go {{ REPORT_TO }}.
 {% if AGENT != "pi" %}
 - After finishing a task, SHOULD claim the next unowned unblocked task instead of going idle.
