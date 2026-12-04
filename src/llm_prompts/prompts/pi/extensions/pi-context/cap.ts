@@ -7,6 +7,8 @@ import os from "node:os";
 export const MEMORY_MAX_SHARE = 0.25;
 /** Share of the host's cores one fork may use. */
 export const CPU_QUOTA_SHARE = 0.5;
+/** A fork scope's systemd `CPUWeight`, below the default 100. */
+export const FORK_CPU_WEIGHT = 20;
 
 export interface ForkLimits {
 	/** A systemd `MemoryMax` value, such as `16G`. */
@@ -57,7 +59,7 @@ export function forkCapper(probe: () => boolean = systemdScopeWorks, log: (line:
 		const unit = `pi-fork-${randomUUID()}`;
 		let stopping: Promise<void> | undefined;
 		return {
-			command: ["systemd-run", "--user", "--scope", "--quiet", `--unit=${unit}`, "-p", `MemoryMax=${memoryMax}`, "-p", `CPUQuota=${cpuQuota}`, ...command],
+			command: ["systemd-run", "--user", "--scope", "--quiet", `--unit=${unit}`, "-p", `MemoryMax=${memoryMax}`, "-p", `CPUQuota=${cpuQuota}`, "-p", `CPUWeight=${FORK_CPU_WEIGHT}`, ...command],
 			release: () => (stopping ??= stopUnit(unit, launch, log)),
 		};
 	};

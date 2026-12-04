@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import os from "node:os";
 import { describe, test } from "node:test";
-import { CPU_QUOTA_SHARE, forkCapper, MEMORY_MAX_SHARE, stopUnit, type SystemctlLauncher } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/cap.ts";
+import { CPU_QUOTA_SHARE, FORK_CPU_WEIGHT, forkCapper, MEMORY_MAX_SHARE, stopUnit, type SystemctlLauncher } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/cap.ts";
 
 const COMMAND = ["pi", "--mode", "rpc"];
 
@@ -9,7 +9,7 @@ describe("forkCapper", () => {
 	test("wraps the command in a scope with the given limits where scopes work", () => {
 		const capped = forkCapper(() => true, () => undefined)(COMMAND, { memoryMax: "2G", cpuQuota: "150%" }).command;
 		assert.match(capped[4], /^--unit=pi-fork-/);
-		assert.deepEqual(capped.filter((_, index) => index !== 4), ["systemd-run", "--user", "--scope", "--quiet", "-p", "MemoryMax=2G", "-p", "CPUQuota=150%", ...COMMAND]);
+		assert.deepEqual(capped.filter((_, index) => index !== 4), ["systemd-run", "--user", "--scope", "--quiet", "-p", "MemoryMax=2G", "-p", "CPUQuota=150%", "-p", `CPUWeight=${FORK_CPU_WEIGHT}`, ...COMMAND]);
 	});
 
 	test("defaults to shares of the host's memory and cores", () => {
