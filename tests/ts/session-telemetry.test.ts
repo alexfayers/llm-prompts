@@ -69,7 +69,7 @@ test("a reload keeps totals that an older version stored without the PR call set
 	await reloaded.fire("tool_execution_end", { toolCallId: "a", toolName: "bash", isError: false, result: { content: [{ type: "text", text: "https://github.com/octo/widgets/pull/1" }] } });
 	await reloaded.fire("session_shutdown", { reason: "quit" });
 
-	assert.deepEqual(JSON.parse(spawned[0].args[1]), { event: "pr_opened" });
+	assert.deepEqual(JSON.parse(spawned[0].args[1]), { event: "pr_opened", via: "gh" });
 	const { calls, userMs } = spooled()[0].stats;
 	assert.deepEqual({ calls, userMs }, { calls: 1, userMs: 0 });
 });
@@ -116,7 +116,7 @@ test("a session splits its wall time into model calls, tool calls and user waits
 		spawned.map(({ args }) => args[0]),
 		["session-telemetry", "session-telemetry"],
 	);
-	assert.deepEqual(JSON.parse(spawned[0].args[1]), { event: "pr_opened" });
+	assert.deepEqual(JSON.parse(spawned[0].args[1]), { event: "pr_opened", via: "gh" });
 	const { wallMs, inferenceMs, commandMs, userMs } = spooled()[0].stats;
 	assert.deepEqual({ wallMs, inferenceMs, commandMs, userMs }, { wallMs: 45000, inferenceMs: 10000, commandMs: 7000, userMs: 17000 });
 });

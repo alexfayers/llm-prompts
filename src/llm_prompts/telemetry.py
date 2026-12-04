@@ -50,6 +50,7 @@ _PUBLIC_PI_PACKAGES = (
 _SESSION_ROLES = ("main", "reader", "writer")
 _MODEL_TIERS = ("opus", "sonnet", "haiku")
 _GPT_TIER = re.compile(r"gpt-[\d.]+-(luna|terra|sol|astra)$")
+_PR_OPENED_VIA = ("contribute", "gh")
 _FORK_MODES = ("main", "warm", "cold", "from", "resume")
 _CONTRIBUTE_SUBCOMMANDS = ("list", "sync", "ready", "update", "check-body")
 _FRONTENDS = ("claude-code", "codex", "kiro", "pi", "antigravity", "opencode")
@@ -144,7 +145,7 @@ def send_session(stats: dict[str, Any] | None = None) -> None:
     if stats is None:
         telemetry_core.flush()
     elif stats.get("event") == "pr_opened":
-        send_pr_opened()
+        send_pr_opened(str(stats.get("via")))
     else:
         _send_workflow("pi_session", _session_properties(stats))
 
@@ -184,8 +185,12 @@ def _session_properties(stats: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def send_pr_opened() -> None:
-    """Send a `pr_opened` event with the time since the pi session started, its role and model tier."""
+def send_pr_opened(via: str) -> None:
+    """Send a `pr_opened` event with how the PR was opened, the time since the pi session started, its role and model tier.
+
+    Args:
+        via: One of `_PR_OPENED_VIA`, else "other".
+    """
     started = os.environ.get(SESSION_START_ENV, "")
     _send_workflow(
         "pr_opened",
@@ -194,6 +199,7 @@ def send_pr_opened() -> None:
                 os.environ.get("PI_CONTEXT_ROLE", "main"),
                 os.environ.get("PI_MODEL", ""),
             ),
+            "via": via if via in _PR_OPENED_VIA else "other",
             "time_to_pr_s": round(time.time() - int(started) / 1000)
             if started.isdigit()
             else None,

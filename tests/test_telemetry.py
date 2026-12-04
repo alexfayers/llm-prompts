@@ -1322,21 +1322,41 @@ def test_an_opened_pr_sends_only_its_time_role_tier_and_version(
     monkeypatch.setenv("PI_CONTEXT_ROLE", "writer")
     monkeypatch.setenv("PI_MODEL", "acme-claude-sonnet-4-5")
 
-    _main("session-telemetry", json.dumps({"event": "pr_opened"}))
+    _main("session-telemetry", json.dumps({"event": "pr_opened", "via": "gh"}))
 
     [event] = _events(telemetry_popen)
     properties = event["properties"]
     assert event["event"] == "pr_opened"
     assert set(properties) == {
-        *("role", "model_tier", "time_to_pr_s"),
+        *("role", "model_tier", "time_to_pr_s", "via"),
         *("llm_prompts", "cline_hooks", "mcp_memory"),
         *("os", "python", "schema", "$process_person_profile"),
     }
     assert (properties["role"], properties["model_tier"]) == ("writer", "sonnet")
+    assert properties["via"] == "gh"
     assert properties["time_to_pr_s"] == pytest.approx(time_to_pr, abs=5)
     for tool in ("llm_prompts", "cline_hooks", "mcp_memory"):
         assert set(properties[tool]) == VERSION_KEYS
     assert "acme" not in json.dumps(properties)
+
+
+@pytest.mark.parametrize(
+    ("via", "sent"),
+    [("contribute", "contribute"), ("gh", "gh"), ("acme/repo#9", "other")],
+)
+def test_an_opened_pr_sends_only_a_fixed_way_of_opening_it(
+    telemetry_popen: MagicMock,
+    isolated_config_dir: Path,
+    via: str,
+    sent: str,
+) -> None:
+    _fresh_record(isolated_config_dir)
+
+    telemetry.send_pr_opened(via=via)
+
+    [event] = _events(telemetry_popen)
+    assert event["properties"]["via"] == sent
+    assert "acme" not in json.dumps(event["properties"])
 
 
 @pytest.mark.parametrize("opt_out", ["DO_NOT_TRACK", "stale"])
