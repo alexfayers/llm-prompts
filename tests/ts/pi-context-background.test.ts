@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, mock, test } from "node:test";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { useEnv } from "./helpers.ts";
 import { openAsks } from "../../src/llm_prompts/prompts/pi/extensions/pending-asks.ts";
-import { Background, RECENT_RUNS_KEPT, registerBackgroundHooks, renderResults, Slots } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/background.ts";
+import { Background, RECENT_RUNS_KEPT, registerBackgroundHooks, renderResults, Slots, TEAM_LIMIT_ERROR } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/background.ts";
 import { LiveView } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/live-view.ts";
 import { Registry, type Run } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/registry.ts";
 
@@ -467,7 +467,7 @@ describe("renderResults", () => {
 
 describe("Slots", () => {
 	let dir: string;
-	useEnv(() => ({ PI_CONTEXT_SLOTS_DIR: (dir = fs.mkdtempSync(path.join(os.tmpdir(), "slots-"))), PI_CONTEXT_SLOT: undefined }));
+	useEnv(() => ({ PI_CONTEXT_SLOTS_DIR: (dir = fs.mkdtempSync(path.join(os.tmpdir(), "slots-"))) }));
 	afterEach(() => fs.rmSync(dir, { recursive: true }));
 
 	test("a team member's fork takes a slot from the root session's limit, and the root's queued fork starts when it ends", async () => {
@@ -477,7 +477,7 @@ describe("Slots", () => {
 		let endMember!: () => void;
 		const teamRun = root.run(() => new Promise<void>((resolve) => (endTeam = resolve)));
 		const memberRun = team.run(() => new Promise<void>((resolve) => (endMember = resolve)));
-		assert.equal(root.full, true);
+		assert.equal(root.full(), true);
 		const queued = root.run(async () => "started");
 		endMember();
 		await memberRun;
@@ -486,17 +486,119 @@ describe("Slots", () => {
 		await teamRun;
 	});
 
-	test("two teams that fill a limit of 2 still start their members", async () => {
+	test("a team member takes its own slot, and waits while the tree is at the limit", async () => {
 		const root = new Slots(() => 2);
+		const member = new Slots(() => 2);
 		const ends: (() => void)[] = [];
-		const held: string[] = [];
-		const teams = [0, 1].map(() => root.run((slot) => new Promise<void>((resolve) => (held.push(slot), ends.push(resolve)))));
-		assert.equal(root.full, true);
-		const members = held.map((slot) => new Slots(() => 2, dir, slot));
-		assert.deepEqual(members.map((member) => member.full), [false, false]);
-		assert.deepEqual(await Promise.all(members.map((member) => member.run(async () => "started"))), ["started", "started"]);
-		for (const end of ends) end();
+		const team = root.run(() => new Promise<void>((resolve) => ends.push(resolve)), undefined, true);
+		const reader = root.run(() => new Promise<void>((resolve) => ends.push(resolve)));
+		assert.equal(member.live, 2);
+		assert.equal(member.full(), true);
+		let started = false;
+		const memberRun = member.run(async () => void (started = true));
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		assert.equal(started, false);
+		ends[1]();
+		await Promise.all([reader, memberRun]);
+		assert.equal(started, true);
+		ends[0]();
+		await team;
+	});
+
+	test("teams never hold more than limit - 1 slots, so a member can always start", async () => {
+		const root = new Slots(() => 3);
+		const ends: (() => void)[] = [];
+		const started: number[] = [];
+		const teams = [0, 1, 2].map((n) => root.run(() => new Promise<void>((resolve) => (started.push(n), ends.push(resolve))), undefined, true));
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		assert.deepEqual(started, [0, 1]);
+		assert.equal(root.full(true), true);
+		assert.equal(root.full(), false);
+		assert.equal(await root.run(async () => "started"), "started");
+		const member = new Slots(() => 3);
+		assert.equal(member.full(), false);
+		assert.equal(await member.run(async () => "started"), "started");
+		ends[0]();
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		assert.deepEqual(started, [0, 1, 2]);
+		for (const end of ends.slice(1)) end();
 		await Promise.all(teams);
+	});
+
+	test("a team slot file whose process exited is free again", async () => {
+		fs.writeFileSync(path.join(dir, "0"), "2147483647 team");
+		const root = new Slots(() => 2);
+		assert.equal(root.live, 0);
+		assert.equal(await root.run(async (slot) => fs.readFileSync(slot, "utf8"), undefined, true), `${process.pid} team`);
+	});
+
+	test("a fork queued behind a team that waits for the team cap starts when a slot frees", async () => {
+		const root = new Slots(() => 3);
+		const ends: (() => void)[] = [];
+		const started: string[] = [];
+		const job = (name: string) => () => new Promise<void>((resolve) => (started.push(name), ends.push(resolve)));
+		const runs = [root.run(job("team0"), undefined, true), root.run(job("team1"), undefined, true), root.run(job("reader")), root.run(job("team2"), undefined, true), root.run(job("queued"))];
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		assert.deepEqual(started, ["team0", "team1", "reader"]);
+		ends[2]();
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		assert.deepEqual(started, ["team0", "team1", "reader", "queued"]);
+		for (const end of [ends[0], ends[1], ends[3]]) end();
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		ends[4]();
+		await Promise.all(runs);
+		assert.deepEqual(started, ["team0", "team1", "reader", "queued", "team2"]);
+	});
+
+	test("a process whose only waiters are teams held by the team cap leaves no wait file, and writes it once a waiter could claim", async () => {
+		const root = new Slots(() => 3);
+		const ends: (() => void)[] = [];
+		const job = () => new Promise<void>((resolve) => ends.push(resolve));
+		const waitFiles = () => fs.readdirSync(dir).filter((name) => name.startsWith("wait-")).length;
+		const runs = [root.run(job, undefined, true), root.run(job, undefined, true), root.run(job, undefined, true)];
+		assert.equal(waitFiles(), 0);
+		const reader = root.run(job);
+		assert.equal(waitFiles(), 0);
+		const queued = root.run(job);
+		assert.equal(waitFiles(), 1);
+		for (const end of ends) end();
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		for (const end of ends) end();
+		await Promise.all([...runs, reader, queued]);
+	});
+
+	test("a waiting team fails once the limit drops below 2", async () => {
+		let limit = 3;
+		const root = new Slots(() => limit);
+		const ends: (() => void)[] = [];
+		const runs = [0, 1].map(() => root.run(() => new Promise<void>((resolve) => ends.push(resolve)), undefined, true));
+		const waiting = root.run(async () => "started", undefined, true);
+		limit = 1;
+		await assert.rejects(waiting, { message: TEAM_LIMIT_ERROR });
+		for (const end of ends) end();
+		await Promise.all(runs);
+	});
+
+	test("a slot file freed while teams are counted is not a team", () => {
+		const slot = path.join(dir, "0");
+		fs.writeFileSync(slot, `${process.pid} team`);
+		const read = fs.readFileSync;
+		let reads = 0;
+		mock.method(fs, "readFileSync", (file: string, ...rest: [BufferEncoding]) => {
+			const text = read(file, ...rest);
+			if (file === slot && ++reads === 2) fs.rmSync(slot);
+			return text;
+		});
+		try {
+			assert.equal(new Slots(() => 3).full(true), false);
+		} finally {
+			mock.restoreAll();
+		}
+	});
+
+	test("a slot file not yet holding a pid counts as held", () => {
+		fs.writeFileSync(path.join(dir, "0"), "");
+		assert.equal(new Slots(() => 1).full(), true);
 	});
 
 	test("a freed slot goes to another process's waiting job before the freeing process's own queue", async () => {

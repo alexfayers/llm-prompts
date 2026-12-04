@@ -156,7 +156,7 @@ describe("coldArgs", () => {
 const STUB = path.join(import.meta.dirname, "fixtures/fork-stub.mjs");
 const agentDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "pi-context-fork-")));
 after(() => fs.rmSync(agentDir, { recursive: true }));
-useEnv({ PI_CODING_AGENT_DIR: agentDir, PI_CONTEXT_CHILD: undefined, PI_CONTEXT_SLOTS_DIR: undefined, PI_CONTEXT_SLOT: undefined });
+useEnv({ PI_CODING_AGENT_DIR: agentDir, PI_CONTEXT_CHILD: undefined, PI_CONTEXT_SLOTS_DIR: undefined });
 let settings: object = {};
 let mainContext = 1000;
 let leadModel = "mod";
@@ -870,6 +870,27 @@ describe("fork tool", () => {
 			await eventually(() => sent.length === 2);
 			assert.deepEqual(sent.map(([message]) => message.content.split("]")[0]), ["[fork first done", "[fork second done"]);
 			assert.ok(registryOf().all().find((run) => run.name === "second")!.startedAt >= opened, "a queued fork's time starts when it gets a slot");
+		});
+
+		test("a queued team that fails when maxLive drops below 2 is not kept as queued", async () => {
+			limit(3);
+			const gate = path.join(agentDir, "gate-team-limit");
+			const { sent, launch } = await start({ task: `STUB_GATE:${gate}`, name: "t0", role: "team" }, agentDir);
+			await launch({ task: `STUB_GATE:${gate}`, name: "t1", role: "team" });
+			await launch({ task: "STUB_REPORT", name: "t2", role: "team" });
+			const run = () => registryOf().all().find((candidate) => candidate.name === "t2")!;
+			assert.ok(run().queued);
+			limit(1);
+			await eventually(() => run().state === "failed");
+			assert.equal(run().queued, undefined);
+			assert.equal(fs.existsSync(path.join(run().files!, "queued-entries.json")), false);
+			fs.writeFileSync(gate, "");
+			await eventually(() => sent.length === 3);
+		});
+
+		test("a team fork under a maxLive of 1 is refused at once", async () => {
+			limit(1);
+			assert.equal((await start({ task: "x", role: "team" })).tool.message, "A team needs [forks] max_live of 2 or more in config.toml.");
 		});
 
 		test("a missing or invalid forks.json leaves the limit at 10", async () => {

@@ -65,54 +65,66 @@ export const sharedSlotsDir = (): string => {
 	return rootSlotsDir;
 };
 
-/** Whether the process whose pid the slot file `file` holds still runs. */
+const TEAM_MARK = " team";
+
+export const TEAM_LIMIT_ERROR = "A team needs [forks] max_live of 2 or more in config.toml.";
+
+/** Whether the process whose pid the slot file `file` holds still runs, taking a file not yet holding a pid as held. */
 const holderRuns = (file: string): boolean => {
 	try {
-		process.kill(Number(fs.readFileSync(file, "utf8")), 0);
+		const pid = Number.parseInt(fs.readFileSync(file, "utf8"));
+		if (!Number.isNaN(pid)) process.kill(pid, 0);
 		return true;
 	} catch (error) {
 		return (error as NodeJS.ErrnoException).code === "EPERM";
 	}
 };
 
-/** Lets at most `limit()` jobs run at once across every process that shares the slot files in `dir`, the root session and its delegates: the rest wait in order and start as a running one ends, first giving the freed slot to other processes' waiters, which each leave a `wait-` file in `dir`, for SLOT_GRACE_MS. A team's first job runs in the `inherited` slot its own run holds, so teams that fill every slot cannot starve their members. */
+/** Lets at most `limit()` jobs run at once across every process that shares the slot files in `dir`, the root session and its delegates: the rest wait in order and start as a running one ends, first giving the freed slot to other processes' waiters, which each leave a `wait-` file in `dir`, for SLOT_GRACE_MS. A team's slot file ends in TEAM_MARK, and teams hold at most `limit() - 1` slots, so teams that wait on their members cannot fill every slot. */
 export class Slots {
-	private waiting: ((slot: string) => void)[] = [];
+	private waiting: (((slot: string) => void) & { team: boolean; fail: (error: Error) => void })[] = [];
 	private poll: ReturnType<typeof setInterval> | undefined;
-	private lent = false;
 	private graceUntil = 0;
 
 	private limit: () => number;
 	private dir: string;
-	private inherited: string | undefined;
 	private waitFile: string;
 
-	constructor(limit: () => number, dir = sharedSlotsDir(), inherited = process.env.PI_CONTEXT_SLOT || undefined) {
+	constructor(limit: () => number, dir = sharedSlotsDir()) {
 		this.limit = limit;
 		this.dir = dir;
-		this.inherited = inherited;
 		this.waitFile = path.join(dir, `wait-${randomUUID()}`);
 	}
 
 	/** The jobs that run now in every process sharing `dir`. */
 	get live(): number {
-		return fs.existsSync(this.dir) ? fs.readdirSync(this.dir).filter((name) => /^\d+$/.test(name) && holderRuns(path.join(this.dir, name))).length : 0;
+		return this.held().length;
 	}
 
-	/** Whether a job started now would have to wait. */
-	get full(): boolean {
-		return this.waiting.length > 0 || (!(this.inherited && !this.lent) && (Date.now() < this.graceUntil || this.live >= this.limit()));
+	/** Whether a job, or a `team` job, started now would have to wait. */
+	full(team = false): boolean {
+		return this.ahead() || Date.now() < this.graceUntil || this.live >= this.limit() || (team && this.teamsCapped());
 	}
 
-	/** Runs `job` once a slot is free. A `signal` that aborts while the job waits rejects it without starting it. */
-	async run<T>(job: (slot: string) => Promise<T>, signal?: AbortSignal): Promise<T> {
+	/** Whether a waiting job could take a free slot first: one that is not a team, or a team while the team cap allows it. */
+	private ahead(): boolean {
+		return this.waiting.some((start) => !start.team) || (this.waiting.length > 0 && !this.teamsCapped());
+	}
+
+	/** Whether teams hold `limit() - 1` slots, so no other team may start. */
+	private teamsCapped(): boolean {
+		return this.teams() >= this.limit() - 1;
+	}
+
+	/** Runs `job` once a slot is free, and a `team` job also once teams hold fewer than `limit() - 1` slots. A `signal` that aborts while the job waits rejects it without starting it. */
+	async run<T>(job: (slot: string) => Promise<T>, signal?: AbortSignal, team = false): Promise<T> {
 		const slot =
-			(!this.waiting.length && this.take()) ||
+			(!this.ahead() && this.claim(team)) ||
 			(await new Promise<string>((resolve, reject) => {
-				const start = (claimed: string) => {
+				const start = Object.assign((claimed: string) => {
 					signal?.removeEventListener("abort", leave);
 					resolve(claimed);
-				};
+				}, { team, fail: (error: Error) => (signal?.removeEventListener("abort", leave), reject(error)) });
 				const leave = () => {
 					this.waiting.splice(this.waiting.indexOf(start), 1);
 					this.drain();
@@ -120,18 +132,14 @@ export class Slots {
 				};
 				this.waiting.push(start);
 				signal?.addEventListener("abort", leave, { once: true });
-				if (!this.poll) {
-					fs.mkdirSync(this.dir, { recursive: true });
-					fs.writeFileSync(this.waitFile, String(process.pid));
-					this.poll = setInterval(() => this.drain(), SLOT_POLL_MS);
-				}
+				this.markWaiting();
+				this.poll ??= setInterval(() => this.drain(), SLOT_POLL_MS);
 			}));
 		try {
 			return await job(slot);
 		} finally {
-			if (slot === this.inherited) this.lent = false;
-			else fs.rmSync(slot, { force: true });
-			if (slot !== this.inherited && this.othersWaiting()) {
+			fs.rmSync(slot, { force: true });
+			if (this.othersWaiting()) {
 				this.graceUntil = Date.now() + SLOT_GRACE_MS;
 				setTimeout(() => this.drain(), SLOT_GRACE_MS).unref();
 			} else this.drain();
@@ -139,14 +147,14 @@ export class Slots {
 	}
 
 	/** Takes a free slot file, or undefined when every slot is held. A slot whose process has exited is free. Shortcut: two processes that free the same exited slot at once can both take it, upgrade to a lock if that overrun matters. */
-	private claim(): string | undefined {
-		if (Date.now() < this.graceUntil) return undefined;
+	private claim(team: boolean): string | undefined {
+		if (Date.now() < this.graceUntil || (team && this.teamsCapped())) return undefined;
 		fs.mkdirSync(this.dir, { recursive: true });
 		for (let slot = 0; slot < this.limit(); slot++) {
 			const file = path.join(this.dir, String(slot));
 			if (fs.existsSync(file) && !holderRuns(file)) fs.rmSync(file, { force: true });
 			try {
-				fs.writeFileSync(file, String(process.pid), { flag: "wx" });
+				fs.writeFileSync(file, `${process.pid}${team ? TEAM_MARK : ""}`, { flag: "wx" });
 				return file;
 			} catch (error) {
 				if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
@@ -155,22 +163,48 @@ export class Slots {
 		return undefined;
 	}
 
+	/** Leaves this process's `wait-` file while a waiter could claim a free slot, and removes it while every waiter is a team held by the team cap, so other processes give no grace for it. */
+	private markWaiting(): void {
+		if (this.waiting.every((start) => start.team) && this.teamsCapped()) return fs.rmSync(this.waitFile, { force: true });
+		fs.mkdirSync(this.dir, { recursive: true });
+		fs.writeFileSync(this.waitFile, String(process.pid));
+	}
+
 	/** Whether a job of another Slots sharing `dir` waits for a slot. */
 	private othersWaiting(): boolean {
 		return fs.readdirSync(this.dir).some((name) => name.startsWith("wait-") && path.join(this.dir, name) !== this.waitFile && holderRuns(path.join(this.dir, name)));
 	}
 
-	/** Takes the inherited slot when no job holds it, else a free slot file. */
-	private take(): string | undefined {
-		if (!this.inherited || this.lent) return this.claim();
-		this.lent = true;
-		return this.inherited;
+	/** The slot files a running process holds. */
+	private held(): string[] {
+		return fs.existsSync(this.dir) ? fs.readdirSync(this.dir).filter((name) => /^\d+$/.test(name) && holderRuns(path.join(this.dir, name))).map((name) => path.join(this.dir, name)) : [];
 	}
 
-	/** Starts the waiting jobs while slots are free, polling for slots other processes free until none waits. */
+	/** The slots running teams hold. */
+	private teams(): number {
+		return this.held().filter((file) => {
+			try {
+				return fs.readFileSync(file, "utf8").endsWith(TEAM_MARK);
+			} catch (error) {
+				if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+				throw error;
+			}
+		}).length;
+	}
+
+	/** Starts the waiting jobs in order while slots are free, skipping teams while the team cap is reached, polling for slots other processes free until none waits. */
 	private drain(): void {
-		for (let slot: string | undefined; this.waiting.length && (slot = this.take()); ) this.waiting.shift()!(slot);
-		if (this.waiting.length) return;
+		for (let at = 0; at < this.waiting.length; ) {
+			if (this.waiting[at].team && this.limit() < 2) {
+				this.waiting.splice(at, 1)[0].fail(new Error(TEAM_LIMIT_ERROR));
+				continue;
+			}
+			const slot = this.claim(this.waiting[at].team);
+			if (slot) this.waiting.splice(at, 1)[0](slot);
+			else if (this.waiting[at].team && this.teamsCapped()) at++;
+			else break;
+		}
+		if (this.waiting.length) return this.markWaiting();
 		clearInterval(this.poll);
 		this.poll = undefined;
 		fs.rmSync(this.waitFile, { force: true });
