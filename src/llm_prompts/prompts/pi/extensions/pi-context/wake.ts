@@ -1,4 +1,5 @@
 // Decides which fork runs wake the main session, and builds their digest lines.
+import type { ThemeColor } from "@earendil-works/pi-coding-agent";
 import { MAX_BODY_CHARS, OUTCOME_CODES, projectReply } from "./outcome.ts";
 import type { Run } from "./registry.ts";
 import { replyText, type Reply } from "./reply.ts";
@@ -33,14 +34,24 @@ function digestParts(reply: string | Reply): { lines: { line: string; whole: boo
 /** The forks a digest message reports and its running and queued counts, which its renderer shows collapsed. */
 export type DigestDetails = { forks: Pick<Run, "name" | "outcome" | "state" | "ref">[]; footer?: string };
 
-/** `[fork NAME CODE]`, the start of each digest entry. */
-const entryHeader = (run: DigestDetails["forks"][number]) => `[fork ${run.name} ${run.outcome ?? run.state}]`;
+type Paint = (color: ThemeColor, text: string) => string;
 
-/** A header line per fork that is not done, then one line naming the done forks and the footer. Refs stay out: main reads them in the message content. */
-export function collapseDigest({ forks, footer }: DigestDetails): string {
+const plain: Paint = (_color, text) => text;
+
+const CODE_COLORS: Record<string, ThemeColor> = { done: "success", "found-it": "accent", "blocked-on-user": "warning", blocked: "warning", failed: "error", lost: "error" };
+
+const paintCode = (fg: Paint, code: string) => fg(CODE_COLORS[code] ?? "muted", code);
+
+/** `[fork NAME CODE]`, the start of each digest entry. */
+const entryHeader = (run: DigestDetails["forks"][number], fg = plain) =>
+	`${fg("customMessageText", `[fork ${run.name} `)}${paintCode(fg, run.outcome ?? run.state)}${fg("customMessageText", "]")}`;
+
+/** A header line per fork that is not done, then one line naming the done forks and the footer, each outcome coloured by kind and the footer dimmed. Refs stay out: main reads them in the message content. */
+export function collapseDigest({ forks, footer }: DigestDetails, fg = plain): string {
 	const done = forks.filter((run) => run.outcome === "done").map((run) => run.name);
-	const last = [done.length && `${done.join(", ")} done`, footer].filter(Boolean).join(" · ");
-	return [...forks.filter((run) => run.outcome !== "done").map(entryHeader), last].filter(Boolean).join("\n");
+	const doneText = done.length ? `${fg("customMessageText", `${done.join(", ")} `)}${paintCode(fg, "done")}` : "";
+	const last = doneText && footer ? `${doneText}${fg("dim", ` · ${footer}`)}` : doneText || (footer && fg("dim", footer));
+	return [...forks.filter((run) => run.outcome !== "done").map((run) => entryHeader(run, fg)), last].filter(Boolean).join("\n");
 }
 
 /** One digest entry: the run, its code, the lines of its reply main keeps, a note and its ref. */

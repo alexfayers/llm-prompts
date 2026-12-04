@@ -86,4 +86,18 @@ describe("collapseDigest", () => {
 		assert.equal(collapseDigest({ forks, footer: "2 running" }), "[fork fix found-it]\nscan, lint done · 2 running");
 		assert.ok(digestLine(forks[1], "OUTCOME found-it ref:\nbody").startsWith("[fork fix found-it] "));
 	});
+
+	test("colours each outcome by kind and dims the footer", () => {
+		const forks = [run(), run({ name: "fix", outcome: "found-it" }), run({ name: "bad", outcome: "failed", state: "failed" }), run({ name: "ask", outcome: "blocked-on-user", state: "blocked" })];
+		const fg = (color: string, text: string) => `<${color}>${text}`;
+		assert.equal(
+			collapseDigest({ forks, footer: "2 running" }, fg),
+			[
+				"<customMessageText>[fork fix <accent>found-it<customMessageText>]",
+				"<customMessageText>[fork bad <error>failed<customMessageText>]",
+				"<customMessageText>[fork ask <warning>blocked-on-user<customMessageText>]",
+				"<customMessageText>scan <success>done<dim> · 2 running",
+			].join("\n"),
+		);
+	});
 });
