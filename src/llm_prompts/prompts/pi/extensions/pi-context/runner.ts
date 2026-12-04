@@ -74,6 +74,8 @@ export interface Exit {
 
 const STDERR_TAIL = 500;
 const CLOSE_GRACE_MS = 5000;
+/** The start of a streamed tool output snapshot line. */
+const TOOL_UPDATE = '{"type":"tool_execution_update"';
 const live = new Set<RpcChild>();
 let exitHookInstalled = false;
 
@@ -288,6 +290,7 @@ export class RpcChild {
 	}
 
 	private handle(line: string): void {
+		if (line.startsWith(TOOL_UPDATE)) return;
 		let record: Message;
 		try {
 			record = JSON.parse(line);

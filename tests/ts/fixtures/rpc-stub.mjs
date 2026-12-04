@@ -42,6 +42,7 @@ function onPrompt(cmd) {
 		setTimeout(() => runTurn("after compaction"), 50);
 		return;
 	}
+	if (text === "update") out({ type: "tool_execution_update", toolCallId: "t1", partialResult: { content: [{ type: "text", text: "x".repeat(50_000) }] } });
 	if (text === "notify") out({ type: "extension_ui_request", id: "ui-n", method: "notify", message: "hi" });
 	runTurn(text);
 }

@@ -252,13 +252,16 @@ export class LiveView {
 						: undefined,
 				);
 			} else if (this.painted) {
-				this.painted.lines = this.lines(Date.now(), this.painted.theme) ?? [];
-				this.painted.tui?.requestRender();
+				const lines = this.lines(Date.now(), this.painted.theme) ?? [];
+				if (lines.join("\n") !== this.painted.lines.join("\n")) {
+					this.painted.lines = lines;
+					this.painted.tui?.requestRender();
+				}
 			}
 			this.tick(this.registry.live().length > 0);
 		};
 		this.unbind?.();
-		this.unbind = this.registry.onChange(() => this.render?.());
+		this.unbind = this.registry.onChange(() => this.schedule());
 		this.render();
 	}
 
@@ -271,6 +274,11 @@ export class LiveView {
 	/** Renders the widget again, such as once main has received results. */
 	refresh(): void {
 		this.render?.();
+	}
+
+	/** Renders the widget now where it shows or hides, or no clock runs, and else leaves it to the next clock tick. */
+	private schedule(): void {
+		if (!this.clock || Boolean(this.visibleRuns()) !== this.mounted) this.render?.();
 	}
 
 	/** Stops rendering into a session that has ended. */
@@ -296,7 +304,7 @@ export class LiveView {
 	/** Shows `text` as a fork's activity until its next step, or clears it. */
 	note(runId: string, text: string | undefined): void {
 		this.activity.set(runId, { ...(this.activity.get(runId) ?? { turns: 0 }), last: text });
-		this.render?.();
+		this.schedule();
 	}
 
 	private record(runId: string, record: Event): void {
@@ -312,7 +320,7 @@ export class LiveView {
 			if (text.trim()) activity.last = short(text);
 		} else return;
 		this.activity.set(runId, activity);
-		this.render?.();
+		this.schedule();
 	}
 }
 

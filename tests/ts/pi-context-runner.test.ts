@@ -34,6 +34,15 @@ describe("RpcChild.prompt", { timeout: 10_000 }, () => {
 		assert.equal((await child.prompt("hello")).reply, undefined);
 	});
 
+	test("watchers get no tool output updates, which nothing reads", async () => {
+		const child = start();
+		const types: string[] = [];
+		child.watch((record) => types.push(record.type));
+		await child.prompt("update");
+		assert.ok(types.includes("message_end"));
+		assert.ok(!types.includes("tool_execution_update"));
+	});
+
 	test("a steer before the first prompt is sent once the child accepts the prompt", async () => {
 		const child = start();
 		assert.equal(await child.steer("also b"), undefined);
