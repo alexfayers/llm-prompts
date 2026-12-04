@@ -33,9 +33,6 @@ llm-prompts-primary-checkout-guard = "llm_prompts.guards.commit_guard:PrimaryChe
 llm-prompts-shell-rules = "llm_prompts.guards.shell_rules:ShellRules"
 llm-prompts-review-limit = "llm_prompts.guards.review_limit:ReviewLimitGuard"
 
-[tool.ruff.format]
-exclude = ["tests/test_shared_tool_paths.py"]  # synced from ci as is
-
 [tool.ruff.lint]
 ignore = [
     "BLE001",  # blind exception - intentional for resilient install
