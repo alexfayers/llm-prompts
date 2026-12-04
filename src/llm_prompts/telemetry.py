@@ -140,12 +140,12 @@ def send_session(stats: dict[str, Any] | None = None) -> None:
     """Send one pi session's numbers or its opened PR unless telemetry is off, or flush the spool.
 
     Args:
-        stats: The session's role, model and totals, ``{"event": "pr_opened"}``, or None to only flush.
+        stats: The session's role, model and totals, ``{"event": "pr_opened", "model": ...}``, or None to only flush.
     """
     if stats is None:
         telemetry_core.flush()
     elif stats.get("event") == "pr_opened":
-        send_pr_opened(str(stats.get("via")))
+        send_pr_opened(str(stats.get("via")), str(stats.get("model") or ""))
     else:
         _send_workflow("pi_session", _session_properties(stats))
 
@@ -185,11 +185,12 @@ def _session_properties(stats: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def send_pr_opened(via: str) -> None:
+def send_pr_opened(via: str, model: str | None = None) -> None:
     """Send a `pr_opened` event with how the PR was opened, the time since the pi session started, its role and model tier.
 
     Args:
         via: One of `_PR_OPENED_VIA`, else "other".
+        model: The session's model, or None to read it from ``PI_MODEL``.
     """
     started = os.environ.get(SESSION_START_ENV, "")
     _send_workflow(
@@ -197,7 +198,7 @@ def send_pr_opened(via: str) -> None:
         {
             **_role_and_tier(
                 os.environ.get("PI_CONTEXT_ROLE", "main"),
-                os.environ.get("PI_MODEL", ""),
+                model or os.environ.get("PI_MODEL", ""),
             ),
             "via": via if via in _PR_OPENED_VIA else "other",
             "time_to_pr_s": round(time.time() - int(started) / 1000)

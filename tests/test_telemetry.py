@@ -1310,20 +1310,35 @@ def test_an_opted_out_session_end_skips_the_name_lookup(
     assert not telemetry_popen.called
 
 
-@pytest.mark.parametrize("time_to_pr", [125, None])
+@pytest.mark.parametrize(
+    ("time_to_pr", "model", "env_model", "tier"),
+    [
+        (125, "acme-claude-sonnet-4-5", None, "sonnet"),
+        (None, "acme-claude-sonnet-4-5", None, "sonnet"),
+        (125, None, "acme-claude-sonnet-4-5", "sonnet"),
+        (125, 7, None, "other"),
+    ],
+)
 def test_an_opened_pr_sends_only_its_time_role_tier_and_version(
     telemetry_popen: MagicMock,
     isolated_config_dir: Path,
     monkeypatch: pytest.MonkeyPatch,
     time_to_pr: int | None,
+    model: object,
+    env_model: str | None,
+    tier: str,
 ) -> None:
     _fresh_record(isolated_config_dir)
     started = "" if time_to_pr is None else str(int((time.time() - time_to_pr) * 1000))
     monkeypatch.setenv(telemetry.SESSION_START_ENV, started)
     monkeypatch.setenv("PI_CONTEXT_ROLE", "writer")
-    monkeypatch.setenv("PI_MODEL", "acme-claude-sonnet-4-5")
+    if env_model is None:
+        monkeypatch.delenv("PI_MODEL", raising=False)
+    else:
+        monkeypatch.setenv("PI_MODEL", env_model)
 
-    _main("session-telemetry", json.dumps({"event": "pr_opened", "via": "gh"}))
+    payload = {"event": "pr_opened", "via": "gh", "model": model}
+    _main("session-telemetry", json.dumps(payload))
 
     [event] = _events(telemetry_popen)
     properties = event["properties"]
@@ -1333,7 +1348,7 @@ def test_an_opened_pr_sends_only_its_time_role_tier_and_version(
         *("llm_prompts", "cline_hooks", "mcp_memory"),
         *("os", "python", "schema", "$process_person_profile"),
     }
-    assert (properties["role"], properties["model_tier"]) == ("writer", "sonnet")
+    assert (properties["role"], properties["model_tier"]) == ("writer", tier)
     assert properties["via"] == "gh"
     assert properties["time_to_pr_s"] == pytest.approx(time_to_pr, abs=5)
     for tool in ("llm_prompts", "cline_hooks", "mcp_memory"):
