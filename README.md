@@ -13,7 +13,7 @@
 | src/llm\_prompts/benchmark/agents/files.py                               |       53 |        1 |     98% |        32 |
 | src/llm\_prompts/benchmark/agents/pi.py                                  |      280 |        2 |     99% |  330, 389 |
 | src/llm\_prompts/benchmark/cell/\_\_init\_\_.py                          |        0 |        0 |    100% |           |
-| src/llm\_prompts/benchmark/cell/audit.py                                 |      103 |        2 |     98% |     80-81 |
+| src/llm\_prompts/benchmark/cell/audit.py                                 |      102 |        2 |     98% |     80-81 |
 | src/llm\_prompts/benchmark/cell/env.py                                   |       27 |        0 |    100% |           |
 | src/llm\_prompts/benchmark/cell/home\_dirs.py                            |       81 |        6 |     93% |60-63, 95, 105 |
 | src/llm\_prompts/benchmark/cell/memory.py                                |      123 |        3 |     98% |   151-153 |
@@ -26,7 +26,7 @@
 | src/llm\_prompts/benchmark/guard/claude.py                               |       26 |        1 |     96% |        64 |
 | src/llm\_prompts/benchmark/guard/user.py                                 |       55 |        1 |     98% |       107 |
 | src/llm\_prompts/benchmark/live\_view.py                                 |      114 |        1 |     99% |       176 |
-| src/llm\_prompts/benchmark/paths.py                                      |       62 |        1 |     98% |        84 |
+| src/llm\_prompts/benchmark/paths.py                                      |       62 |        2 |     97% |    29, 84 |
 | src/llm\_prompts/benchmark/report/\_\_init\_\_.py                        |        0 |        0 |    100% |           |
 | src/llm\_prompts/benchmark/report/compare.py                             |      406 |        3 |     99% |147, 382, 803 |
 | src/llm\_prompts/benchmark/report/fork\_cost.py                          |       71 |        1 |     99% |       123 |
@@ -47,7 +47,7 @@
 | src/llm\_prompts/benchmark/transient.py                                  |       44 |        0 |    100% |           |
 | src/llm\_prompts/benchmark/types.py                                      |      243 |        0 |    100% |           |
 | src/llm\_prompts/claude\_models.py                                       |       23 |        0 |    100% |           |
-| src/llm\_prompts/cli.py                                                  |     1020 |       60 |     94% |126-127, 153-154, 161-174, 282-283, 308, 719, 722, 764, 789, 795, 834, 842, 881, 1033, 1245-1247, 1260-1263, 1351-1360, 2016-2018, 2021-2027, 2039-2041, 2052-2058, 2068, 2073, 2085, 2324-2325, 2330 |
+| src/llm\_prompts/cli.py                                                  |     1031 |       60 |     94% |126-127, 153-154, 161-174, 282-283, 308, 719, 722, 764, 789, 795, 834, 842, 881, 1033, 1257-1259, 1272-1275, 1363-1372, 2032-2034, 2037-2043, 2055-2057, 2068-2074, 2084, 2089, 2101, 2342-2343, 2348 |
 | src/llm\_prompts/clones.py                                               |      247 |       11 |     96% |74, 92-93, 166, 168, 199-200, 210, 315-317 |
 | src/llm\_prompts/collection\_size.py                                     |      133 |        3 |     98% |295-296, 500 |
 | src/llm\_prompts/colors.py                                               |        6 |        0 |    100% |           |
@@ -66,8 +66,8 @@
 | src/llm\_prompts/guards/review\_limit.py                                 |       79 |        8 |     90% |52-53, 111-112, 142, 180, 188-189 |
 | src/llm\_prompts/guards/shell\_rules.py                                  |      131 |        5 |     96% |125, 181, 191-192, 230 |
 | src/llm\_prompts/handoff\_block.py                                       |       13 |        1 |     92% |        20 |
-| src/llm\_prompts/home.py                                                 |      101 |        7 |     93% |45, 123-124, 189-190, 205, 210 |
-| src/llm\_prompts/hooks.py                                                |      432 |       29 |     93% |81-82, 88-90, 138, 255, 268-269, 520, 523-524, 552-553, 579-581, 658, 682-683, 708, 716, 724-725, 797-798, 822-824 |
+| src/llm\_prompts/home.py                                                 |       58 |        4 |     93% |120-121, 136, 141 |
+| src/llm\_prompts/hooks.py                                                |      421 |       29 |     93% |80-81, 87-89, 137, 241, 254-255, 506, 509-510, 538-539, 565-567, 644, 668-669, 694, 702, 710-711, 783-784, 808-810 |
 | src/llm\_prompts/install.py                                              |     2514 |      128 |     95% |210, 610, 719, 729, 733-734, 1123, 1286-1288, 1340, 1343-1345, 1360, 1386, 1388, 1444-1445, 1609, 1618-1620, 1694, 1706, 1718, 1800-1801, 1883-1885, 2001, 2016-2017, 2099-2100, 2102, 2167, 2404-2405, 2473-2475, 2517, 2604-2606, 2908, 3045, 3104, 3463-3465, 3549, 3552, 3677-3692, 3702-3706, 3725-3732, 3784, 3863, 3872, 3941-3942, 3944-3945, 3997, 4001, 4138, 4381, 4420-4421, 4619, 4669, 4823-4836, 4849-4851, 5055, 5060, 5135-5138, 5205-5207, 5239, 5390, 5452, 5461, 5481-5482, 5678, 5740, 5742, 6180, 6184, 6197 |
 | src/llm\_prompts/jsonfile.py                                             |       23 |        0 |    100% |           |
 | src/llm\_prompts/main\_sync.py                                           |      661 |       24 |     96% |244, 302-303, 315, 447-448, 533, 675-676, 823, 906, 933-934, 1090, 1171, 1190-1191, 1209, 1226, 1239, 1243, 1279, 1344, 1410 |
@@ -75,7 +75,6 @@
 | src/llm\_prompts/mcp.py                                                  |       85 |        1 |     99% |        91 |
 | src/llm\_prompts/network.py                                              |       36 |        0 |    100% |           |
 | src/llm\_prompts/overlay\_merge.py                                       |       52 |        2 |     96% |   71, 109 |
-| src/llm\_prompts/path\_migration.py                                      |      122 |        5 |     96% |63, 65, 91, 112-113 |
 | src/llm\_prompts/plugins.py                                              |      198 |       14 |     93% |48, 135-136, 140-141, 165-169, 185, 215, 244, 302, 312, 420, 476 |
 | src/llm\_prompts/pr.py                                                   |      149 |        9 |     94% |112-128, 155, 311-312 |
 | src/llm\_prompts/prompts/shared/skills/eagle-vision/focus.py             |      689 |       10 |     99% |108, 159, 271, 676, 690, 1214-1217, 1311 |
@@ -172,7 +171,7 @@
 | tests/test\_git\_snapshot.py                                             |      168 |        0 |    100% |           |
 | tests/test\_github\_api.py                                               |      165 |        0 |    100% |           |
 | tests/test\_handoff\_block.py                                            |       14 |        0 |    100% |           |
-| tests/test\_home.py                                                      |      204 |        0 |    100% |           |
+| tests/test\_home.py                                                      |       68 |        0 |    100% |           |
 | tests/test\_hooks.py                                                     |      983 |        0 |    100% |           |
 | tests/test\_inspect\_range\_script.py                                    |       89 |        0 |    100% |           |
 | tests/test\_install.py                                                   |     1809 |        0 |    100% |           |
@@ -190,7 +189,6 @@
 | tests/test\_mcp.py                                                       |       27 |        2 |     93% |     43-44 |
 | tests/test\_network.py                                                   |       36 |        0 |    100% |           |
 | tests/test\_overlay\_merge.py                                            |       19 |        0 |    100% |           |
-| tests/test\_path\_migration.py                                           |      270 |        0 |    100% |           |
 | tests/test\_pi\_context\_rules.py                                        |       19 |        0 |    100% |           |
 | tests/test\_pi\_extension\_factories.py                                  |        8 |        0 |    100% |           |
 | tests/test\_pi\_permission\_seed.py                                      |       22 |        0 |    100% |           |
@@ -203,7 +201,7 @@
 | tests/test\_retrospective\_extract.py                                    |      192 |        0 |    100% |           |
 | tests/test\_review\_limit.py                                             |       85 |        0 |    100% |           |
 | tests/test\_rewrite\_range\_script.py                                    |       96 |        0 |    100% |           |
-| tests/test\_services.py                                                  |       36 |        0 |    100% |           |
+| tests/test\_services.py                                                  |       34 |        0 |    100% |           |
 | tests/test\_session\_start\_checklist.py                                 |       38 |        0 |    100% |           |
 | tests/test\_settings.py                                                  |      110 |        0 |    100% |           |
 | tests/test\_settings\_app.py                                             |      344 |        0 |    100% |           |
@@ -228,7 +226,7 @@
 | tests/watch/test\_runner.py                                              |      120 |        0 |    100% |           |
 | tests/watch/test\_watch\_cli.py                                          |       57 |        0 |    100% |           |
 | tests/worker\_share.py                                                   |       54 |        1 |     98% |        21 |
-| **TOTAL**                                                                | **45063** |  **800** | **98%** |           |
+| **TOTAL**                                                                | **44489** |  **793** | **98%** |           |
 
 
 ## Setup coverage badge
