@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, mock, test } from "node:test";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { useEnv } from "./helpers.ts";
 import { openAsks } from "../../src/llm_prompts/prompts/pi/extensions/pending-asks.ts";
-import { Background, RECENT_RUNS_KEPT, registerBackgroundHooks, renderResults, Slots, TEAM_LIMIT_ERROR } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/background.ts";
+import { afkOn, Background, RECENT_RUNS_KEPT, registerBackgroundHooks, renderResults, Slots, TEAM_LIMIT_ERROR } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/background.ts";
 import { LiveView } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/live-view.ts";
 import { AUTO_RESUME_LIMIT, canResume, Registry, type Run } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/registry.ts";
 
@@ -86,6 +86,26 @@ describe("Background", () => {
 		background.capacity = { limit: () => 1 };
 		finishHeld(ctx(), "b", done(), "OUTCOME done ref:rc");
 		assert.equal(background.digestMessage()?.content, "[fork b done] ref rc\n0 forks still running. [slots: 1 free]");
+	});
+
+	test("while AFK is on, the slots note tells main to staff open work", () => {
+		background.capacity = { limit: () => 4, afk: () => true };
+		finishHeld(ctx(), "a", done(), "OUTCOME done ref:rc");
+		assert.equal(background.digestMessage()?.content, "[fork a done] ref rc\n1 fork still running. [slots: 3 free: staff open work per the afk skill]");
+		background.capacity = { limit: () => 0, afk: () => true };
+		finishHeld(ctx(), "b", done(), "OUTCOME done ref:rc");
+		assert.equal(background.digestMessage()?.content, "[fork b done] ref rc\n0 forks still running. [slots: 0 free]");
+	});
+
+	test("AFK is on from a read of the afk skill until the user says they are back", () => {
+		const read = (p: string) => ({ type: "message", message: { role: "assistant", content: [{ type: "toolCall", id: p, name: "read", arguments: { path: p } }] } });
+		const user = (text: string) => ({ type: "message", message: { role: "user", content: [{ type: "text", text }] } });
+		assert.equal(afkOn([read("/a/skills/lead/SKILL.md")] as any), false);
+		assert.equal(afkOn([user("going afk"), read("/a/skills/afk/SKILL.md")] as any), true);
+		assert.equal(afkOn([read("/a/skills/afk/SKILL.md"), user("I'm back")] as any), false);
+		assert.equal(afkOn([read("/a/skills/afk/SKILL.md"), user("back"), read("/a/skills/afk/SKILL.md")] as any), true);
+		assert.equal(afkOn([read("/a/skills/afk/SKILL.md"), user("back in 5, keep going")] as any), true);
+		assert.equal(afkOn([user('<skill name="afk" location="/a/skills/afk/SKILL.md">\nx\n</skill>')] as any), true);
 	});
 
 	test("with a work note, the digest footer ends with it", () => {
