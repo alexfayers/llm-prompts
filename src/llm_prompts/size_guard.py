@@ -67,6 +67,7 @@ from .size_limits import (
     FINALS,
     FRONTMATTER_VALID,
     LINE_METRICS,
+    NO_BANNED_WORDS,
     NO_LAZY_CONTINUATIONS,
     NO_LONG_LINES,
     NO_UNSUBSTITUTED_PLACEHOLDERS,
@@ -89,7 +90,14 @@ _FENCE = re.compile(r"`{3,}|~{3,}")
 _CODE_INDENT = 4
 _TAB_STOP = 4
 _BLOCK_START = re.compile(r"[#|><]|\{[%#]|([-*_])(?:[ \t]*\1){2,}[ \t]*$")
+# Banned words. Inline code and double-quoted text are not matched.
+_BANNED_WORD = re.compile(
+    r"\b(?:seam|corpus|corpora|master|slave|whitelist|blacklist|whiteday|blackday)s?\b",
+    re.IGNORECASE,
+)
+_QUOTED = re.compile(r"`[^`]*`|\"[^\"]*\"")
 _FIXES = {
+    NO_BANNED_WORDS: "replace the banned word",
     NO_LONG_LINES: "wrap the line",
     NO_LAZY_CONTINUATIONS: "indent the line under its list item",
     NO_UNSUBSTITUTED_PLACEHOLDERS: "replace or escape the variable",
@@ -242,6 +250,7 @@ def _line_artifacts(target: str, dest_name: str, source: Path) -> Iterator[Artif
     start = len(split[0]) + 2 if split else 0
     longest, line_number = 0, None
     lazy_lines: list[int] = []
+    banned_lines: list[int] = []
     fence, fence_column, in_item = "", 0, False
     columns: list[int] = []
     for number, line in enumerate(lines[start:], start + 1):
@@ -264,6 +273,8 @@ def _line_artifacts(target: str, dest_name: str, source: Path) -> Iterator[Artif
         if delimiter:
             fence, fence_column, in_item = delimiter[0], column, False
             continue
+        if _BANNED_WORD.search(_QUOTED.sub("", line)):
+            banned_lines.append(number)
         if not stripped.startswith("|") and len(line) > longest:
             longest, line_number = len(line), number
         if not stripped or _BLOCK_START.match(line):
@@ -288,6 +299,14 @@ def _line_artifacts(target: str, dest_name: str, source: Path) -> Iterator[Artif
         len(lazy_lines),
         source,
         lines=tuple(lazy_lines),
+    )
+    yield Artifact(
+        NO_BANNED_WORDS,
+        target,
+        dest_name,
+        len(banned_lines),
+        source,
+        lines=tuple(banned_lines),
     )
 
 

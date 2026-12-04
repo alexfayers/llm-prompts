@@ -55,6 +55,7 @@ FRONTMATTER_VALID = "frontmatter_valid"
 NO_UNSUBSTITUTED_PLACEHOLDERS = "no_unsubstituted_placeholders"
 NO_LONG_LINES = "no_long_lines"
 NO_LAZY_CONTINUATIONS = "no_lazy_continuations"
+NO_BANNED_WORDS = "no_banned_words"
 TEMPLATE_RENDERS = "template_renders"
 
 UNITS: dict[str, str] = {
@@ -69,6 +70,7 @@ UNITS: dict[str, str] = {
     PI_ROLE_PROMPT_BYTES: "llm-prompts-owned expanded prompt bytes",
     NO_LONG_LINES: "chars",
     NO_LAZY_CONTINUATIONS: "lines",
+    NO_BANNED_WORDS: "lines",
     COLLECTION_SHARE_BYTES: "owned bytes credited to collection_bytes",
 }
 
@@ -84,11 +86,12 @@ FINALS: dict[str, int] = {
     PI_ROLE_PROMPT_BYTES: 50_000,
     NO_LONG_LINES: 200,
     NO_LAZY_CONTINUATIONS: 0,
+    NO_BANNED_WORDS: 0,
 }
 MAX_LINE_CHARS = FINALS[NO_LONG_LINES]
 
 # Formatting metrics, measured on this package's own sources only.
-LINE_METRICS = frozenset({NO_LONG_LINES, NO_LAZY_CONTINUATIONS})
+LINE_METRICS = frozenset({NO_LONG_LINES, NO_LAZY_CONTINUATIONS, NO_BANNED_WORDS})
 
 # Metrics a `size_allowances.json` may declare.
 DECLARABLE_METRICS = (frozenset(FINALS) - LINE_METRICS) | {COLLECTION_SHARE_BYTES}

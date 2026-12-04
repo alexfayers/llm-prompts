@@ -38,6 +38,7 @@ from llm_prompts.size_limits import (
     FINALS,
     FRONTMATTER_VALID,
     MAX_LINE_CHARS,
+    NO_BANNED_WORDS,
     NO_LAZY_CONTINUATIONS,
     NO_LONG_LINES,
     NO_UNSUBSTITUTED_PLACEHOLDERS,
@@ -476,6 +477,11 @@ class TestIterArtifactsDispatch:
             ("- Item\n# Heading\n", []),
             ("- Item\n---\nParagraph.\n", []),
             ("- Item\n```\ncode\n```\n", []),
+            (
+                "A seam and a Whitelist.\n\nMaster copy.\n",
+                [(NO_BANNED_WORDS, 2, (3, 5))],
+            ),
+            ('Do not say "seam" or `master`.\n\n```\nslave\n```\n', []),
         ],
     )
     def test_check_source_measures_source_lines(
