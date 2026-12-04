@@ -1038,6 +1038,45 @@ class TestCommitGuard:
         subprocess.run([*git, "add", "shot.png"], check=True)
         assert hook("PreShell", command="git commit -m x") is None
 
+    @pytest.mark.parametrize(
+        ("gate", "removal"),
+        [
+            ("justfile", "git rm -rq . &&"),
+            ("justfile", "cd . && git rm -q -- justfile &&"),
+            ("tests/test_a.py", "git rm -rq tests && git add shot.png &&"),
+        ],
+    )
+    def test_a_commit_after_a_git_rm_of_the_gate_files_in_the_same_call_is_left_alone(
+        self, hook: RunHook, repo: Path, gate: str, removal: str
+    ) -> None:
+        if gate != "justfile":
+            (repo / "justfile").unlink()
+            for name in ["pyproject.toml", "uv.lock", gate]:
+                (repo / name).parent.mkdir(exist_ok=True)
+                (repo / name).write_text("", encoding="utf-8")
+        _with_remote(repo)
+        assert hook("PreShell", command=f"{removal} git commit -m x") is None
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "git rm -nrq . && git commit -m x",
+            "git rm -rq * && git commit -m x",
+            "git rm -q justfile ; git commit -m x",
+            "git rm -q justfile || git commit -m x",
+            "! git rm -q justfile && git commit -m x",
+            "git rm -q --cached justfile && git commit -m x",
+            "git rm -q justfile && git restore -s HEAD -- justfile && git commit -m x",
+            "git rm -q justfile && git push",
+        ],
+    )
+    def test_a_git_rm_of_the_justfile_that_may_leave_it_still_needs_the_tests(
+        self, hook: RunHook, repo: Path, command: str
+    ) -> None:
+        _with_remote(repo)
+        (repo / "a.txt").write_text("two", encoding="utf-8")
+        assert hook("PreShell", command=command) is not None
+
     def test_does_nothing_with_the_gate_off(
         self,
         hook: RunHook,
