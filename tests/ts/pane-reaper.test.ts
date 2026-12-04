@@ -14,7 +14,7 @@ const GH_LIST = "pr list --state merged --author @me --limit 200 --json headRefN
 const mergedFor = (...branches: string[]) => JSON.stringify(branches.map((headRefName) => ({ headRefName, headRefOid: `head-${headRefName.split("/").at(-1)}` })));
 
 type Json = Record<string, any>;
-type Worktree = { path: string; branch: string; head: string; dirty: boolean; reflog: number; merged: boolean; landed?: boolean; cherry?: boolean; tip: number };
+type Worktree = { path: string; branch: string; head: string; dirty: boolean; reflog: number; merged: boolean; landed?: boolean; held?: boolean; conflict?: boolean; cherry?: boolean; tip: number };
 type World = { panes: Json[]; workspaces: Json[]; worktrees: Worktree[]; mainLine: string; remote?: string; gh?: string; ps?: string; herdr: string[]; ghCalls: string[]; gitCalls: string[]; cwds: string[]; refused?: string; sources?: string; others: Record<string, Worktree[]>; removedIn: string[]; linkedTo?: string };
 
 const REGISTRY = Symbol.for("pi-context.registry");
@@ -70,6 +70,9 @@ function run(command: string, args: string[], cwd?: string): string {
 		case "worktree":
 			if (world.others[cwd!]) return [`worktree ${cwd}\nHEAD aaa\nbranch refs/heads/main`, ...world.others[cwd!].map((w) => `worktree ${w.path}\nHEAD ${w.head}\nbranch refs/heads/${w.branch}`)].join("\n\n");
 			return [`worktree ${root}\nHEAD aaa\n${world.mainLine}`, ...world.worktrees.map((w) => `worktree ${w.path}\nHEAD ${w.head}\n${w.branch ? `branch refs/heads/${w.branch}` : "detached"}`)].join("\n\n");
+		case "merge-tree":
+			if (at(args[3]).conflict) throw new Error("conflict");
+			return at(args[3]).held ? "main-tree\n" : "other-tree\n";
 		case "remote":
 			if (!world.remote) throw new Error("no origin");
 			return world.remote;
@@ -81,6 +84,7 @@ function run(command: string, args: string[], cwd?: string): string {
 			return at(args[2]).merged ? "refs/heads/main\n" : "";
 		case "log":
 			if (args[1] === "--right-only") return at(args.at(-1)!.split("...")[1]).cherry ? "=\n=\n" : "+\n";
+			if (args[1] === "--reverse") return "main-later main-tree\n";
 			return String(at(cwd!).tip);
 	}
 	throw new Error(`unexpected ${command} ${line}`);
@@ -313,6 +317,22 @@ describe("sweepWorktrees confirms squash merges on GitHub only", () => {
 		const result = await sweepWorktrees();
 		assert.deepEqual(result.candidates.map((w: Json) => w.path), [branch.path]);
 		assert.deepEqual(world.ghCalls, []);
+	});
+
+	test("a branch whose content a later main commit once held is a candidate without gh", async () => {
+		const branch = addWorktree("held", { merged: false, held: true, head: "head-later" });
+		const result = await sweepWorktrees();
+		assert.deepEqual(result.candidates.map((w: Json) => w.path), [branch.path]);
+		assert.deepEqual(world.ghCalls, []);
+	});
+
+	test("a branch whose merge into each later main commit conflicts is kept", async () => {
+		world.remote = "https://github.com/owner/repo";
+		world.gh = "[]";
+		addWorktree("clash", { merged: false, conflict: true, head: "head-later" });
+		const result = await sweepWorktrees();
+		assert.deepEqual(result.candidates, []);
+		assert.deepEqual(result.kept.map((w: Json) => w.reason), ["branch is not merged into main"]);
 	});
 
 	test("a branch whose every commit main holds as a cherry-pick is a candidate without diffing or gh", async () => {

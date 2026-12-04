@@ -4625,6 +4625,29 @@ def test_unrecorded_check_skips_a_branch_tip_it_already_found_landed(
         assert contribute.unrecorded_warning(project.repo, []) is None
 
 
+def test_unrecorded_check_skips_a_branch_tip_it_already_found_not_landed(
+    project: Project,
+) -> None:
+    project.worktree("feat/a", "feat: a")
+    assert "feat/a" in (contribute.unrecorded_warning(project.repo, []) or "")
+
+    with patch.object(contribute, "_landed", side_effect=AssertionError):
+        assert "feat/a" in (contribute.unrecorded_warning(project.repo, []) or "")
+
+
+def test_unrecorded_check_rechecks_not_landed_tips_when_the_rules_change(
+    project: Project,
+) -> None:
+    project.worktree("feat/a", "feat: a")
+    assert contribute.unrecorded_warning(project.repo, []) is not None
+
+    with (
+        patch.object(contribute, "LANDED_RULES", "changed"),
+        patch.object(contribute, "_landed", return_value=True),
+    ):
+        assert contribute.unrecorded_warning(project.repo, []) is None
+
+
 def test_unrecorded_check_rechecks_landed_tips_when_the_base_is_rewritten(
     project: Project,
 ) -> None:
@@ -4712,6 +4735,74 @@ def test_sync_prunes_landed_login_branches_that_no_worktree_has(
     assert "tester/c: landed on origin/main; branch deleted" in (
         capsys.readouterr().out
     )
+
+
+def test_sync_prunes_a_login_branch_whose_content_main_held_before_a_later_change(
+    project: Project,
+) -> None:
+    held = project.worktree("tester/c")
+    project.commit(held, "c.txt", "draft\n", "feat: draft c")
+    project.commit(held, "c.txt", "upstream\n", "feat: finish c")
+    git(project.repo, "worktree", "remove", str(held))
+    never = project.worktree("tester/d")
+    project.commit(never, "c.txt", "other\n", "feat: d")
+    git(project.repo, "worktree", "remove", str(never))
+    more = project.worktree("tester/e")
+    project.commit(more, "c.txt", "upstream\n", "feat: e")
+    project.commit(more, "e2.txt", "extra\n", "feat: e extra")
+    git(project.repo, "worktree", "remove", str(more))
+    _land_upstream(project, "c.txt", pull=False)
+    other = project.root / "upstream-clone"
+    git(other, "pull", "-q", "--ff-only")
+    project.commit(other, "c.txt", "later\n", "chore: change c again")
+    git(other, "push", "-q", "origin", "main")
+    git(project.repo, "pull", "-q", "--ff-only")
+
+    assert project.run(apply=True) == 0
+
+    assert sorted(_local_branches(project)) == ["main", "tester/d", "tester/e"]
+
+
+def _gone_login_branch(project: Project) -> None:
+    git(project.repo, "worktree", "remove", str(_login_branch(project, "tester/c")))
+
+
+def test_sync_prunes_a_branch_cached_not_landed_once_it_lands(
+    project: Project,
+) -> None:
+    _gone_login_branch(project)
+    assert project.run(apply=True) == 0
+    assert "tester/c" in _local_branches(project)
+
+    _land_upstream(project, "c.txt")
+
+    assert project.run(apply=True) == 0
+    assert "tester/c" not in _local_branches(project)
+
+
+def test_sync_does_not_cache_a_branch_whose_landed_check_failed(
+    project: Project,
+) -> None:
+    _gone_login_branch(project)
+    _land_upstream(project, "c.txt")
+    error = subprocess.CalledProcessError(1, "git", stderr="boom")
+    with patch.object(contribute, "_landed", side_effect=error):
+        assert project.run(apply=True) == 0
+    assert "tester/c" in _local_branches(project)
+
+    assert project.run(apply=True) == 0
+    assert "tester/c" not in _local_branches(project)
+
+
+def test_sync_skips_a_branch_tip_it_already_found_not_landed(
+    project: Project,
+) -> None:
+    _gone_login_branch(project)
+    assert project.run(apply=True) == 0
+
+    with patch.object(contribute, "_landed", side_effect=AssertionError):
+        assert project.run(apply=True) == 0
+    assert "tester/c" in _local_branches(project)
 
 
 def test_sync_without_apply_only_names_the_landed_branches_it_would_prune(

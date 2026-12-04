@@ -51,6 +51,7 @@ const LANDED_BASES = [ORIGIN_PREFIX, BRANCH_PREFIX].flatMap((prefix) => MAIN_NAM
 const GITHUB_HOST = "github.com";
 const SCP_REMOTE = /^(?:[^@/:]+@)?([^:/]+):(?!\/\/)/;
 const MERGED_PR_LIMIT = 200;
+const HELD_COMMITS = 30;
 const CONTRIBUTE_HEAD = /^[^/]+\/contribute\//;
 const mergedBranches = new Set<string>();
 const notMergedCheckedAt = new Map<string, number>();
@@ -142,7 +143,7 @@ async function listMergedHeads(main: Checkout): Promise<MergedHead[] | undefined
 
 const mergedKey = (checkout: { branch: string; head: string }) => `${checkout.branch}@${checkout.head}`;
 
-/** Whether main holds the branch's content: every commit by patch-id, or every file the branch changes as the branch has it, as after a squash merge. */
+/** Whether main holds the branch's content: every commit by patch-id, every file the branch changes as the branch has it, as after a squash merge, or a main commit that once held it. */
 async function hasLandedContent(main: Checkout, checkout: Checkout): Promise<boolean> {
 	let base: string | undefined;
 	for (const ref of LANDED_BASES) {
@@ -155,8 +156,20 @@ async function hasLandedContent(main: Checkout, checkout: Checkout): Promise<boo
 	const marks = (await git(main.path, ["log", "--right-only", "--cherry-mark", "--no-merges", "--format=%m", `${base}...${checkout.head}`])).split("\n").filter(Boolean);
 	if (marks.every((mark) => mark === "=")) return true;
 	const floor = (await git(main.path, ["merge-base", base, checkout.head])).trim();
-	const changed = (await git(main.path, ["diff", "--name-only", floor, checkout.head])).split("\n").filter(Boolean);
-	return git(main.path, ["diff", "--quiet", checkout.head, base, "--", ...changed]).then(() => true, () => false);
+	const changed = (await git(main.path, ["diff", "--name-only", "--no-renames", floor, checkout.head])).split("\n").filter(Boolean);
+	if (!changed.length) return true;
+	if (await git(main.path, ["diff", "--quiet", checkout.head, base, "--", ...changed]).then(() => true, () => false)) return true;
+	return wasHeld(main, base, floor, checkout.head, changed);
+}
+
+/** Whether one of the first HELD_COMMITS main commits after the fork point that change the branch's files already held its tip: merging the tip into it changes nothing. */
+async function wasHeld(main: Checkout, base: string, floor: string, head: string, changed: string[]): Promise<boolean> {
+	const rows = (await git(main.path, ["log", "--reverse", "--format=%H %T", `${floor}..${base}`, "--", ...changed])).split("\n").filter(Boolean);
+	for (const [sha, tree] of rows.slice(0, HELD_COMMITS).map((row) => row.split(" "))) {
+		const merged = await git(main.path, ["merge-tree", "--write-tree", sha, head]).catch(() => "");
+		if (merged.trim() === tree) return true;
+	}
+	return false;
 }
 
 /** Whether a merged pull request of mine has the branch's tip as its head, or undefined when gh cannot tell. */
