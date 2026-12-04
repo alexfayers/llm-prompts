@@ -81,11 +81,14 @@ async function addBranchWorktree(repo: string, dir: string, branch: string, from
 	await gitOut(repo, "config", `branch.${branch}.merge`, `refs/heads/${branch}`);
 }
 
-/** `name`, or `<name>-<n>` when a kept fork already holds the branch `fork/<name>`, which every worktree of the repository shares, or the directory under `dirs`. */
+/** `name`, or `<name>-<n>` when a kept fork already holds the branch `fork/<name>`, which every worktree of the repository shares, or the directory under `dirs`. A left branch with no directory and nothing unmerged is deleted and its name reused. */
 async function freeForkName(repo: string, dirs: string, name: string): Promise<string> {
 	for (let n = 1; ; n++) {
 		const free = n === 1 ? name : `${name}-${n}`;
-		if (!fs.existsSync(path.join(dirs, free)) && (await git(repo, "rev-parse", "--verify", "--quiet", `refs/heads/fork/${free}`)).code) return free;
+		if (fs.existsSync(path.join(dirs, free))) continue;
+		const branch = `fork/${free}`;
+		if ((await git(repo, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`)).code) return free;
+		if (!(await unmerged(repo, branch, "HEAD")) && (await git(repo, "branch", "-D", branch)).code === 0) return free;
 	}
 }
 

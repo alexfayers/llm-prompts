@@ -55,6 +55,7 @@ _HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 _BLANK_LINES = re.compile(r"\n{3,}")
 UNRECORDED_DAYS = 14
 UNRECORDED_NAMES = 5
+BACKUP_DAYS = 7
 _PR_TEMPLATE_PATH = ".github/PULL_REQUEST_TEMPLATE.md"
 _PR_LIMITS_PATH = ".github/pr-body.json"
 _PR_CHECKER_PATH = ".github/scripts/pr-body.js"
@@ -400,6 +401,16 @@ def _save_landed_tips(repo: Path, base_sha: str, tips: Collection[str]) -> None:
         write_json_atomic(path, stored)
 
 
+def _squashes(repo: Path, base: str) -> dict[str, list[str]]:
+    """Map each squash-merge subject on ``base``, without its PR suffix, to its commits."""
+    squashes: dict[str, list[str]] = {}
+    for row in _git("log", "--format=%H%x09%s", base, repo=repo).splitlines():
+        sha, subject = row.split("\t", 1)
+        if SQUASH_SUFFIX.search(subject):
+            squashes.setdefault(SQUASH_SUFFIX.sub("", subject), []).append(sha)
+    return squashes
+
+
 def unrecorded_warning(repo: Path, entries: Sequence[WorktreeEntry]) -> str | None:
     """Warn about the unrecorded local branches whose content has not landed on the base, newest first.
 
@@ -420,11 +431,7 @@ def unrecorded_warning(repo: Path, entries: Sequence[WorktreeEntry]) -> str | No
     skipped = {e.branch for e in entries if e.repo == key} | {base.split("/", 1)[1]}
     checked_out = {c.branch for c in checkouts(repo)}
     since = time.time() - UNRECORDED_DAYS * 86400
-    squashes: dict[str, list[str]] = {}
-    for row in _git("log", "--format=%H%x09%s", base, repo=repo).splitlines():
-        sha, subject = row.split("\t", 1)
-        if SQUASH_SUFFIX.search(subject):
-            squashes.setdefault(SQUASH_SUFFIX.sub("", subject), []).append(sha)
+    squashes = _squashes(repo, base)
     candidates = [
         (tip, branch)
         for at, tip, branch in (row.split("\t", 2) for row in rows)
@@ -2349,6 +2356,163 @@ class _RepoSync:
                 self.say(entry, "worktree is gone; forgotten")
             self.entries.remove(entry)
 
+    def prune(self, doomed: Mapping[str, tuple[str, str]]) -> None:
+        """Delete each ref of ``doomed`` in one transaction, or only name them without ``apply``.
+
+        ``doomed`` maps each full ref name to its tip and why it goes. git keeps a ref that moved off its tip.
+        """
+        if not doomed:
+            return
+        names = [ref.removeprefix("refs/heads/") for ref in doomed]
+        if not self.apply:
+            more = ", ..." if len(names) > UNRECORDED_NAMES else ""
+            print(
+                f"{self.label}would delete {len(names)} landed or stale ref(s):"
+                f" {', '.join(names[:UNRECORDED_NAMES])}{more}"
+            )
+            return
+        done = main_sync.run_git(
+            self.repo,
+            "update-ref",
+            "--stdin",
+            input="".join(f"delete {ref} {tip}\n" for ref, (tip, _) in doomed.items()),
+        )
+        _refs_moved()
+        for (ref, (_, reason)), name in zip(doomed.items(), names):
+            kind = "ref" if name == ref else "branch"
+            if done.returncode:
+                print(f"{self.label}kept {name}: {done.stderr.strip()}")
+            else:
+                print(f"{self.label}{name}: {reason}; {kind} deleted")
+
+    def busy_branches(self) -> set[str]:
+        """Return the branches a worktree has checked out or is rebasing or bisecting."""
+        busy = {
+            line.removeprefix("branch refs/heads/")
+            for line in _git(
+                "worktree", "list", "--porcelain", repo=self.repo
+            ).splitlines()
+            if line.startswith("branch refs/heads/")
+        }
+        common = Path(
+            _git(
+                "rev-parse",
+                "--path-format=absolute",
+                "--git-common-dir",
+                repo=self.repo,
+            )
+        )
+        for gitdir in [common, *(common / "worktrees").glob("*")]:
+            for name in (
+                "rebase-merge/head-name",
+                "rebase-apply/head-name",
+                "BISECT_START",
+            ):
+                with contextlib.suppress(OSError):
+                    busy.add(
+                        (gitdir / name)
+                        .read_text(encoding="utf-8")
+                        .strip()
+                        .removeprefix("refs/heads/")
+                    )
+        return busy
+
+    def remote_owns_pr_refs(self) -> bool:
+        """Return whether a remote named ``pr`` exists or a fetch refspec writes ``refs/remotes/pr/``."""
+        fetches = main_sync.run_git(
+            self.repo, "config", "--get-regexp", r"^remote\..*\.(fetch|url)$"
+        ).stdout.splitlines()
+        return any(
+            line.startswith("remote.pr.") or ":refs/remotes/pr/" in line
+            for line in fetches
+        )
+
+    def prune_landed(self, recorded: Collection[str]) -> None:
+        """Delete what no worktree or ``recorded`` branch needs: ``<login>/`` branches with own commits that landed on the base, ``backup/`` branches on it unmoved for ``BACKUP_DAYS``, and the ``refs/remotes/pr/`` refs no remote owns."""
+        rows = _git(
+            "for-each-ref",
+            "--format=%(refname)%09%(objectname)",
+            f"refs/heads/{self.login}/",
+            "refs/heads/backup/",
+            "refs/remotes/pr/",
+            repo=self.repo,
+        ).splitlines()
+        if not rows:
+            return
+        kept = {*recorded, *self.busy_branches()}
+        owned = any(row.startswith("refs/remotes/") for row in rows) and (
+            self.remote_owns_pr_refs()
+        )
+        since = time.time() - BACKUP_DAYS * 86400
+        doomed: dict[str, tuple[str, str]] = {}
+        login: list[tuple[str, str]] = []
+        for ref, tip in (row.split("\t", 1) for row in rows):
+            branch = ref.removeprefix("refs/heads/")
+            if ref.startswith("refs/remotes/"):
+                if not owned:
+                    doomed[ref] = (tip, "no remote owns it")
+            elif branch in kept:
+                continue
+            elif not branch.startswith("backup/"):
+                login.append((tip, branch))
+            elif self.kept_on_error(self.old_backup, branch, branch, since):
+                doomed[ref] = (tip, f"older than {BACKUP_DAYS} days and on {self.base}")
+        if login:
+            tips = {branch: tip for tip, branch in login}
+            for branch in self.landed_login(login):
+                doomed[f"refs/heads/{branch}"] = (
+                    tips[branch],
+                    f"landed on {self.base}",
+                )
+        self.prune(doomed)
+
+    def landed_login(self, login: Sequence[tuple[str, str]]) -> list[str]:
+        """Return the branches of ``login``'s ``(tip, branch)`` pairs with own commits whose content landed on the base."""
+        base_sha = _git("rev-parse", self.base, repo=self.repo)
+        known = _known_landed_tips(self.repo, base_sha)
+        _prime_reflogs(self.repo, [f"refs/heads/{branch}" for _, branch in login])
+        # shortcut: an expired or disabled reflog keeps a fast-forward-landed branch, upgrade if old landed branches pile up.
+        own = [
+            (tip, branch)
+            for tip, branch in login
+            if len(_reflog(self.repo, f"refs/heads/{branch}")) > 1
+            or not _contains(self.repo, tip, self.base)
+        ]
+        known |= {tip for tip, _ in own if _contains(self.repo, tip, self.base)}
+        unknown = [(tip, branch) for tip, branch in own if tip not in known]
+        found: set[str] = set()
+        if unknown:
+            check = partial(
+                _landed, self.repo, self.base, _squashes(self.repo, self.base)
+            )
+            names = [branch for _, branch in unknown]
+            with ThreadPoolExecutor() as pool:
+                hits = pool.map(partial(self.kept_on_error, check), names, names)
+            found = {tip for (tip, _), hit in zip(unknown, hits) if hit}
+        _save_landed_tips(self.repo, base_sha, known | found)
+        return [branch for tip, branch in own if tip in known | found]
+
+    def kept_on_error(
+        self, check: Callable[..., bool], branch: str, *args: Any
+    ) -> bool:
+        """Return ``check(*args)``, or say ``branch`` is kept and return false when git fails."""
+        try:
+            return check(*args)
+        except subprocess.CalledProcessError as error:
+            print(f"{self.label}kept {branch}: {first_stderr_line(error)}")
+            return False
+
+    def old_backup(self, branch: str, since: float) -> bool:
+        """Return whether ``branch`` last moved before ``since`` and the base holds it."""
+        moved = _git(
+            "log", "-g", "-1", "--date=unix", "--format=%gd", branch, repo=self.repo
+        )
+        return bool(
+            moved
+            and int(moved[moved.rfind("{") + 1 : -1]) < since
+            and _contains(self.repo, branch, self.base)
+        )
+
     def run(self) -> tuple[int, list[WorktreeEntry]]:
         fetch_base(self.repo, self.base.split("/", 1)[0])
         self.refresh_upstream()
@@ -2359,7 +2523,10 @@ class _RepoSync:
                 self.adopt(entry)
         self.observe()
         self.landed = self.landed_copies()
+        recorded = {e.branch for e in self.entries}
         self.forget_gone()
+        if self.selected is None:
+            self.prune_landed(recorded)
         self.remove_merged()
         for entry in filter(self.chosen, self.open_entries()):
             if (

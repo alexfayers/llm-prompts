@@ -1,4 +1,4 @@
-// Removes finished worktrees and kills orphaned processes left by dead agent panes in Herdr, all within the current workspace. Never uses --force or -D.
+// Removes finished worktrees of the current repository and every prompt source repository, and kills orphaned processes left by dead agent panes in the current Herdr workspace. Never uses --force or -D.
 // Commands: /pane-reaper on|off
 // Config: pane-reaper.json keys enabled, intervalSeconds
 // Env: HERDR_ENV (1 when running inside Herdr)
@@ -28,6 +28,7 @@ const PS_FIELDS = "pid=,uid=,ppid=,pgid=,stat=,%cpu=,time=,lstart=,command=";
 const INIT_PID = 1;
 const COMMAND_PREVIEW_LENGTH = 80;
 const SECONDS_PER_MINUTE = 60;
+const SOURCE_TIMEOUT_MS = 30 * MS_PER_SECOND;
 
 type Pane = {
 	pane_id: string;
@@ -35,7 +36,7 @@ type Pane = {
 	cwd?: string;
 	foreground_cwd?: string;
 };
-export type Worktree = { path: string; branch: string; head: string; reason: string };
+export type Worktree = { repo: string; path: string; branch: string; head: string; reason: string };
 export type WorktreeResult = { candidates: Worktree[]; kept: Worktree[] };
 type MergedHead = { headRefName: string; headRefOid: string };
 type Checkout = { path: string; head: string; branch: string };
@@ -43,14 +44,18 @@ type Workspace = { workspace_id: string; worktree?: { checkout_path?: string } }
 
 const CANDIDATE_REASON = "merged into main and clean";
 const BRANCH_PREFIX = "refs/heads/";
-const MAIN_REFS = ["main", "master"].flatMap((name) => [`${BRANCH_PREFIX}${name}`, `refs/remotes/origin/${name}`]);
+const MAIN_NAMES = ["main", "master"];
+const ORIGIN_PREFIX = "refs/remotes/origin/";
+const MAIN_REFS = MAIN_NAMES.flatMap((name) => [`${BRANCH_PREFIX}${name}`, `${ORIGIN_PREFIX}${name}`]);
+const LANDED_BASES = [ORIGIN_PREFIX, BRANCH_PREFIX].flatMap((prefix) => MAIN_NAMES.map((name) => `${prefix}${name}`));
 const GITHUB_HOST = "github.com";
 const SCP_REMOTE = /^(?:[^@/:]+@)?([^:/]+):(?!\/\/)/;
 const MERGED_PR_LIMIT = 200;
 const CONTRIBUTE_HEAD = /^[^/]+\/contribute\//;
 const mergedBranches = new Set<string>();
 const notMergedCheckedAt = new Map<string, number>();
-let mergedListing: Promise<MergedHead[] | undefined> | undefined;
+const mergedListings = new Map<string, Promise<MergedHead[] | undefined>>();
+let sourceRepos: Promise<string[]> | undefined;
 
 function describeWorktree(worktree: Worktree): string {
 	return `${worktree.path} (${worktree.branch}): ${worktree.reason}`;
@@ -137,21 +142,40 @@ async function listMergedHeads(main: Checkout): Promise<MergedHead[] | undefined
 
 const mergedKey = (checkout: { branch: string; head: string }) => `${checkout.branch}@${checkout.head}`;
 
-async function hasMergedPullRequest(main: Checkout, checkout: Checkout): Promise<boolean> {
+/** Whether main holds the branch's content: every commit by patch-id, or every file the branch changes as the branch has it, as after a squash merge. */
+async function hasLandedContent(main: Checkout, checkout: Checkout): Promise<boolean> {
+	let base: string | undefined;
+	for (const ref of LANDED_BASES) {
+		if (await git(main.path, ["rev-parse", "--verify", "--quiet", ref]).then(() => true, () => false)) {
+			base = ref;
+			break;
+		}
+	}
+	if (!base) return false;
+	const marks = (await git(main.path, ["log", "--right-only", "--cherry-mark", "--no-merges", "--format=%m", `${base}...${checkout.head}`])).split("\n").filter(Boolean);
+	if (marks.every((mark) => mark === "=")) return true;
+	const floor = (await git(main.path, ["merge-base", base, checkout.head])).trim();
+	const changed = (await git(main.path, ["diff", "--name-only", floor, checkout.head])).split("\n").filter(Boolean);
+	return git(main.path, ["diff", "--quiet", checkout.head, base, "--", ...changed]).then(() => true, () => false);
+}
+
+/** Whether a merged pull request of mine has the branch's tip as its head, or undefined when gh cannot tell. */
+async function hasMergedPullRequest(main: Checkout, checkout: Checkout): Promise<boolean | undefined> {
+	if (!(await hasGitHubOrigin(main))) return false;
+	if (!mergedListings.has(main.path)) mergedListings.set(main.path, listMergedHeads(main));
+	const merged = await mergedListings.get(main.path);
+	return merged?.some((pullRequest) => pullRequest.headRefOid === checkout.head && pullRequest.headRefName.replace(CONTRIBUTE_HEAD, "") === checkout.branch);
+}
+
+async function hasLanded(main: Checkout, checkout: Checkout): Promise<boolean> {
 	const key = mergedKey(checkout);
 	if (mergedBranches.has(key)) return true;
 	const checkedAt = notMergedCheckedAt.get(key);
 	if (checkedAt !== undefined && Date.now() - checkedAt < MS_PER_HOUR) return false;
-	if (!(await hasGitHubOrigin(main))) return false;
-	mergedListing ??= listMergedHeads(main);
-	const merged = await mergedListing;
-	if (!merged) return false;
-	if (!merged.some((pullRequest) => pullRequest.headRefOid === checkout.head && pullRequest.headRefName.replace(CONTRIBUTE_HEAD, "") === checkout.branch)) {
-		notMergedCheckedAt.set(key, Date.now());
-		return false;
-	}
-	mergedBranches.add(key);
-	return true;
+	const landed = (await hasLandedContent(main, checkout)) || (await hasMergedPullRequest(main, checkout));
+	if (landed) mergedBranches.add(key);
+	else if (landed === false) notMergedCheckedAt.set(key, Date.now());
+	return Boolean(landed);
 }
 
 async function gitKeepReason(main: Checkout, checkout: Checkout): Promise<string | undefined> {
@@ -159,7 +183,7 @@ async function gitKeepReason(main: Checkout, checkout: Checkout): Promise<string
 	if (MAIN_REFS.includes(`${BRANCH_PREFIX}${checkout.branch}`)) return "branch is main";
 	if ((await git(checkout.path, ["status", "--porcelain"])).trim()) return "has uncommitted or untracked files";
 	const hasOwnCommits = (await git(main.path, ["reflog", "show", "--format=%H", `${BRANCH_PREFIX}${checkout.branch}`])).trim().split("\n").length > 1;
-	if (!(await isAncestor(main, checkout)) && hasOwnCommits && !(await hasMergedPullRequest(main, checkout))) return "branch is not merged into main";
+	if (!(await isAncestor(main, checkout)) && hasOwnCommits && !(await hasLanded(main, checkout))) return "branch is not merged into main";
 	const tipSeconds = Number((await git(checkout.path, ["log", "-1", "--format=%ct", checkout.head])).trim());
 	const changedMs = Math.max(tipSeconds * MS_PER_SECOND, fs.statSync(checkout.path).mtimeMs);
 	if (Date.now() - changedMs < FRESH_HOURS * MS_PER_HOUR) return `changed in the last ${FRESH_HOURS} hours`;
@@ -188,12 +212,43 @@ async function keepReasonUnlessCandidate(main: Checkout, checkout: Checkout): Pr
 	return undefined;
 }
 
+const topLevel = (directory: string) => git(directory, ["rev-parse", "--show-toplevel"]).then((out) => out.trim(), () => "");
+
+/** The top level of every git repository holding a prompt source that `llm-prompts source pi` lists. */
+async function listSourceRepos(): Promise<string[]> {
+	try {
+		const { stdout } = await execFileAsync("llm-prompts", ["source", "pi"], { timeout: SOURCE_TIMEOUT_MS, maxBuffer: EXEC_MAX_BUFFER_BYTES });
+		const directories = new Set(stdout.split("\n").map((line) => line.trim()).filter((line) => path.isAbsolute(line)).map((file) => path.dirname(file)));
+		return Promise.all([...directories].map(topLevel));
+	} catch {
+		return [];
+	}
+}
+
+const commonDir = (directory: string) => git(directory, ["rev-parse", "--path-format=absolute", "--git-common-dir"]).then((out) => out.trim(), () => "");
+
+/** One top level per repository to sweep, the cwd's first, so a linked worktree and its main checkout count once. */
+async function sweptRepos(): Promise<string[]> {
+	sourceRepos ??= listSourceRepos();
+	const byRepo = new Map<string, string>();
+	for (const repo of [await topLevel("."), ...(await sourceRepos)].filter(Boolean)) {
+		const key = await commonDir(repo);
+		if (key && !byRepo.has(key)) byRepo.set(key, repo);
+	}
+	return [...byRepo.values()];
+}
+
 export async function sweepWorktrees(): Promise<WorktreeResult> {
 	const result: WorktreeResult = { candidates: [], kept: [] };
-	mergedListing = undefined;
-	const [main, ...linked] = await git(".", ["worktree", "list", "--porcelain"]).then(parseCheckouts, () => []);
+	mergedListings.clear();
+	for (const repo of await sweptRepos()) await sweepRepo(repo, result);
+	return result;
+}
+
+async function sweepRepo(repo: string, result: WorktreeResult): Promise<void> {
+	const [main, ...linked] = await git(repo, ["worktree", "list", "--porcelain"]).then(parseCheckouts, () => []);
 	for (const checkout of linked) {
-		const entry = { path: checkout.path, branch: checkout.branch, head: checkout.head };
+		const entry = { repo: main.path, path: checkout.path, branch: checkout.branch, head: checkout.head };
 		try {
 			const kept = await keepReasonUnlessCandidate(main, checkout);
 			if (kept) result.kept.push({ ...entry, reason: kept });
@@ -202,21 +257,20 @@ export async function sweepWorktrees(): Promise<WorktreeResult> {
 			result.kept.push({ ...entry, reason: `check failed: ${firstLine(error)}` });
 		}
 	}
-	return result;
 }
 
 async function removeWorktree(worktree: Worktree): Promise<{ message: string; level: "info" | "warning" }> {
 	try {
 		// shortcut: without --force git still deletes ignored files such as overlay.json. Upgrade if one holds work worth keeping.
-		await git(".", ["worktree", "remove", worktree.path]);
+		await git(worktree.repo, ["worktree", "remove", worktree.path]);
 	} catch (error) {
 		return { message: `pane-reaper could not remove worktree ${worktree.path} (${worktree.branch}): ${firstLine(error)}`, level: "warning" };
 	}
 	const removed = `pane-reaper removed worktree ${describeWorktree(worktree)}`;
 	try {
 		// git branch -d refuses a branch merged into main but not into the checkout's branch or upstream, so delete a proven-merged branch only while it still points at the merged head.
-		if (mergedBranches.has(mergedKey(worktree))) await git(".", ["update-ref", "-d", `${BRANCH_PREFIX}${worktree.branch}`, worktree.head]);
-		else await git(".", ["branch", "-d", worktree.branch]);
+		if (mergedBranches.has(mergedKey(worktree))) await git(worktree.repo, ["update-ref", "-d", `${BRANCH_PREFIX}${worktree.branch}`, worktree.head]);
+		else await git(worktree.repo, ["branch", "-d", worktree.branch]);
 		return { message: removed, level: "info" };
 	} catch (error) {
 		return { message: `${removed}. Kept the branch: ${firstLine(error)}`, level: "warning" };

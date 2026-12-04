@@ -14,8 +14,8 @@ const GH_LIST = "pr list --state merged --author @me --limit 200 --json headRefN
 const mergedFor = (...branches: string[]) => JSON.stringify(branches.map((headRefName) => ({ headRefName, headRefOid: `head-${headRefName.split("/").at(-1)}` })));
 
 type Json = Record<string, any>;
-type Worktree = { path: string; branch: string; head: string; dirty: boolean; reflog: number; merged: boolean; tip: number };
-type World = { panes: Json[]; workspaces: Json[]; worktrees: Worktree[]; mainLine: string; remote?: string; gh?: string; ps?: string; herdr: string[]; ghCalls: string[]; gitCalls: string[]; cwds: string[]; refused?: string };
+type Worktree = { path: string; branch: string; head: string; dirty: boolean; reflog: number; merged: boolean; landed?: boolean; cherry?: boolean; tip: number };
+type World = { panes: Json[]; workspaces: Json[]; worktrees: Worktree[]; mainLine: string; remote?: string; gh?: string; ps?: string; herdr: string[]; ghCalls: string[]; gitCalls: string[]; cwds: string[]; refused?: string; sources?: string; others: Record<string, Worktree[]>; removedIn: string[]; linkedTo?: string };
 
 const REGISTRY = Symbol.for("pi-context.registry");
 const liveForks = (...runs: Json[]) => ((globalThis as any)[REGISTRY] = { live: () => runs });
@@ -41,15 +41,34 @@ function run(command: string, args: string[], cwd?: string): string {
 		if (world.gh === undefined) throw new Error("gh failed");
 		return world.gh;
 	}
+	if (command === "llm-prompts") {
+		if (world.sources === undefined) throw new Error("llm-prompts failed");
+		return world.sources;
+	}
 	if (command === "git" && (args[0] === "worktree" && args[1] === "remove" || args[0] === "branch" || args[0] === "update-ref")) {
 		world.gitCalls.push(line);
+		world.removedIn.push(cwd!);
 		if (world.refused && line.startsWith(world.refused)) throw new Error("refused");
 		if (args[1] === "remove") world.worktrees = world.worktrees.filter((w) => w.path !== args[2]);
 		return "";
 	}
-	const at = (head: string) => world.worktrees.find((worktree) => worktree.head === head || worktree.path === head)!;
+	const all = () => [...world.worktrees, ...Object.values(world.others).flat()];
+	const at = (head: string) => all().find((worktree) => worktree.head === head || worktree.path === head)!;
+	const linked = join(root, "linked");
+	if (world.linkedTo && (cwd === "." || cwd === linked)) cwd = args[1] === "--show-toplevel" ? linked : world.linkedTo;
+	const repoOf = (dir: string) => Object.keys(world.others).find((repo) => dir.startsWith(repo)) ?? root;
 	switch (args[0]) {
+		case "rev-parse":
+			if (args.includes("--git-common-dir")) return `${repoOf(cwd!)}/.git\n`;
+			return args[1] === "--show-toplevel" ? (cwd === join(root, "linked") ? cwd : repoOf(cwd!)) : "ok";
+		case "merge-base":
+			return "floor";
+		case "diff":
+			if (args[1] === "--name-only") return "changed.txt\n";
+			if (!at(args[2]).landed) throw new Error("differs");
+			return "";
 		case "worktree":
+			if (world.others[cwd!]) return [`worktree ${cwd}\nHEAD aaa\nbranch refs/heads/main`, ...world.others[cwd!].map((w) => `worktree ${w.path}\nHEAD ${w.head}\nbranch refs/heads/${w.branch}`)].join("\n\n");
 			return [`worktree ${root}\nHEAD aaa\n${world.mainLine}`, ...world.worktrees.map((w) => `worktree ${w.path}\nHEAD ${w.head}\n${w.branch ? `branch refs/heads/${w.branch}` : "detached"}`)].join("\n\n");
 		case "remote":
 			if (!world.remote) throw new Error("no origin");
@@ -57,10 +76,11 @@ function run(command: string, args: string[], cwd?: string): string {
 		case "status":
 			return at(cwd!).dirty ? " M base" : "";
 		case "reflog":
-			return Array(world.worktrees.find((w) => `refs/heads/${w.branch}` === args.at(-1))!.reflog).fill("a").join("\n");
+			return Array(all().find((w) => `refs/heads/${w.branch}` === args.at(-1))!.reflog).fill("a").join("\n");
 		case "for-each-ref":
 			return at(args[2]).merged ? "refs/heads/main\n" : "";
 		case "log":
+			if (args[1] === "--right-only") return at(args.at(-1)!.split("...")[1]).cherry ? "=\n=\n" : "+\n";
 			return String(at(cwd!).tip);
 	}
 	throw new Error(`unexpected ${command} ${line}`);
@@ -117,7 +137,7 @@ async function command(ext: Awaited<ReturnType<typeof load>>, ...args: string[])
 
 useEnv({ PI_SUBAGENT_CHILD: undefined, HERDR_ENV: undefined });
 beforeEach(() => {
-	world = { panes: [], workspaces: [], worktrees: [], mainLine: "branch refs/heads/main", herdr: [], ghCalls: [], gitCalls: [], cwds: [] };
+	world = { panes: [], workspaces: [], worktrees: [], mainLine: "branch refs/heads/main", herdr: [], ghCalls: [], gitCalls: [], cwds: [], others: {}, removedIn: [] };
 	delete (globalThis as any)[REGISTRY];
 	statusLocks = [];
 });
@@ -288,6 +308,20 @@ describe("sweepWorktrees confirms squash merges on GitHub only", () => {
 		assert.equal(world.ghCalls.length, 2);
 	});
 
+	test("a squash-merged branch whose files main holds as the branch has them is a candidate without gh", async () => {
+		const branch = addWorktree("squashed", { merged: false, landed: true, head: "head-later" });
+		const result = await sweepWorktrees();
+		assert.deepEqual(result.candidates.map((w: Json) => w.path), [branch.path]);
+		assert.deepEqual(world.ghCalls, []);
+	});
+
+	test("a branch whose every commit main holds as a cherry-pick is a candidate without diffing or gh", async () => {
+		const branch = addWorktree("picked", { merged: false, cherry: true, head: "head-later" });
+		const result = await sweepWorktrees();
+		assert.deepEqual(result.candidates.map((w: Json) => w.path), [branch.path]);
+		assert.deepEqual(world.ghCalls, []);
+	});
+
 	for (const [label, gh] of [["no merged pull request", "[]"], ["gh fails", undefined]] as const) {
 		test(`GitHub branch is kept: ${label}`, async () => {
 			world.remote = "https://github.com/owner/repo";
@@ -327,6 +361,30 @@ describe("session start", () => {
 			"pane-reaper kept 2 worktrees (see /pane-reaper)",
 			"pane-reaper removed 1 worktree, kept 1 (see /pane-reaper)",
 		]);
+	});
+
+	test("sweeps the worktrees of every prompt source repository and removes them there", async () => {
+		setEnv();
+		const other = join(root, "other");
+		world.sources = `rules:\n  ${join(other, "rules", "a.md")}\n  ${join(root, "rules", "b.md")}\n`;
+		const done = addWorktree("done");
+		world.worktrees = [];
+		world.others[other] = [done];
+		await start(await load());
+		assert.ok(world.gitCalls.includes(`worktree remove ${done.path}`));
+		assert.deepEqual([...new Set(world.removedIn)], [other]);
+	});
+
+	test("sweeps a source repository once when the session runs in one of its linked worktrees", async () => {
+		setEnv();
+		const other = join(root, "other");
+		world.sources = `rules:\n  ${join(other, "rules", "a.md")}\n`;
+		world.linkedTo = other;
+		const done = addWorktree("done");
+		world.worktrees = [];
+		world.others[other] = [done];
+		await start(await load());
+		assert.equal(world.gitCalls.filter((call) => call === `worktree remove ${done.path}`).length, 1);
 	});
 });
 
