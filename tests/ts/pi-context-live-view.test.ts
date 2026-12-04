@@ -199,19 +199,27 @@ test("a fork list taller than its row limit collapses until its shortcut expands
 	assert.equal(view.lines(62_000)?.length, 1);
 });
 
-test("the widget is set only when it shows or hides, and repaints in place in between", () => {
+test("the widget is set only when it shows or hides, and in between repaints in place at most once a clock tick, only when its lines change", (t) => {
+	t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 0 });
 	const registry = new Registry();
 	const view = new LiveView(registry);
 	const widgets: unknown[] = [];
 	view.bind({ hasUI: true, ui: { setWidget: (_key: string, widget?: unknown) => widgets.push(widget) } } as any);
-	registry.start(run());
+	registry.start(run({ startedAt: 0 }));
 	const count = widgets.length;
 	let repaints = 0;
-	(widgets.at(-1) as any)({ requestRender: () => repaints++ }, PLAIN_PAINT);
+	const widget = (widgets.at(-1) as any)({ requestRender: () => repaints++ }, PLAIN_PAINT);
+	const listeners: ((record: any) => void)[] = [];
+	view.watch("r1", { watch: (listener) => (listeners.push(listener), () => listeners.splice(0)) });
+	for (let index = 0; index < 50; index++) listeners.forEach((listener) => listener({ type: "tool_execution_start", toolName: "bash", args: { command: `echo ${index}` } }));
 	registry.update("r1", { task: "t2" });
+	assert.equal(repaints, 0);
+	t.mock.timers.tick(1000);
+	assert.equal(repaints, 1);
+	assert.match(widget.render(200)[1], /bash: echo 49/);
 	view.refresh();
+	assert.equal(repaints, 1);
 	assert.equal(widgets.length, count);
-	assert.equal(repaints, 2);
 	registry.update("r1", { state: "done" });
 	assert.equal(widgets.at(-1), undefined);
 	view.release();
