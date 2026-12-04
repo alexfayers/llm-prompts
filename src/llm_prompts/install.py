@@ -5497,7 +5497,7 @@ def _install_extension_only(
 
     The write happens only where ``only`` is the source an install would use,
     judged by the running env's overlays and the installed env's, and the
-    destination is a file llm-prompts installed. Anything else is refused.
+    destination is an extension llm-prompts installed. Anything else is refused.
     """
     name = only.name
 
@@ -5508,10 +5508,10 @@ def _install_extension_only(
     if "pi" not in targets:
         return refuse("pi is not an installed agent.")
     dest = _pi_agent_dir() / "extensions" / name
-    if not dest.is_file() or str(dest) not in previous_manifest.get("pi", {}).get(
-        "files", []
-    ):
-        return refuse(f"{dest} is not a file installed by llm-prompts.")
+    if dest.is_dir() != only.is_dir() or str(dest) not in previous_manifest.get(
+        "pi", {}
+    ).get("files", []):
+        return refuse(f"{dest} is not an extension installed by llm-prompts.")
     if not _running_overlays_resolve():
         return refuse("an overlay of the running llm-prompts could not be resolved.")
     with contextlib.suppress(ExitReason, KeyError, IndexError):
@@ -5533,7 +5533,12 @@ def _install_extension_only(
             "The core checkout the installed tool was set up from is not consulted."
         )
     with _target_scope("pi"):
-        _write_if_changed(dest, _read_text(only), f"[pi] extension {name}")
+        if only.is_dir():
+            shutil.rmtree(dest)
+            shutil.copytree(only, dest)
+            _record_change("Updated", "files", name)
+        else:
+            _write_if_changed(dest, _read_text(only), f"[pi] extension {name}")
     _log_changes()
     return None
 
@@ -5553,7 +5558,7 @@ def main(
         verbose: Show debug-level output.
         size_baseline: A `size_guard.snapshot_sources` taken before pulling
             sources; violations in files changed since then only warn.
-        only: Source file to reinstall alone; every other prompt is left
+        only: Source file or extension directory to reinstall alone; every other prompt is left
             untouched and the manifest keeps its previous files.
         root: Directory to install under instead of the home directory.
 
@@ -5590,7 +5595,7 @@ def main(
     )
 
     previous_manifest = read_manifest()
-    if only is not None and only.suffix == ".ts":
+    if only is not None and (only.suffix == ".ts" or only.is_dir()):
         return _install_extension_only(
             only,
             agent_names or list(AGENT_CLASSES),
@@ -6159,7 +6164,7 @@ def get_source_for_managed_file(path: str) -> str | None:
 
 
 def partial_source(path: Path) -> Path | None:
-    """Return the source file whose installed prompt an edit of ``path`` rebuilds.
+    """Return the source file or extension directory whose installed prompt an edit of ``path`` rebuilds.
 
     Args:
         path: An edited source file, or an installed managed file.
@@ -6187,6 +6192,9 @@ def partial_source(path: Path) -> Path | None:
             return source
         case ("pi", "extensions", name) if name.endswith(".ts"):
             return source
+        case ("pi", "extensions", extension, _, *_):
+            directory = root / "pi" / "extensions" / extension
+            return directory if (directory / "index.ts").is_file() else None
         case (group, "skills", skill, _, *_):
             skill_md = root / group / "skills" / skill / "SKILL.md"
             return skill_md if skill_md.is_file() else None
