@@ -22,6 +22,7 @@ from cline_hooks.core.vocabulary import CanonicalTool
 from .guards.commit_guard import creates_pr
 from .manifest import read_manifest
 from .python_argv import python_argv
+from .remedies import REAPPLY_INSTRUCTION, SIZE_REMEDY
 from .setup import _CHANGELOG_PREFIX, _UPDATE_INSTRUCTION
 
 logger = logging.getLogger("hooks.llm-prompts")
@@ -62,7 +63,6 @@ _REFRESH = (
 )
 
 
-# Update prompts/shared/rules/hooks-llm-prompts.md if this note's behavior changes.
 def _size_warning(path: Path) -> str | None:
     """Return a warning when the gated prompt file at `path` is over a prompt-size threshold.
 
@@ -92,6 +92,7 @@ def _size_warning(path: Path) -> str | None:
     return (
         "Warning: a shell call put this prompt file over the prompt-size guard.\n"
         + format_report(result.violations)
+        + SIZE_REMEDY
     )
 
 
@@ -541,7 +542,6 @@ class AutoReinstallPlugin(HooksPlugin):
                     continue
         return any(resolved.is_relative_to(d) for d in self._get_source_dirs())
 
-    # Update prompts/shared/rules/hooks-llm-prompts.md if this note's behavior changes.
     def _on_task_start(
         self, source: str, agent_type: str, task_id: str = ""
     ) -> HookResult | None:
@@ -609,7 +609,7 @@ class AutoReinstallPlugin(HooksPlugin):
         stripped = "\n\n".join(
             _shorten_for_user(message)
             for message in messages
-            if message != _UPDATE_INSTRUCTION
+            if message not in (_UPDATE_INSTRUCTION, REAPPLY_INSTRUCTION)
         )
         return HookResult(
             notes=[message for message in messages],
@@ -783,6 +783,7 @@ class AutoReinstallPlugin(HooksPlugin):
         return HookResult(
             block="Blocked: this edit would breach the prompt-size guard.\n"
             + format_report(worsened)
+            + SIZE_REMEDY
         )
 
     def _edited_installed_file(self, kwargs: dict[str, object]) -> Path | None:
@@ -809,7 +810,6 @@ class AutoReinstallPlugin(HooksPlugin):
         logger.info("Installed prompt file edited: %s", resolved)
         return resolved
 
-    # Update prompts/shared/rules/hooks-llm-prompts.md if this note's behavior changes.
     def _run_update(self, paths: list[Path]) -> HookResult:
         """Reinstall the edited prompt files, reporting the outcome as a hook note."""
         from .telemetry import HOOK_TRIGGER, TRIGGER_ENV

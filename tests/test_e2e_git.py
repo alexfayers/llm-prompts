@@ -14,7 +14,7 @@ from typing import Any, Literal
 
 import pytest
 
-from llm_prompts import cli, main_sync, plugins, setup
+from llm_prompts import cli, main_sync, plugins, remedies, setup
 
 _SCRIPT = (
     Path(__file__).parent.parent
@@ -294,7 +294,6 @@ class TestPullLocalSourceE2E:
         push_commit(other, "upstream change", "up\n")
 
         outcome = cli._pull_one_local_source("core", str(clone))
-
         branch = f"llm-prompts/conflict-{local[:12]}"
         saved = (
             f"[core] local commits that a sync set aside are saved on branch"
@@ -302,9 +301,10 @@ class TestPullLocalSourceE2E:
             f" && git switch main && git merge --ff-only {branch}"
             f" && git branch -d {branch}"
         )
+        notes = [saved, remedies.REAPPLY_INSTRUCTION]
         assert outcome.failed is None
-        assert outcome.messages == ["[core] moved main to 1 new commit(s)", saved]
-        assert cli._waiting_conflict_messages("core", str(clone)) == [saved]
+        assert outcome.messages == ["[core] moved main to 1 new commit(s)", *notes]
+        assert cli._waiting_conflict_messages("core", str(clone)) == notes
         assert git(clone, "rev-parse", branch) == local
         assert git(clone, "status", "--porcelain") == ""
         assert subjects(clone) == ["upstream change", "base"]
