@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, test } from "node:test";
-import { loadExtension, useEnv } from "./helpers.ts";
+import { loadExtension, renderWidget, useEnv } from "./helpers.ts";
 
 const storedFile = (agentDir: string, sessionId: string) =>
 	path.join(agentDir, "work", fs.readdirSync(path.join(agentDir, "work"), { recursive: true }).map(String).find((name) => name.endsWith(`${sessionId}.json`))!);
@@ -12,23 +12,23 @@ async function load(maxWork = 2, agentDir = fs.mkdtempSync(path.join(os.tmpdir()
 	fs.mkdirSync(path.join(agentDir, "pi-context"), { recursive: true });
 	fs.writeFileSync(path.join(agentDir, "pi-context", "forks.json"), JSON.stringify({ maxWork }));
 	const ext = await loadExtension("work", { agentDir });
-	const widgets: (string[] | undefined)[] = [];
+	const widgets: unknown[] = [];
 	const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "work-repo-"));
-	const ctxFor = (sessionId: string) => ext.makeCtx({ cwd, ui: { notify: () => {}, setWidget: (_key: string, lines?: string[]) => widgets.push(lines) }, sessionManager: { getSessionId: () => sessionId, getBranch: () => [] } as any });
+	const ctxFor = (sessionId: string) => ext.makeCtx({ cwd, ui: { notify: () => {}, setWidget: (_key: string, content?: unknown) => widgets.push(content) }, sessionManager: { getSessionId: () => sessionId, getBranch: () => [] } as any });
 	const ctx = ctxFor("s1");
 	const work = async (params: object, at = ctx) => (await ext.callTool("work", params, at)).content[0].text as string;
-	return { ext, ctx, ctxFor, work, widgets, agentDir, cwd };
+	return { ext, ctx, ctxFor, work, widgets, lastWidget: (width?: number) => renderWidget(widgets.at(-1), width), agentDir, cwd };
 }
 
 describe("work", () => {
 	useEnv({ PI_CONTEXT_CHILD: undefined });
 
 	test("add starts asks up to the cap, then queues with the cap line", async () => {
-		const { work, widgets } = await load();
+		const { work, lastWidget } = await load();
 		assert.match(await work({ action: "add", key: "a", text: "fix a" }), /started a \(1\/2\)/);
 		await work({ action: "add", key: "b", text: "fix b" });
 		assert.equal(await work({ action: "add", key: "c", text: "fix c" }), "We're already working on 2 things: a, b. I've queued c and will start it when one finishes.");
-		assert.deepEqual(widgets.at(-1), ["Work 2/2 - doing: a, b | queued: c"]);
+		assert.deepEqual(lastWidget(), ["Work 2/2", " doing   a \u00b7 b", " queued  c"]);
 	});
 
 	test("done frees a slot and names the next queued ask, and start claims it", async () => {
@@ -43,14 +43,14 @@ describe("work", () => {
 	});
 
 	test("start of a queued ask at the cap fails, wait frees the slot, and start of a waiting ask at the cap queues it first", async () => {
-		const { work, widgets } = await load(1);
+		const { work, lastWidget } = await load(1);
 		await work({ action: "add", key: "a", text: "fix a" });
 		await work({ action: "add", key: "b", text: "fix b" });
 		await work({ action: "add", key: "c", text: "fix c" });
 		await assert.rejects(work({ action: "start", key: "b" }), /cap/);
 		assert.match(await work({ action: "wait", key: "a" }), /waiting on the user: a\. Next queued: b/);
 		await work({ action: "start", key: "b" });
-		assert.deepEqual(widgets.at(-1), ["Work 1/1 - doing: b | queued: c | waiting: a"]);
+		assert.deepEqual(lastWidget(), ["Work 1/1", " doing    b", " queued   c", " waiting  a"]);
 		assert.equal(await work({ action: "start", key: "a" }), "We're already working on 1 things: b. I've queued a and will start it when one finishes.");
 		assert.match(await work({ action: "done", key: "b" }), /done b\. Next queued: a/);
 	});
@@ -63,12 +63,12 @@ describe("work", () => {
 	});
 
 	test("move puts a queued ask first, or before another queued ask, and done then names it next", async () => {
-		const { work, widgets } = await load(1);
+		const { work, lastWidget } = await load(1);
 		for (const key of ["a", "b", "c", "d"]) await work({ action: "add", key, text: `fix ${key}` });
 		assert.equal(await work({ action: "move", key: "d" }), "queue: d, b, c");
 		assert.equal(await work({ action: "move", key: "b", before: "d" }), "queue: b, d, c");
 		assert.equal(await work({ action: "move", key: "b", before: "c" }), "queue: d, b, c");
-		assert.deepEqual(widgets.at(-1), ["Work 1/1 - doing: a | queued: d, b, c"]);
+		assert.deepEqual(lastWidget(), ["Work 1/1", " doing   a", " queued  d \u00b7 b \u00b7 c"]);
 		assert.match(await work({ action: "done", key: "a" }), /Next queued: d\./);
 		await assert.rejects(work({ action: "move", key: "a" }), /a is done, not queued/);
 		await assert.rejects(work({ action: "move", key: "b", before: "a" }), /a is done, not queued/);

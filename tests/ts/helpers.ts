@@ -4,6 +4,7 @@ import fs from "node:fs";
 import { after, afterEach, before, beforeEach, mock } from "node:test";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { stripVTControlCharacters } from "node:util";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 const EXTENSIONS_DIR = join(import.meta.dirname, "../../src/llm_prompts/prompts/pi/extensions");
@@ -179,6 +180,13 @@ export async function loadExtension(name: string, options: LoadOptions = {}): Pr
 		runCommand: async (command, args = "", using = ctx) => void (await pi.commands[command].handler(args, using)),
 		callTool: (tool, params = {}, using = ctx) => pi.tools[tool].execute("call-id", params, undefined, undefined, using),
 	};
+}
+
+/** The lines a widget renders at `width` with a theme that adds no colour and the reset codes stripped, for string-array and component widgets alike. */
+export function renderWidget(content: unknown, width = 80): string[] | undefined {
+	if (typeof content !== "function") return content as string[] | undefined;
+	const theme = { fg: (_color: string, text: string) => text, bold: (text: string) => text };
+	return content({ requestRender: () => {} }, theme).render(width).map(stripVTControlCharacters);
 }
 
 /** Restores the mocked modules; call from an `after` hook. */
