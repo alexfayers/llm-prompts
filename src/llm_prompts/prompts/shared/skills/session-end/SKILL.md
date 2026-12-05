@@ -23,7 +23,7 @@ Before you end the session or {{TOOL_COMPLETE}}, work through this checklist:
 2. **Update task entities.** Set the status of every `task/` worked on (`resolved`, `blocked`, etc.) in every project scope touched this session, not just the starting one.
    Planning (`pre-implementation`) creates the `feature/` and step `task/` entities, and implementation resolves each step. MUST only reconcile leftovers here.
    Work never planned MUST get its `feature/` and `task/` entities now only if it left lasting facts or open follow-ups.
-3. **Reflect on {{RULE_FILES}}.** After user feedback or corrections, update the {{RULE_FILES}} or skill files needed to prevent a repeat. Apply improvements directly.
+3. **Reflect on {{RULE_FILES}}.** After user feedback, corrections or multiple non-trivial steps, MUST follow `{{SKILL_DIR}}/reflect.md`.
 4. **Review tasks.** Skip if arrived here from the `handoff` skill.
    Run `search_all_projects(query="task", projects=[...], expand_groups=True, entityType="task", status=["in-progress", "planned"], names_only=True, limit=500)` over each project touched this session
    plus `global`. MUST list only tasks this session worked on, unblocked or found. MUST run the `todos` skill and show the full list only when the user asks.
