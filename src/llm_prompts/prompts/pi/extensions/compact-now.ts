@@ -5,12 +5,12 @@ import { Type } from "typebox";
 
 const PARAMETERS = Type.Object({
 	instructions: Type.String({
-		description: "Summary the compacted context is replaced by: goals, then open tasks, asks and decisions, with each PR, issue, CI or merge state timed or left out.",
+		description: "Summary the compacted context is replaced by: goals, then open tasks, asks and decisions, naming each in-progress memory `task/` entity with its memory project, with each PR, issue, CI or merge state timed or left out.",
 	}),
 });
 
 const CONTINUE_MESSAGE =
-	"Compaction finished. Before acting, re-read each in-progress memory `task/` entity the summary names. Then continue the task from the summary. If nothing is open, ";
+	"Compaction finished. Before acting, re-read each in-progress memory `task/` entity the summary names, in the memory project the summary names for it. Then continue the task from the summary. If nothing is open, ";
 const continueMessage = () =>
 	CONTINUE_MESSAGE + (process.env.PI_CONTEXT_CHILD ? "reply to your lead in your required format." : "reply with one emoji.");
 
@@ -70,7 +70,7 @@ export default function (pi: ExtensionAPI) {
 		name: "compact_now",
 		label: "Compact now",
 		description:
-			"Compact this session's context. It ends the turn at once. `instructions` is the summary that replaces the old context. It follows the context-window rule for summaries: goals, then open tasks, asks and decisions, with each PR, issue, CI or merge state timed or left out. Messages that arrive later stay in context. The session continues automatically after compaction.",
+			"Compact this session's context. It ends the turn at once. `instructions` is the summary that replaces the old context. It follows the context-window rule for summaries: goals, then open tasks, asks and decisions, naming each in-progress memory `task/` entity with its memory project, with each PR, issue, CI or merge state timed or left out. Messages that arrive later stay in context. The session continues automatically after compaction.",
 		promptSnippet: "Compact the session context with a model-written summary",
 		parameters: PARAMETERS,
 		async execute(_toolCallId, params) {
