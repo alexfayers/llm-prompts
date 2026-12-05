@@ -119,4 +119,9 @@ describe("long-links", () => {
 		});
 		assert.equal(other.input.command, link);
 	});
+
+	test("shortens links in custom messages and summaries too", async () => {
+		const ext = await loadExtension("long-links", { agentDir });
+		assert.deepEqual(ext.pi.markdownTransformerOptions, { messageTypes: ["user", "assistant", "assistant-thinking", "custom", "summary"] });
+	});
 });

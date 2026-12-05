@@ -451,6 +451,9 @@ class TestPiPackages:
         fresh = tmp_path / "fresh"
         _install(fresh, tmp_path / "fresh.json")
         fresh_settings = _settings(fresh)
+        assert (
+            fresh_settings["$schema"] == "https://pi.dev/schemas/settings.schema.json"
+        )
         assert fresh_settings["steeringMode"] == "all"
         assert fresh_settings["followUpMode"] == "all"
         assert fresh_settings["cacheWarming"] == "idle"

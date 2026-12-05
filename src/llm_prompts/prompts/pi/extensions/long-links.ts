@@ -82,7 +82,7 @@ function shortenAskUserText(value: Record<string, unknown> | unknown[]): void {
 }
 
 export default function (pi: ExtensionAPI) {
-	pi.registerMarkdownTransformer((markdown, { isStreaming }) => shortenLongLinks(markdown, isStreaming));
+	pi.registerMarkdownTransformer((markdown, { isStreaming }) => shortenLongLinks(markdown, isStreaming), { messageTypes: ["user", "assistant", "assistant-thinking", "custom", "summary"] });
 	pi.on("tool_call", (event) => {
 		if (event.toolName === "ask_user") shortenAskUserText(event.input);
 	});

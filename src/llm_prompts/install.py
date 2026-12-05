@@ -3770,6 +3770,7 @@ def try_install_hooks_opencode() -> None:
 
 
 _PI_DEFAULT_KEYS = (
+    "$schema",
     "defaultProvider",
     "defaultModel",
     "defaultTools",
