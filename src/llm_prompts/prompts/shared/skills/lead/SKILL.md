@@ -48,7 +48,8 @@ description: Run a pipeline of delegates that each own one change from request t
 ## Watching
 
 - MUST run one background watch over all the user's open PRs or reviews across the repos, with the watch command the rules name, in follow mode.
-  For GitHub: `llm-prompts watch gh-pr --author @me --repo <each> --follow --json --interval 300 --until merged --until ci=fail --until conflicts --until comments --until approval`.
+  For GitHub: `llm-prompts watch gh-pr --author @me --repo <each> --follow --json --interval 300 --until merged --until ci=fail --until ci=cancelled
+  --until conflicts --until comments --until approval`.
 {% if AGENT == "pi" %}
   Log matches MUST match `"condition": "<alias>"` or a quoted value, never a bare word: every line holds every field name.
 {% endif %}
@@ -58,6 +59,7 @@ description: Run a pipeline of delegates that each own one change from request t
   - `ci=fail`, `comments` or `conflicts` -> resume the owner that replied for the event's `branch` (`fork_resume` with a task).
     MUST NOT act where that owner still runs. With none, start a new owner that checks out the pushed branch itself.
 {% endif %}
+  - `ci=cancelled` -> `gh run rerun <id>` for each run from `gh run list --commit <head> --status cancelled`.
   - `merged` -> delete the branch.
   - `state=CLOSED` or `ci=approval` -> ask the user.
 - On each merge, MUST record it in memory and resolve its task.

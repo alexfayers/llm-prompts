@@ -106,12 +106,17 @@ def _ci(
     if DEPENDENCY_LABEL in labels and not blocking_labels(labels):
         ignored.add(UNBLOCKED_STATUS)
     machine = [item for item in statuses if item["context"] not in ignored]
-    if any(
-        run["status"] != "completed" or run["conclusion"] == "cancelled"
-        for run in current
-    ) or any(item["state"] == "pending" for item in machine):
+    if any(run["status"] != "completed" for run in current) or any(
+        item["state"] == "pending" for item in machine
+    ):
         return "pending"
-    return "pass" if runs or machine else "none"
+    return (
+        "cancelled"
+        if any(run["conclusion"] == "cancelled" for run in current)
+        else "pass"
+        if runs or machine
+        else "none"
+    )
 
 
 def _approved(reviews: list[dict[str, Any]]) -> bool:
@@ -120,8 +125,7 @@ def _approved(reviews: list[dict[str, Any]]) -> bool:
         for review in reviews
         if review["state"] in {"APPROVED", "CHANGES_REQUESTED", "DISMISSED"}
     }
-    states = set(latest.values())
-    return "APPROVED" in states and "CHANGES_REQUESTED" not in states
+    return "APPROVED" in latest.values() and "CHANGES_REQUESTED" not in latest.values()
 
 
 class GithubPrDiscovery(CachedRest):
@@ -172,7 +176,7 @@ class GithubPrSource(CachedRest):
     default_interval: ClassVar[float] = 30.0
     aliases: ClassVar[Mapping[str, Sequence[str]]] = {
         "merged": ["merged=true"],
-        "ci": ["ci=pass", "ci=fail", "ci=approval"],
+        "ci": ["ci=pass", "ci=fail", "ci=cancelled", "ci=approval"],
         "ready": ["ready=true"],
         "approval": ["ci=approval"],
         "update": ["changed:reviews"],
@@ -185,7 +189,7 @@ class GithubPrSource(CachedRest):
         "state": ["OPEN", "CLOSED"],
         "merged": BOOLEAN,
         "approved": BOOLEAN,
-        "ci": ["pass", "fail", "pending", "approval", "none"],
+        "ci": ["pass", "fail", "cancelled", "pending", "approval", "none"],
         "conflicts": BOOLEAN,
         "draft": BOOLEAN,
         "auto_merge": BOOLEAN,
@@ -196,9 +200,7 @@ class GithubPrSource(CachedRest):
     def __init__(self, repo: str, number: int, head: str | None) -> None:
         """Watch pull request number in repo, reporting ``ci=pending`` until head is the PR's head."""
         super().__init__()
-        self._repo = repo
-        self._number = number
-        self._head = head
+        self._repo, self._number, self._head = repo, number, head
 
     @classmethod
     def add_arguments(cls, parser: argparse.ArgumentParser) -> None:
@@ -259,16 +261,17 @@ class GithubPrSource(CachedRest):
         data, _ = self._get(
             f"repos/{self._repo}/contents/{REVIEW_CONFIG}", optional=True
         )
-        if data is None:
-            return None
-        return str(json.loads(base64.b64decode(data["content"]))["approvalComment"])
+        return (
+            None
+            if data is None
+            else str(json.loads(base64.b64decode(data["content"]))["approvalComment"])
+        )
 
     def _is_advisory(self, run: dict[str, Any]) -> bool:
         """Whether run is the rebase-queue job of the project automation workflow."""
-        if run["name"] != ADVISORY_CHECK:
-            return False
-        workflow_run = self._workflow_run(run)
-        return workflow_run is not None and _is_advisory_workflow(workflow_run)
+        return run["name"] == ADVISORY_CHECK and _is_advisory_workflow(
+            self._workflow_run(run) or {}
+        )
 
     def _workflow_run(self, run: dict[str, Any]) -> dict[str, Any] | None:
         """The workflow run behind run, or None where it cannot be read."""
@@ -322,12 +325,28 @@ class GithubPrSource(CachedRest):
 
     def _with_workflow(self, run: dict[str, Any]) -> dict[str, Any]:
         """Tag run with its workflow and workflow run where GitHub gives both."""
-        data = self._workflow_run(run) or {}
+        data = self._workflow_run(run)
+        if data is None:
+            return {
+                **run,
+                "workflow_unknown": "/actions/runs/" in (run.get("details_url") or ""),
+            }
         workflow, workflow_run = data.get("workflow_id"), data.get("id")
         return (
             {**run, "workflow": workflow, "workflow_run": workflow_run}
             if workflow is not None and isinstance(workflow_run, int)
             else run
+        )
+
+    def _rerun_may_follow(self, sha: str, runs: list[dict[str, Any]]) -> bool:
+        """Whether a newer workflow run may still replace a cancelled run on sha."""
+        workflow_runs, _ = self._get(
+            f"repos/{self._repo}/actions/runs?head_sha={sha}&per_page=100",
+            optional=True,
+        )
+        return any(run.get("workflow_unknown") for run in runs) or any(
+            run.get("status") != "completed" and not _is_advisory_workflow(run)
+            for run in (workflow_runs or {}).get("workflow_runs", [])
         )
 
     def _with_attempts(self, runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -382,6 +401,8 @@ class GithubPrSource(CachedRest):
                 ]
             )
             ci = _ci(runs, self._get_all(f"{commit}/status{PAGE}", "statuses"), labels)
+            if ci == "cancelled" and self._rerun_may_follow(sha, runs):
+                ci = "pending"
             if ci != "fail" and any(
                 self._awaits_approval(suite)
                 for suite in self._get_all(

@@ -102,7 +102,7 @@ def test_cli_exits_1_when_a_field_never_takes_the_value(
 ) -> None:
     assert run_cli(monkeypatch, "gh-pr", "1", "--until", "ci=failure") == 1
     assert capsys.readouterr().err == (
-        "watch: ci takes pass, fail, pending, approval or none, not 'failure'.\n"
+        "watch: ci takes pass, fail, cancelled, pending, approval or none, not 'failure'.\n"
     )
 
 
@@ -112,7 +112,7 @@ def test_cli_help_lists_the_values_each_field_takes(
     with pytest.raises(SystemExit):
         run_cli(monkeypatch, "gh-pr", "--help")
 
-    assert "ci takes pass, fail, pending, approval or none" in " ".join(
+    assert "ci takes pass, fail, cancelled, pending, approval or none" in " ".join(
         capsys.readouterr().out.split()
     )
 
@@ -131,7 +131,7 @@ def test_cli_exits_1_on_a_value_a_field_never_takes_before_any_pr_is_found(
 
     assert run_cli(monkeypatch, *argv, "--until", "ci=failure") == 1
     assert capsys.readouterr().err == (
-        "watch: ci takes pass, fail, pending, approval or none, not 'failure'.\n"
+        "watch: ci takes pass, fail, cancelled, pending, approval or none, not 'failure'.\n"
     )
 
 
