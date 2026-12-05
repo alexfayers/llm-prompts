@@ -51,8 +51,4 @@ MUST show every drafted issue to the user and open it only once they approve, un
 
 ## Tracking completion in an existing TODO/task-list file
 
-When working through a list in an existing file (a `TODO.md`, a plan checklist, a persisted task list), mark each entry done as soon as you finish it, as memory marks work `resolved`.
-Do not batch the updates at the end of the session.
-
-Convert a plain list item without a checkbox (`- item`) to `- [ ]` the first time you touch that list, then check it `- [x]` the moment it is done.
-A missing checkbox is no reason to leave it unmarked.
+Before working through a list in an existing TODO/task-list file (a `TODO.md`, a plan checklist or a persisted task list), MUST load the `todos` skill and follow its "Marking items done" section.

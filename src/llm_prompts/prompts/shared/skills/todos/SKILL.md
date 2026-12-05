@@ -1,6 +1,6 @@
 ---
 name: todos
-description: Find outstanding TODOs in a workspace (TODO.md files, TODO/FIXME/HACK/XXX/BUG markers). Use when asked about TODOs or outstanding work.
+description: Find outstanding TODOs (TODO.md files, TODO/FIXME-style markers). Use when asked about TODOs or outstanding work, or before working through a list in an existing TODO/task-list file.
 ---
 
 # todos
@@ -45,3 +45,11 @@ Group by file, one heading per file, one line per item, each on its own line
 
 For `TODO.md`-sourced items use `TODO` as the type and omit `[{line}]` when
 there's no meaningful line. If nothing is found, say so plainly.
+
+## Marking items done
+
+When working through a list in an existing file (a `TODO.md`, a plan checklist, a persisted task list), mark each entry done as soon as you finish it, as memory marks work `resolved`.
+Do not batch the updates at the end of the session.
+
+Convert a plain list item without a checkbox (`- item`) to `- [ ]` the first time you touch that list, then check it `- [x]` the moment it is done.
+A missing checkbox is no reason to leave it unmarked.
