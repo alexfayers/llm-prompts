@@ -120,6 +120,21 @@ def test_counts_only_the_lines_a_renamed_test_file_adds(
     assert not any("test lines" in line for line in limit_findings(repo))
 
 
+def test_counts_only_the_test_lines_a_change_adds_on_net(
+    isolated_config_dir: Path, tmp_path: Path
+) -> None:
+    (isolated_config_dir / "config.toml").write_text(CONFIG, encoding="utf-8")
+    repo = _repo(tmp_path / "r")
+    (repo / "tests").mkdir()
+    (repo / "tests" / "test_a.py").write_text("y = 1\n" * 10, encoding="utf-8")
+    (repo / "a.py").write_text("x = 1\n", encoding="utf-8")
+    _commit(repo)
+    (repo / "tests" / "test_a.py").write_text("y = 2\n" * 10, encoding="utf-8")
+    (repo / "a.py").write_text("x = 1\n" * 3, encoding="utf-8")
+
+    assert not any("test lines" in line for line in limit_findings(repo))
+
+
 def test_ruff_flags_complexity_over_our_limit_where_the_repo_sets_none(
     isolated_config_dir: Path, tmp_path: Path
 ) -> None:
@@ -132,6 +147,68 @@ def test_ruff_flags_complexity_over_our_limit_where_the_repo_sets_none(
     )
 
     assert any("C901" in line for line in ruff_findings(repo))
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "flagged"),
+    [
+        ("        x = 1\n", "", False),
+        ("        if a > 1:\n            return 3\n", "", True),
+        ("", "        if a:\n            return 1\n", True),
+    ],
+)
+def test_flags_complexity_only_when_the_change_grows_it(
+    isolated_config_dir: Path, tmp_path: Path, first: str, second: str, flagged: bool
+) -> None:
+    (isolated_config_dir / "config.toml").write_text(
+        "[quality]\nenabled = true\nmax_complexity = 1\n", encoding="utf-8"
+    )
+    repo = _repo(tmp_path / "r")
+    source = (
+        "class A:\n    def f(self, a):\n        if a:\n            return 1\n"
+        "{}        return 2\n\n\nclass B:\n    def f(self, a):\n{}        return 2\n"
+    )
+    (repo / "a.py").write_text(source.format("", ""), encoding="utf-8")
+    _commit(repo)
+    (repo / "a.py").write_text(source.format(first, second), encoding="utf-8")
+
+    assert any("C901" in line for line in ruff_findings(repo)) is flagged
+
+
+@pytest.mark.parametrize(
+    ("at_base", "flagged"), [("", True), ("b.py", False), ("c.py", False)]
+)
+def test_flags_only_duplicates_new_since_the_base(
+    isolated_config_dir: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    at_base: str,
+    flagged: bool,
+) -> None:
+    (isolated_config_dir / "config.toml").write_text(CONFIG, encoding="utf-8")
+    repo = _repo(tmp_path / "r")
+    (repo / "a.py").write_text("x = 1\n", encoding="utf-8")
+    if at_base:
+        (repo / at_base).write_text("x = 1\n", encoding="utf-8")
+    _commit(repo)
+    if at_base == "c.py":
+        _move(repo, "c.py", "b.py", staged=True)
+    else:
+        (repo / "b.py").write_text("x = 2\n", encoding="utf-8")
+    (repo / "a.py").write_text("x = 2\n", encoding="utf-8")
+    stub = tmp_path / "bin" / "pylint"
+    stub.parent.mkdir()
+    stub.write_text(
+        "#!/bin/sh\nfor m in b c; do [ -f $m.py ] && printf"
+        " 'a.py:1: R0801 Similar lines in 2 files\\n==a:[1:9]\\n==%s:[1:9]\\n' $m; done\n",
+        encoding="utf-8",
+    )
+    stub.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{stub.parent}:/usr/bin:/bin")
+
+    findings = limit_findings(repo)
+
+    assert any(line.startswith("a.py:1: R0801") for line in findings) is flagged
 
 
 def test_skips_duplicates_where_pylint_is_missing(

@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import io
 import re
 import shutil
 import subprocess
-from pathlib import Path
+import tarfile
+import tempfile
+from collections import Counter
+from pathlib import Path, PurePosixPath
 
 from ..main_sync import run_git
 from ..settings import configured
@@ -43,34 +47,29 @@ def long_files(repo: Path, files: list[str], base: str) -> list[str]:
 
 def _test_heavy(repo: Path, files: list[str], base: str) -> list[str]:
     ratio = int(configured("quality.max_test_ratio"))
-    added = added_lines(repo, files, base)
-    tests = sum(n for name, n in added.items() if _TEST_PATH.search(name))
-    source = sum(added.values()) - tests
+    counts = added_lines(repo, files, base).items()
+    tests = sum(
+        max(added - removed, 0)
+        for name, (added, removed) in counts
+        if _TEST_PATH.search(name)
+    )
+    source = sum(added for name, (added, _) in counts if not _TEST_PATH.search(name))
     if source and tests > ratio * source:
         return [f"{tests} test lines for {source} source lines, over {ratio} to 1"]
     return []
 
 
-def _duplicates(repo: Path, files: list[str]) -> list[str]:
-    """Return the pylint duplicate-code messages that mention a changed file, empty when pylint is missing.
-
-    shortcut: Python only through pylint in the repo's .venv or on PATH, no jscpd, upgrade when its report format is verified.
-    """
-    if not any(name.endswith(".py") for name in files):
-        return []
-    venv_pylint = repo / ".venv" / "bin" / "pylint"
-    pylint = str(venv_pylint) if venv_pylint.is_file() else shutil.which("pylint")
-    if not pylint:
-        return []
+def _pylint_duplicates(pylint: str, cwd: Path, files: list[str]) -> list[list[str]]:
+    """Return each pylint duplicate-code message in ``files`` under ``cwd`` as its lines."""
     ran = subprocess.run(
         [
             pylint,
             "--disable=all",
             "--enable=duplicate-code",
             "--msg-template={path}:{line}: {msg_id} {msg}",
-            *run_git(repo, "ls-files", "*.py").stdout.split(),
+            *files,
         ],
-        cwd=repo,
+        cwd=cwd,
         capture_output=True,
         text=True,
         check=False,
@@ -81,12 +80,82 @@ def _duplicates(repo: Path, files: list[str]) -> list[str]:
             messages.append([])
         if messages:
             messages[-1].append(line)
-    return [
-        message[0]
-        for message in messages
-        if _PYLINT_MESSAGE.match(message[0])
-        and any(name in line for name in files for line in message)
+    return [message for message in messages if _PYLINT_MESSAGE.match(message[0])]
+
+
+def _module_paths(message: list[str], files: list[str]) -> list[str]:
+    """Return the file among ``files`` that each module of a duplicate-code message names."""
+    dotted = {name.removesuffix(".py").replace("/", "."): name for name in files}
+    found: list[str] = []
+    for module in (line[2:].split(":")[0] for line in message if line.startswith("==")):
+        found += [
+            name
+            for path, name in dotted.items()
+            if path == module or path.endswith(f".{module}")
+        ][:1]
+    return found
+
+
+def _base_duplicates(
+    repo: Path, pylint: str, base: str, paths: set[str]
+) -> Counter[frozenset[str]]:
+    """Count the duplicates at ``base`` per set of files, checking only ``paths``, empty when ``base`` is missing."""
+    tree = set(run_git(repo, "ls-tree", "-r", "--name-only", base).stdout.splitlines())
+    names = sorted(paths & tree)
+    if not names:
+        return Counter()
+    packages = {
+        f"{parent}/__init__.py"
+        for name in names
+        for parent in PurePosixPath(name).parents
+        if f"{parent}/__init__.py" in tree
+    }
+    archive = subprocess.run(
+        ["git", "-C", str(repo), "archive", base, "--", *names, *packages],
+        capture_output=True,
+        check=False,
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+        with tarfile.open(fileobj=io.BytesIO(archive.stdout)) as tar:
+            tar.extractall(tmp, filter="data")
+        return Counter(
+            frozenset(_module_paths(message, names))
+            for message in _pylint_duplicates(pylint, Path(tmp), names)
+        )
+
+
+def _duplicates(repo: Path, files: list[str], base: str) -> list[str]:
+    """Return the pylint duplicate-code messages that mention a changed file and are new since ``base``, empty when pylint is missing.
+
+    shortcut: Python only through pylint in the repo's .venv or on PATH, no jscpd, upgrade when its report format is verified.
+    """
+    if not any(name.endswith(".py") for name in files):
+        return []
+    venv_pylint = repo / ".venv" / "bin" / "pylint"
+    pylint = str(venv_pylint) if venv_pylint.is_file() else shutil.which("pylint")
+    if not pylint:
+        return []
+    tracked = run_git(repo, "ls-files", "*.py").stdout.split()
+    current = [
+        message
+        for message in _pylint_duplicates(pylint, repo, tracked)
+        if any(name in line for name in files for line in message)
     ]
+    if not current:
+        return []
+    old = renamed_from(repo, base)
+    keyed = [
+        (message[0], frozenset(old.get(p, p) for p in _module_paths(message, tracked)))
+        for message in current
+    ]
+    known = _base_duplicates(repo, pylint, base, {p for _, key in keyed for p in key})
+    found = []
+    for first, key in keyed:
+        if known[key]:
+            known[key] -= 1
+        else:
+            found.append(first)
+    return found
 
 
 def limit_findings(
@@ -102,5 +171,5 @@ def limit_findings(
     return [
         *long_files(repo, files, base),
         *_test_heavy(repo, files, base),
-        *_duplicates(repo, files),
+        *_duplicates(repo, files, base),
     ]
