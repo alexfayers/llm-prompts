@@ -2370,7 +2370,10 @@ def test_a_reviewed_sync_opens_its_pr_ready_for_review(
     assert project.run(apply=True, only="feat/a") == 0
 
     [create] = project.gh_calls("pr", "create")
-    assert "--draft" not in create
+    assert "--draft" in create
+    calls = project.load_state()["calls"]
+    label = calls.index(["pr", "edit", "100", "--add-label", "review:agent"])
+    assert calls.index(["pr", "ready", "100"]) > label
     assert "feat/a: pushed, opened PR #100 ready for review" in (
         capsys.readouterr().out
     )
