@@ -6,9 +6,31 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from ..settings import configured
 from .quality_files import changed_files
 
 _CONFIG_FILES = ("ruff.toml", ".ruff.toml")
+_LIMITS = {
+    "max-complexity": ("lint.mccabe.max-complexity", "max_complexity"),
+    "max-statements": ("lint.pylint.max-statements", "max_function_size"),
+}
+
+
+def _limit_options(repo: Path) -> list[str]:
+    """Return ruff options that enable the size rules, with our limit where the repo sets none."""
+    text = "".join(
+        (repo / name).read_text(encoding="utf-8")
+        for name in (*_CONFIG_FILES, "pyproject.toml")
+        if (repo / name).is_file()
+    )
+    return [
+        "--extend-select=C901,PLR0915",
+        *(
+            f"--config={key}={configured(f'quality.{setting}')}"
+            for name, (key, setting) in _LIMITS.items()
+            if name not in text
+        ),
+    ]
 
 
 def _has_ruff_config(repo: Path) -> bool:
@@ -28,7 +50,14 @@ def ruff_findings(cwd: str | Path) -> list[str]:
     if not files or not ruff or not _has_ruff_config(repo):
         return []
     ran = subprocess.run(
-        [ruff, "check", "--output-format=concise", "--no-fix", *files],
+        [
+            ruff,
+            "check",
+            "--output-format=concise",
+            "--no-fix",
+            *_limit_options(repo),
+            *files,
+        ],
         cwd=repo,
         capture_output=True,
         text=True,

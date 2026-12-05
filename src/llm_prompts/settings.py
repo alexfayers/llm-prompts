@@ -58,6 +58,30 @@ SETTINGS = (
         "Run the code-quality checks as a gate on the agent's work.",
     ),
     Setting(
+        "quality",
+        "max_file_lines",
+        400,
+        "Longest file the code-quality checks allow in changed code.",
+    ),
+    Setting(
+        "quality",
+        "max_function_size",
+        50,
+        "Largest function the code-quality checks allow where the repo sets no limit. Lines for JavaScript and TypeScript, statements for Python.",
+    ),
+    Setting(
+        "quality",
+        "max_complexity",
+        10,
+        "Highest cyclomatic complexity the code-quality checks allow where the repo sets no limit.",
+    ),
+    Setting(
+        "quality",
+        "max_test_ratio",
+        3,
+        "Most changed test lines the code-quality checks allow for each changed source line.",
+    ),
+    Setting(
         "work",
         "max_in_flight",
         3,

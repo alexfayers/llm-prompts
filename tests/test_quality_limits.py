@@ -1,0 +1,67 @@
+"""Tests for the size, duplication and test-ratio checks."""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from llm_prompts.guards.quality_limits import limit_findings
+from llm_prompts.guards.quality_ruff import ruff_findings
+
+pytestmark = pytest.mark.real_io
+
+CONFIG = "[quality]\nenabled = true\nmax_file_lines = 5\nmax_test_ratio = 1\n"
+PYLINT_STUB = """#!/bin/sh
+echo "a.py:1: R0801 Similar lines in 2 files"
+echo "==a:[1:9]"
+echo "==b:[1:9]"
+echo "other.py:2: R0801 Similar lines in 2 files"
+echo "==other:[1:9]"
+"""
+
+
+def _repo(path: Path) -> Path:
+    path.mkdir()
+    subprocess.run(["git", "-C", str(path), "init", "-q"], check=True)
+    (path / "ruff.toml").write_text('[lint]\nselect = ["F401"]\n', encoding="utf-8")
+    return path
+
+
+def test_flags_long_files_test_heavy_changes_and_duplicates(
+    isolated_config_dir: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    (isolated_config_dir / "config.toml").write_text(CONFIG, encoding="utf-8")
+    repo = _repo(tmp_path / "r")
+    (repo / "a.py").write_text("x = 1\n" * 6, encoding="utf-8")
+    (repo / "tests").mkdir()
+    (repo / "tests" / "test_a.py").write_text("y = 1\n" * 10, encoding="utf-8")
+    stub = tmp_path / "bin" / "pylint"
+    stub.parent.mkdir()
+    stub.write_text(PYLINT_STUB, encoding="utf-8")
+    stub.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{stub.parent}:/usr/bin:/bin")
+
+    findings = limit_findings(repo)
+
+    assert any("a.py: file has 6 lines" in line for line in findings)
+    assert any("10 test lines for 6 source lines" in line for line in findings)
+    assert any(line.startswith("a.py:1: R0801") for line in findings)
+    assert not any("other.py" in line for line in findings)
+
+
+def test_ruff_flags_complexity_over_our_limit_where_the_repo_sets_none(
+    isolated_config_dir: Path, tmp_path: Path
+) -> None:
+    (isolated_config_dir / "config.toml").write_text(
+        "[quality]\nenabled = true\nmax_complexity = 1\n", encoding="utf-8"
+    )
+    repo = _repo(tmp_path / "r")
+    (repo / "a.py").write_text(
+        "def f(a):\n    if a:\n        return 1\n    return 2\n", encoding="utf-8"
+    )
+
+    assert any("C901" in line for line in ruff_findings(repo))

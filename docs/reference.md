@@ -84,12 +84,16 @@ max_in_flight = 5
 
 ### Code quality checks
 
-These settings decide where the code-quality checks of LLM-written code run: in repos created after you turn this on, and in repos listed under `[quality.repos]`. The first run that sees `enabled = true` saves the time in `quality-since` in the state dir. Delete that file to reset it. `agent_gate` is for running the checks as a gate on the agent's work. No check reads either setting yet. Both default to false:
+These settings decide where the code-quality checks of LLM-written code run: in repos created after you turn this on, and in repos listed under `[quality.repos]`. The first run that sees `enabled = true` saves the time in `quality-since` in the state dir. Delete that file to reset it. `agent_gate` is for running the checks as a gate on the agent's work. Both default to false. The limits apply where the repo's own ruff or eslint config sets none, and the checks flag changed code over them:
 
 ```toml
 [quality]
 enabled = true
 agent_gate = false
+max_file_lines = 400
+max_function_size = 50
+max_complexity = 10
+max_test_ratio = 3
 
 [quality.repos]
 "owner/repo" = true
