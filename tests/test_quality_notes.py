@@ -10,7 +10,8 @@ import pytest
 from cline_hooks.core.plugin import HookResult
 from cline_hooks.core.vocabulary import CanonicalHook, CanonicalTool
 
-from llm_prompts.guards.quality_notes import MAX_NOTE_LINES, QualityNotes
+from llm_prompts.guards.quality_gate import MAX_LISTED
+from llm_prompts.guards.quality_notes import QualityNotes
 
 pytestmark = pytest.mark.real_io
 
@@ -42,6 +43,6 @@ def test_a_note_lists_findings_of_the_edited_file_only(
     result = _hook(tmp_path / "a.py")
 
     assert result is not None
-    assert len(result.notes) == MAX_NOTE_LINES + 1
+    assert len(result.notes) == MAX_LISTED + 1
     assert result.notes[-1].endswith("more")
     assert not any("b.py" in note for note in result.notes)

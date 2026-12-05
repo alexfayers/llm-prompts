@@ -33,9 +33,9 @@ def _long_files(repo: Path, files: list[str]) -> list[str]:
     ]
 
 
-def _test_heavy(repo: Path, files: list[str]) -> list[str]:
+def _test_heavy(repo: Path, files: list[str], base: str) -> list[str]:
     ratio = int(configured("quality.max_test_ratio"))
-    added = added_lines(repo, files)
+    added = added_lines(repo, files, base)
     tests = sum(n for name, n in added.items() if _TEST_PATH.search(name))
     source = sum(added.values()) - tests
     if source and tests > ratio * source:
@@ -78,16 +78,18 @@ def _duplicates(repo: Path, files: list[str]) -> list[str]:
     ]
 
 
-def limit_findings(cwd: str | Path, only: str | Path | None = None) -> list[str]:
+def limit_findings(
+    cwd: str | Path, only: str | Path | None = None, base: str = "HEAD"
+) -> list[str]:
     """Return one line per size, duplication or test-ratio finding in the changed code of the repo at ``cwd``, or in ``only``.
 
     Empty when the repo is not opted in or nothing changed.
     """
-    repo, files = changed_files(cwd, _SOURCE_SUFFIXES, only)
+    repo, files = changed_files(cwd, _SOURCE_SUFFIXES, only, base)
     if not files:
         return []
     return [
         *_long_files(repo, files),
-        *_test_heavy(repo, files),
+        *_test_heavy(repo, files, base),
         *_duplicates(repo, files),
     ]

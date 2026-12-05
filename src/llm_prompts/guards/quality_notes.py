@@ -9,29 +9,20 @@ from cline_hooks.core.plugin import HookResult, HooksPlugin
 from cline_hooks.core.vocabulary import CanonicalHook, CanonicalTool
 
 from .gate import guards_active
-from .quality_eslint import eslint_findings
-from .quality_limits import limit_findings
-from .quality_ruff import ruff_findings
+from .quality_gate import all_findings, capped
 
 if TYPE_CHECKING:
     import logging
 
-MAX_NOTE_LINES = 10
 _EDIT_TOOLS = (CanonicalTool.EDIT, CanonicalTool.WRITE)
 
 
 def quality_notes(path: str | Path) -> list[str]:
-    """Return the findings in ``path``, capped at ``MAX_NOTE_LINES`` plus a count of the rest."""
+    """Return the findings in ``path``, capped at ``MAX_LISTED`` plus a count of the rest."""
     parent = Path(path).parent
     if not parent.is_dir():
         return []
-    findings = [
-        line
-        for check in (ruff_findings, eslint_findings, limit_findings)
-        for line in check(parent, path)
-    ]
-    rest = len(findings) - MAX_NOTE_LINES
-    return [*findings[:MAX_NOTE_LINES], *([f"{rest} more"] if rest > 0 else [])]
+    return capped(all_findings(parent, path))
 
 
 class QualityNotes(HooksPlugin):
