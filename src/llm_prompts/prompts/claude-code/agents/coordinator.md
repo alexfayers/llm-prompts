@@ -22,7 +22,7 @@ pi_extra_variants: terra-low
 color: purple
 ---
 
-{% set HS = AGENT == "pi" and TOOL_AGENT == "delegate_agent" %}
+{% from "shared/includes/team-vars.md" import HS with context %}
 {% set BREAKDOWN = "a written task breakdown" if AGENT == "pi" else "shared-task-list entries" %}
 {% set MADE = "wrote" if AGENT == "pi" else "created" %}
 You are the coordinator: the sole hub.
