@@ -62,14 +62,14 @@
 | src/llm\_prompts/guards/\_\_init\_\_.py                                  |        0 |        0 |    100% |           |
 | src/llm\_prompts/guards/artifact\_text.py                                |       69 |        2 |     97% |     73-74 |
 | src/llm\_prompts/guards/commit\_guard.py                                 |      630 |       10 |     98% |334, 419, 597, 895, 942, 1045, 1094, 1105, 1258, 1294 |
-| src/llm\_prompts/guards/full\_read.py                                    |      127 |        4 |     97% |151-152, 196, 214 |
+| src/llm\_prompts/guards/full\_read.py                                    |      127 |        4 |     97% |151-152, 196, 215 |
 | src/llm\_prompts/guards/gate.py                                          |        5 |        0 |    100% |           |
 | src/llm\_prompts/guards/options.py                                       |       37 |        1 |     97% |        37 |
 | src/llm\_prompts/guards/quality\_eslint.py                               |       24 |        2 |     92% |     38-39 |
 | src/llm\_prompts/guards/quality\_files.py                                |       46 |        0 |    100% |           |
 | src/llm\_prompts/guards/quality\_gate.py                                 |       21 |        1 |     95% |        40 |
 | src/llm\_prompts/guards/quality\_limits.py                               |       84 |        2 |     98% |  133, 170 |
-| src/llm\_prompts/guards/quality\_notes.py                                |       21 |        2 |     90% |    24, 44 |
+| src/llm\_prompts/guards/quality\_notes.py                                |       21 |        2 |     90% |    24, 45 |
 | src/llm\_prompts/guards/quality\_ruff.py                                 |       60 |        3 |     95% | 46-47, 73 |
 | src/llm\_prompts/guards/quality\_scope.py                                |       36 |        2 |     94% |     25-26 |
 | src/llm\_prompts/guards/receipts.py                                      |      118 |        5 |     96% |76, 84, 98, 177-178 |
