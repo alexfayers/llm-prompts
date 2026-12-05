@@ -7,6 +7,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from cline_hooks.plugins.file_structure import MAX_FILES_PER_FOLDER
 
 from llm_prompts.guards.quality_limits import limit_findings
 from llm_prompts.guards.quality_ruff import ruff_findings
@@ -264,3 +265,33 @@ def test_skips_duplicates_where_pylint_is_missing(
     monkeypatch.setenv("PATH", str(git_only))
 
     assert limit_findings(repo) == []
+
+
+@pytest.mark.parametrize(
+    ("folder", "committed", "flagged"),
+    [
+        ("pkg", MAX_FILES_PER_FOLDER - 1, True),
+        ("pkg", MAX_FILES_PER_FOLDER - 2, False),
+        (".", MAX_FILES_PER_FOLDER - 1, False),
+    ],
+)
+def test_flags_a_new_file_only_in_a_non_root_folder_it_takes_to_the_limit(
+    isolated_config_dir: Path,
+    tmp_path: Path,
+    folder: str,
+    committed: int,
+    flagged: bool,
+) -> None:
+    (isolated_config_dir / "config.toml").write_text(
+        "[quality]\nenabled = true\n", encoding="utf-8"
+    )
+    repo = _repo(tmp_path / "r")
+    (repo / ".gitignore").write_text("*.log\n", encoding="utf-8")
+    (repo / folder).mkdir(exist_ok=True)
+    for n in range(committed):
+        (repo / folder / f"m{n}.py").write_text("x = 1\n", encoding="utf-8")
+    _commit(repo)
+    (repo / folder / "ignored.log").write_text("", encoding="utf-8")
+    (repo / folder / "new.py").write_text("x = 1\n", encoding="utf-8")
+
+    assert any("folder has" in line for line in limit_findings(repo)) is flagged

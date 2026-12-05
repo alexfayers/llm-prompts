@@ -89,7 +89,7 @@ limit_factor = 2
 
 ### Code quality checks
 
-These settings decide where the code-quality checks of LLM-written code run: in repos created after you turn this on, and in repos listed under `[quality.repos]`. The first run that sees `enabled = true` saves the time in `quality-since` in the state dir. Delete that file to reset it. `agent_gate` blocks `git push` while the branch's changes against the default branch have findings. Both default to false. The checks run ruff from `PATH` on Python, the repo's `node_modules` eslint on TypeScript and JavaScript, and pylint from the repo's `.venv` or `PATH` for duplicate Python code. A check is skipped where its tool is missing. The limits apply where the repo's own ruff or eslint config sets none, and the checks flag changed code over them:
+These settings decide where the code-quality checks of LLM-written code run: in repos created after you turn this on, and in repos listed under `[quality.repos]`. The first run that sees `enabled = true` saves the time in `quality-since` in the state dir. Delete that file to reset it. `agent_gate` blocks `git push` while the branch's changes against the default branch have findings. Both default to false. The checks run ruff from `PATH` on Python, the repo's `node_modules` eslint on TypeScript and JavaScript, and pylint from the repo's `.venv` or `PATH` for duplicate Python code. A check is skipped where its tool is missing. They also flag a new code file that takes a non-root folder to 8 files or more, when the change grows that folder. The limits apply where the repo's own ruff or eslint config sets none, and the checks flag changed code over them:
 
 ```toml
 [quality]
