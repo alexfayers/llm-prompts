@@ -871,6 +871,27 @@ class TestPiPluginSkills:
 
         assert _settings(home)["skills"] == ["/mine/skills"]
 
+    def test_plugin_skills_setting_off_removes_managed_entries(
+        self, tmp_path: Path
+    ) -> None:
+        home = tmp_path / "home"
+        manifest = tmp_path / "installed.json"
+        plugin = _plugin_dir(tmp_path, "alpha")
+        _claude_plugins(home, {"alpha@acme": True}, {"alpha@acme": plugin})
+        _install(home, manifest)
+        settings_path = home / ".pi" / "agent" / "settings.json"
+        settings = _settings(home)
+        settings["skills"].append("/mine/skills")
+        settings_path.write_text(json.dumps(settings), encoding="utf-8")
+        config_path().parent.mkdir(parents=True, exist_ok=True)
+        config_path().write_text(
+            "[pi]\nclaude_plugin_skills = false\n", encoding="utf-8"
+        )
+
+        _install(home, manifest)
+
+        assert _settings(home)["skills"] == ["/mine/skills"]
+
     def test_uninstall_removes_only_managed_skills(self, tmp_path: Path) -> None:
         home = tmp_path / "home"
         manifest = tmp_path / "installed.json"

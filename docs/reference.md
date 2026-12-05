@@ -117,6 +117,15 @@ In pi, each session works on at most this many of your asks at once and queues t
 max_in_flight = 3
 ```
 
+### Claude Code plugin skills in pi
+
+Pi loads the skills of every Claude Code plugin enabled in `~/.claude/settings.json` (default on). Turn it off when a pi extension adds those skills only in the repos where they apply:
+
+```toml
+[pi]
+claude_plugin_skills = false
+```
+
 ### Claude Code mods
 
 Installs the `fai` plugin into `~/.claude/skills/fai` as a Claude Code skills-directory plugin (default off). Its mod adds the context use, the prompt cache and the pending asks to the status line, and an `asks` tool to pin and resolve them. It needs Claude Code 2.1.287 or newer, and `update` skips it with a warning on an older version:
