@@ -1,4 +1,4 @@
-"""Tests for the commit receipt guard's detection of test runs behind env prefixes and echoed exit codes."""
+"""Tests for the commit receipt guard's detection of test runs behind env prefixes and echoed exit codes, and its blocks of chained commands."""
 
 from __future__ import annotations
 
@@ -61,3 +61,38 @@ class TestPrefixedTestRuns:
     ) -> None:
         ran(hook, command, tool_result=tool_result)
         assert hook("PreShell", command="git commit -m x") is not None
+
+    @pytest.mark.parametrize(
+        ("echo", "printed"),
+        [
+            ('; echo "exit=$?"', "exit=0"),
+            ("; echo 'rc='$?", "rc=0"),
+            ('; echo "exit code: $?"', "exit code: 0"),
+            ("; rc=$?; echo rc=$rc", "rc=0"),
+            ('; status=$?; echo "status ${status}"', "status 0"),
+            ("\necho rc=$?", "rc=0"),
+        ],
+    )
+    def test_a_redirected_run_counts_with_any_echo_of_its_exit_status(
+        self, hook: RunHook, echo: str, printed: str
+    ) -> None:
+        command = f"just > j.log 2>&1{echo}"
+        ran(hook, command, tool_result=f"{printed.replace('0', '1')}\n")
+        assert hook("PreShell", command="git commit -m x") is not None
+        ran(hook, command, tool_result=f"{printed}\n")
+        assert hook("PreShell", command="git commit -m x") is None
+
+    @pytest.mark.parametrize("echo", ["; rc=$?; echo rc=$other", '; echo "rc=$? $?"'])
+    def test_an_echo_that_does_not_print_the_exit_status_once_does_not_count(
+        self, hook: RunHook, echo: str
+    ) -> None:
+        ran(hook, f"just > j.log 2>&1{echo}", tool_result="rc=0\n")
+        assert hook("PreShell", command="git commit -m x") is not None
+
+    def test_a_block_of_a_chained_commit_says_no_step_ran(self, hook: RunHook) -> None:
+        chained = hook("PreShell", command="sed -i s/a/b/ f && git commit -m x")
+        alone = hook("PreShell", command="git commit -m x")
+        assert chained is not None and chained.block is not None
+        assert alone is not None and alone.block is not None
+        assert "No part of this shell call ran" in chained.block
+        assert "No part" not in alone.block

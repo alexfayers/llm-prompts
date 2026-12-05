@@ -28,6 +28,7 @@ from .gate import guards_active
 from .git_directory import IN_PROGRESS, git_directory, is_primary, subcommand_at
 from .options import COMMIT_OPTIONS, OptionSpec
 from .receipts import ReceiptStore, review_block, reviewed, tree_fingerprint
+from .shell.nodes import HEREDOC_BODY, shell_nodes
 
 if TYPE_CHECKING:
     import logging
@@ -36,7 +37,7 @@ if TYPE_CHECKING:
 TEST_COMMAND_ENV = "PI_CONTEXT_TEST_CMD"
 _PROMPTS = Path(__file__).parent.parent / "prompts"
 _UNCHAINED = re.compile(r";|\||\n|(?<![&<>])&(?![&>])")
-_ECHOED_EXIT = re.compile(r";\s*echo\s+(\w+)(=| +)\$\?\s*(?=$|[;\n])")
+_EXIT_SEPARATOR = re.compile(r"[;\n]\s*(?:(\w+)=\$\?\s*[;\n]\s*)?$")
 _READ_ONLY_AFTER_TEST = frozenset({"echo", "printf", "true", "pwd", "ls", "cat"})
 _SILENT_SETUP = frozenset({"cd", "rm", "mkdir", "touch"})
 _BOTH_STREAMS = re.compile(r"&>|(?<![02-9&])>\s*[^&\s]+\s+2>&1")
@@ -56,11 +57,7 @@ _LOCKFILE_TOOLS = {
 _SKIPPED_RUN = (
     "echo 'Skipped: the tests already passed on these exact files and tool versions.'"
 )
-_HEREDOC_BODY = re.compile(
-    r"(?P<op><<(?P<dash>-)?\s*(?P<escape>\\?)(?P<quote>['\"]?)(?P<word>\w+)(?P=quote))"
-    r"(?P<rest>[^\n]*\n).*?^(?(dash)\t*)(?P=word)$",
-    re.DOTALL | re.MULTILINE,
-)
+_NOTHING_RAN = " No part of this shell call ran, including the steps before the git command: run them again."
 _UNPARSED_RUN = "\0unparsed"
 _UNPARSED_NOTE = "The test run was not counted: the shell line did not parse (for example, an unclosed parenthesis). Run the test command alone."
 _BEFORE_RUN = "\0before run"
@@ -94,49 +91,9 @@ class _Gate(TypedDict):
     match: NotRequired[_Match]
 
 
-def _shell_nodes(line: str) -> list[Any] | None:
-    """Return the bashlex nodes of a shell line, or None where it does not parse.
-
-    Where the line does not parse as it is, the literal body of each heredoc whose delimiter is quoted is left out, and the result counts only where each such delimiter ends its word and starts a heredoc redirect, and the rest of its line holds no quote, backtick, `$(` or line continuation.
-    """
-    import bashlex  # type: ignore[import-untyped]
-    import bashlex.ast  # type: ignore[import-untyped]
-    import bashlex.errors  # type: ignore[import-untyped]
-
-    try:
-        return cast("list[Any]", bashlex.parse(line))
-    except (bashlex.errors.ParsingError, IndexError):
-        pass
-    text, rewritten, end = "", set(), 0
-    for m in _HEREDOC_BODY.finditer(line):
-        if m["escape"] or m["quote"]:
-            if not re.match(r"[\s;&|<>()]", m["rest"]) or re.search(
-                r"['\"`]|\$\(|\\\n", m["rest"]
-            ):
-                return None
-            text += line[end : m.start()]
-            rewritten.add(len(text))
-            text += f"<<{m['word']}{m['rest']}{m['word']}"
-            end = m.end()
-    try:
-        nodes = bashlex.parse(text + line[end:]) if rewritten else None
-    except (bashlex.errors.ParsingError, IndexError):
-        return None
-    redirects: set[int] = set()
-
-    class Collect(bashlex.ast.nodevisitor):  # type: ignore[misc]
-        def visitnode(self, n: Any) -> None:
-            if n.kind == "redirect" and n.type == "<<":
-                redirects.add(n.pos[0])
-
-    for node in nodes or []:
-        Collect().visit(node)
-    return cast("list[Any]", nodes) if nodes and rewritten <= redirects else None
-
-
 def _parse(command: str) -> list[ParsedCommand] | None:
     """Return the commands of a shell line, or None where it does not parse."""
-    nodes = _shell_nodes(command)
+    nodes = shell_nodes(command)
     return None if nodes is None else extract_commands(nodes)
 
 
@@ -369,18 +326,19 @@ def _just_with_uv_run(words: list[str]) -> bool:
 def _decided(
     commands: list[ParsedCommand], line: str, tool_result: str | None, *, started: bool
 ) -> list[int]:
-    """Return the indexes of the unpiped steps whose result decides the shell call: the last step, every step joined by `&&` that only read-only steps writing no file follow, or the only simple command after the last `;` or newline before the first `; echo <name>=$?` or `; echo <name> $?`, redirected to a file, whose such line in the result shows 0, unchecked where the call has only started. That line is the last one, or the first one where more steps follow the echo, and those steps do not count against the run when the run sends both streams to a file."""
+    """Return the indexes of the unpiped steps whose result decides the shell call: the last step, every step joined by `&&` that only read-only steps writing no file follow, or the only simple command after the last `;` or newline before the first `; echo` of its exit status, redirected to a file, whose printed line in the result shows 0, unchecked where the call has only started. That line is the last one, or the first one where more steps follow the echo, and those steps do not count against the run when the run sends both streams to a file."""
     steps = [index for index, cmd in enumerate(commands) if cmd.name != "cd"]
-    echoed = _ECHOED_EXIT.search(line)
+    echoed = _exit_echo(commands, line)
     end = len(commands)
     if steps and echoed:
-        start = _echoed_step_start(line, echoed.start())
+        separator, echo_start, status_line = echoed
+        start = _echoed_step_start(line, separator, echo_start)
         steps = [i for i in steps if start is not None and commands[i].name_end > start]
         if len(steps) < 2 or not commands[steps[0]].redirect_outputs:
             return []
         later = (end := steps[1] + 1) < len(commands)
-        codes = re.findall(rf"(?m)^{echoed[1]}{echoed[2][0]}(\d+)$", tool_result or "")
-        if (later and not _BOTH_STREAMS.search(line[start : echoed.start()])) or (
+        codes = status_line.findall(tool_result or "")
+        if (later and not _BOTH_STREAMS.search(line[start:separator])) or (
             not started and (codes[:1] if later else codes[-1:]) != ["0"]
         ):
             return []
@@ -405,9 +363,27 @@ def _is_operator(node: Any, *ops: str) -> bool:
     return node is not None and node.kind == "operator" and node.op in ops
 
 
-def _echoed_step_start(line: str, separator: int) -> int | None:
+def _exit_echo(
+    commands: list[ParsedCommand], line: str
+) -> tuple[int, int, re.Pattern[str]] | None:
+    """Return the `;` or newline before the first `echo` of the exit status, where that echo starts, and the pattern of the line it prints with the status as its group, or None. The echo prints `$?` directly, or a variable set to `$?` in the step before it, once in its words, and writes to no file."""
+    for cmd in commands[1:]:
+        echo_start = cmd.name_end - len(cmd.typed_name or cmd.name)
+        separator = _EXIT_SEPARATOR.search(line, 0, echo_start)
+        if cmd.name != "echo" or cmd.redirect_outputs or not separator:
+            continue
+        name = separator[1]
+        text = " ".join(cmd.words)
+        status = re.compile(rf"\$(?:\{{{name}\}}|{name}\b)" if name else r"\$\?")
+        if len(parts := status.split(text)) == 2:
+            line_pattern = rf"(?m)^{re.escape(parts[0])}(\d+){re.escape(parts[1])}$"
+            return separator.start(), echo_start, re.compile(line_pattern)
+    return None
+
+
+def _echoed_step_start(line: str, separator: int, echo_start: int) -> int | None:
     """Return where the step before the `; echo` at ``separator`` starts, or None unless that step is one simple command that only `;`, a newline or `<setup> ... &&` steps separate from earlier steps, where each setup command is in ``_SILENT_SETUP`` with no redirect or substitution. Where steps follow the echo, only setup steps may come before the run."""
-    if (nodes := _shell_nodes(line)) is None:
+    if (nodes := shell_nodes(line)) is None:
         return None
     parts: list[Any] = []
     for node in nodes:
@@ -429,7 +405,7 @@ def _echoed_step_start(line: str, separator: int) -> int | None:
     ):
         return None
     step = parts[echo - 2]
-    alone = not before or echo + 1 == len(parts)
+    alone = not before or starts[-1] == echo_start
     return step.pos[0] if alone and getattr(step, "kind", None) == "command" else None
 
 
@@ -768,7 +744,7 @@ def _removed_earlier(
 
 def _and_chain(command: str, count: int) -> list[Any] | None:
     """Return the bashlex nodes of the line's first ``count`` simple commands, or None unless `&&` alone joins them."""
-    nodes = _shell_nodes(command)
+    nodes = shell_nodes(command)
     if nodes is None or len(nodes) != 1:
         return None
     parts = nodes[0].parts if nodes[0].kind == "list" else [nodes[0]]
@@ -785,7 +761,7 @@ def _and_chain(command: str, count: int) -> list[Any] | None:
 
 def _kinds(node: Any) -> set[str]:
     """Return the kinds of the bashlex node and of every node inside it, leaving out a `$(cat <<EOF ...)` substitution, which only prints its heredoc."""
-    import bashlex.ast
+    import bashlex.ast  # type: ignore[import-untyped]
 
     kinds: set[str] = set()
 
@@ -921,7 +897,10 @@ class CommitGuard(HooksPlugin):
             command = cast("str", kwargs.get("command") or "")
             roots = cast("list[str]", kwargs.get("workspace_roots") or [])
             self._mark(command, roots)
-            return self._skip(command, roots) or self._check(command, roots)
+            blocked = self._skip(command, roots) or self._check(command, roots)
+            if blocked and blocked.block and len(_parse(command) or []) > 1:
+                blocked.block += _NOTHING_RAN
+            return blocked
         if (
             hook_name == CanonicalHook.POST_TOOL_USE
             and kwargs.get("tool_name") == CanonicalTool.SHELL
@@ -1004,7 +983,7 @@ class CommitGuard(HooksPlugin):
             return None
         named = r"\s+".join(map(re.escape, gate.command))
         if not re.search(
-            rf"(?<![\w-]){named}(?![\w-])", _HEREDOC_BODY.sub(r"\g<op>\g<rest>", line)
+            rf"(?<![\w-]){named}(?![\w-])", HEREDOC_BODY.sub(r"\g<op>\g<rest>", line)
         ):
             return None
         ReceiptStore().record(repo[0], tree_fingerprint(repo[0]), _UNPARSED_RUN)
@@ -1130,7 +1109,7 @@ class CommitGuard(HooksPlugin):
                     else ""
                 )
                 return HookResult(
-                    block=f"MUST run {gate.label} and see it pass on the current files before git {verb}. A run counts with a prefix such as `cd <dir> &&` or `timeout`, or redirected to a file. A prefix of `env` with only `-i`, `-u <name>` or `<name>=<value>` counts too. It also counts redirected and followed by `; echo rc=$?` or `; echo rc $?`, after any `cd`, `rm`, `mkdir` or `touch` steps joined by `&&` and with any later steps, where the tool result shows `rc=0` or `rc 0`, or followed by `&& echo`, `printf`, `true`, `pwd`, `ls` or `cat` writing to no file except /dev/null. Later steps after the echo count only when nothing but `&&`-joined `cd`, `rm`, `mkdir` or `touch` steps come before the run, and the run sends both stdout and stderr to a file. It doesn't count when piped or followed by anything else.{unparsed}"
+                    block=f"MUST run {gate.label} and see it pass on the current files before git {verb}. A run counts with a prefix such as `cd <dir> &&` or `timeout`, or redirected to a file. A prefix of `env` with only `-i`, `-u <name>` or `<name>=<value>` counts too. It also counts redirected and followed by an `echo` of its exit status, such as `; echo rc=$?` or `; rc=$?; echo rc=$rc`, after any `cd`, `rm`, `mkdir` or `touch` steps joined by `&&` and with any later steps, where the tool result shows the echoed line with status 0, such as `rc=0`, or followed by `&& echo`, `printf`, `true`, `pwd`, `ls` or `cat` writing to no file except /dev/null. Later steps after the echo count only when nothing but `&&`-joined `cd`, `rm`, `mkdir` or `touch` steps come before the run, and the run sends both stdout and stderr to a file. It doesn't count when piped or followed by anything else.{unparsed}"
                 )
         return None
 
