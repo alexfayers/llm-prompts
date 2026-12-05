@@ -2,7 +2,7 @@
 // Commands: /answer [<id> [<text>]] (also ctrl+shift+a)
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { askEvent, askLines, openAsks as openAskEvents, type Ask, type AskEvent, type AskOption as Option } from "./core/asks.js";
+import { askEvent, askLines, listAsks as listAskEvents, openAsks as openAskEvents, type Ask, type AskEvent, type AskOption as Option } from "./core/asks.js";
 
 const ENTRY_TYPE = "pending-asks";
 const WIDGET_KEY = "pending-asks";
@@ -22,7 +22,7 @@ const askEvents = (entries: AskEntry[]): AskEvent[] => entries.flatMap((entry) =
 export const openAsks = (entries: AskEntry[]): Ask[] => openAskEvents(askEvents(entries));
 
 /** The open asks of the branch, one per line, as the bare word `asks` shows them. */
-export const listAsks = (entries: AskEntry[]): string => askLines(openAsks(entries)).join("\n") || "no pending asks";
+export const listAsks = (entries: AskEntry[]): string => listAskEvents(askEvents(entries));
 
 type AskContext = Pick<ExtensionContext, "hasUI" | "ui" | "sessionManager">;
 const branchEntries = (ctx: Pick<ExtensionContext, "sessionManager">) => ctx.sessionManager.getBranch() as unknown as AskEntry[];
