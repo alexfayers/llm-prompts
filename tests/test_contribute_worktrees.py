@@ -20,6 +20,7 @@ from llm_prompts import (
     contribute,
     github_api,
     main_sync,
+    network,
     repos,
     setup,
     worktrees,
@@ -182,6 +183,13 @@ class Project:
                 f"{subject}\n" * lines,
                 subject,
             )
+        return path
+
+    def ready_worktree(self, branch: str, *subjects: str, **options: Any) -> Path:
+        """Add a worktree as ``worktree`` does, record it and mark it ready."""
+        path = self.worktree(branch, *subjects, **options)
+        self.run(branch=branch)
+        self.run(ready=branch)
         return path
 
     def run(self, tool: str | None = None, **options: Any) -> int:
@@ -424,9 +432,7 @@ def test_copying_restores_a_recorded_branch_that_is_gone_only_while_its_pr_is_op
     state: str,
     restored: bool,
 ) -> None:
-    path = project.worktree("feat/a", "feat: a")
-    project.run(branch="feat/a")
-    project.run(ready="feat/a")
+    path = project.ready_worktree("feat/a", "feat: a")
     tip = git(project.repo, "rev-parse", "feat/a")
     assert copy_recorded(project) == 0
     missing = "0" * 40
@@ -508,9 +514,7 @@ def test_update_copies_ready_worktrees_into_main_though_upstream_has_nothing_new
     project: Project, capsys: pytest.CaptureFixture[str]
 ) -> None:
     configure_sources(project)
-    project.worktree("feat/a", "feat: a")
-    project.run(branch="feat/a")
-    project.run(ready="feat/a")
+    project.ready_worktree("feat/a", "feat: a")
     capsys.readouterr()
 
     assert cli._pull_local_sources() == {"tool"}
@@ -579,9 +583,7 @@ def test_update_still_reinstalls_when_a_copy_conflicts_and_names_the_worktree(
     project: Project, capsys: pytest.CaptureFixture[str]
 ) -> None:
     configure_sources(project)
-    path = project.worktree("feat/a", "feat: a")
-    project.run(branch="feat/a")
-    project.run(ready="feat/a")
+    path = project.ready_worktree("feat/a", "feat: a")
     (path / "base.txt").write_text("worktree\n", encoding="utf-8")
     git(path, "commit", "-q", "-am", "feat: a edits base")
     project.commit(project.repo, "base.txt", "main\n", "feat: main edits base")
@@ -649,9 +651,7 @@ def test_update_warns_about_a_failing_test_after_a_copy_and_still_reinstalls(
 ) -> None:
     command, log = recording_test_command(project, returncode=1)
     configure_sources(project, command)
-    project.worktree("feat/a", "feat: a")
-    project.run(branch="feat/a")
-    project.run(ready="feat/a")
+    project.ready_worktree("feat/a", "feat: a")
 
     install = run_update(project)
 
@@ -703,9 +703,7 @@ def test_update_moves_main_to_the_latest_release_with_copies_on_top(
     project: Project,
 ) -> None:
     configure_sources(project)
-    project.worktree("feat/a", "feat: a")
-    project.run(branch="feat/a")
-    project.run(ready="feat/a")
+    project.ready_worktree("feat/a", "feat: a")
     _publish_release(project)
 
     run_update(project)
@@ -760,9 +758,7 @@ def test_a_worktree_on_the_release_is_copied_when_origin_main_is_ahead_of_it(
     configure_sources(project)
     _publish_release(project)
     run_update(project)
-    project.worktree("feat/a", "feat: a")
-    project.run(branch="feat/a")
-    project.run(ready="feat/a")
+    project.ready_worktree("feat/a", "feat: a")
 
     assert project.run(apply=True) == 0
 
@@ -1973,9 +1969,7 @@ def test_a_reworded_first_commit_replaces_its_old_copy_in_main(
 def test_a_ready_worktree_is_pushed_and_opens_a_draft_pr(
     project: Project, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    path = project.worktree("feat/a", "feat: a")
-    project.run(branch="feat/a")
-    project.run(ready="feat/a")
+    path = project.ready_worktree("feat/a", "feat: a")
 
     assert project.run() == 0
     assert "feat/a: would push and open a draft PR" in capsys.readouterr().out
@@ -2002,6 +1996,27 @@ def test_a_ready_worktree_is_pushed_and_opens_a_draft_pr(
     assert pr["headRefName"] == "tester/contribute/feat/a"
 
 
+@pytest.mark.parametrize(
+    ("failures", "status"), [(1, 0), (network.PR_CREATE_ATTEMPTS, 1)]
+)
+def test_a_pr_create_on_an_unindexed_branch_is_retried_then_names_the_pushed_branch(
+    project: Project, failures: int, status: int, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project.state["create_errors"] = ["GraphQL: Head sha can't be blank"] * failures
+    project.save_state()
+    project.ready_worktree("feat/a", "feat: a")
+
+    assert project.run(apply=True) == status
+    assert len(project.gh_calls("pr", "create")) == failures + 1 - status
+    assert project.remote_branches() == [_remote("feat/a")]
+    message = (
+        f"feat/a: pushed origin/{_remote('feat/a')}, but no PR opened (GraphQL: Head sha can't be blank)."
+        " Retry with `llm-prompts contribute sync --tool tool --apply --only feat/a`, or delete the branch"
+        f" with `git push origin --delete {_remote('feat/a')}`"
+    )
+    assert (message in capsys.readouterr().out) is bool(status)
+
+
 def test_sync_opens_no_new_pr_at_the_review_limit(
     project: Project, isolated_config_dir: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -2009,9 +2024,7 @@ def test_sync_opens_no_new_pr_at_the_review_limit(
     project.state["login"] = "tester"
     project.save_state()
     project.add_pr(7, "other")
-    project.worktree("feat/a", "feat: a")
-    project.run(branch="feat/a")
-    project.run(ready="feat/a")
+    project.ready_worktree("feat/a", "feat: a")
     capsys.readouterr()
 
     assert project.run() != 0
@@ -2061,9 +2074,7 @@ def test_sync_in_a_pi_session_pushes_only_a_reviewed_diff(
         "refs/remotes/origin/HEAD",
         "refs/remotes/origin/main",
     )
-    project.worktree("feat/a", "feat: a")
-    project.run(branch="feat/a")
-    project.run(ready="feat/a")
+    project.ready_worktree("feat/a", "feat: a")
     capsys.readouterr()
 
     assert project.run(apply=True) != 0
@@ -2092,9 +2103,7 @@ def test_a_recorded_why_fills_the_pr_body_sync_opens(project: Project) -> None:
 
 
 def test_a_recorded_title_names_the_pr_sync_opens(project: Project) -> None:
-    project.worktree("feat/a", "feat: a", "fix: a")
-    project.run(branch="feat/a")
-    project.run(ready="feat/a")
+    project.ready_worktree("feat/a", "feat: a", "fix: a")
     project.run(title=("feat/a", "feat: add a"))
 
     assert project.run(apply=True) == 0
@@ -2179,9 +2188,7 @@ def _amend(project: Project, path: Path, message: str) -> str:
 @pytest.fixture
 def pushed(project: Project) -> Path:
     """A ready worktree already pushed with its draft PR."""
-    path = project.worktree("feat/a", "feat: a")
-    project.run(branch="feat/a")
-    project.run(ready="feat/a")
+    path = project.ready_worktree("feat/a", "feat: a")
     project.run(apply=True)
     return path
 
@@ -2357,9 +2364,7 @@ def test_a_reviewed_sync_opens_its_pr_ready_for_review(
     project: Project, capsys: pytest.CaptureFixture[str]
 ) -> None:
     _ready_worktree(project)
-    project.worktree("feat/b", "feat: b")
-    project.run(branch="feat/b")
-    project.run(ready="feat/b")
+    project.ready_worktree("feat/b", "feat: b")
 
     assert project.run(reviewed=("feat/a",)) == 0
     assert project.run() == 0
@@ -2739,9 +2744,7 @@ def test_list_names_a_base_without_the_limits_file_and_lists_the_other_tools(
 def test_sync_names_a_base_without_the_pr_template(
     project: Project, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    project.worktree("feat/a", "feat: a")
-    project.run(branch="feat/a")
-    project.run(ready="feat/a")
+    project.ready_worktree("feat/a", "feat: a")
     git(project.repo, "rm", "-q", ".github/PULL_REQUEST_TEMPLATE.md")
     git(project.repo, "commit", "-q", "-m", "chore: drop template")
     git(project.repo, "push", "-q", "origin", "main")
@@ -2760,9 +2763,7 @@ def test_sync_names_a_missing_node_instead_of_a_push_failure(
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    project.worktree("feat/a", "feat: a")
-    project.run(branch="feat/a")
-    project.run(ready="feat/a")
+    project.ready_worktree("feat/a", "feat: a")
     which = shutil.which
     monkeypatch.setattr(
         shutil, "which", lambda name: None if name == "node" else which(name)
@@ -3813,9 +3814,7 @@ def test_depends_on_a_pr_of_an_unmanaged_repo_writes_its_line_and_no_depends_on_
 def test_a_pr_reference_link_reaches_a_branch_that_already_has_a_draft_pr(
     project: Project,
 ) -> None:
-    project.worktree("feat/a", "feat: a")
-    project.run(branch="feat/a")
-    project.run(ready="feat/a")
+    project.ready_worktree("feat/a", "feat: a")
     project.run(apply=True)
 
     assert project.run(depends_on=("feat/a", "o/ci#23")) == 0
@@ -3828,9 +3827,7 @@ def test_a_pr_reference_link_reaches_a_branch_that_already_has_a_draft_pr(
 def test_a_pr_reference_link_is_refused_once_the_pr_is_ready(
     project: Project, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    project.worktree("feat/a", "feat: a")
-    project.run(branch="feat/a")
-    project.run(ready="feat/a")
+    project.ready_worktree("feat/a", "feat: a")
     project.run(apply=True)
     [entry] = project.entries()
     state = project.load_state()
@@ -3858,9 +3855,7 @@ def test_a_pr_reference_link_is_refused_when_the_draft_check_fails(
     states: Any,
     reason: str,
 ) -> None:
-    project.worktree("feat/a", "feat: a")
-    project.run(branch="feat/a")
-    project.run(ready="feat/a")
+    project.ready_worktree("feat/a", "feat: a")
     project.run(apply=True)
     [entry] = project.entries()
     capsys.readouterr()

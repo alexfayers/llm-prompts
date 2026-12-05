@@ -16,6 +16,8 @@ TRANSIENT_FAILURE = re.compile(
     re.IGNORECASE,
 )
 NETWORK_ATTEMPTS = 3
+PR_CREATE_ATTEMPTS = 5
+UNINDEXED_HEAD = re.compile(r"(?i)head sha can't be blank|no commits between")
 RETRY_DELAY_SECONDS = 1.0
 
 
@@ -25,18 +27,29 @@ def stderr_text(error: subprocess.CalledProcessError) -> str:
     return stderr.decode(errors="replace") if isinstance(stderr, bytes) else stderr
 
 
-def with_retries[T](call: Callable[[], T], *, attempts: int = NETWORK_ATTEMPTS) -> T:
-    """Run a network call and return its result, retrying timeouts and transient failures with backoff."""
+def with_retries[T](
+    call: Callable[[], T],
+    *,
+    attempts: int = NETWORK_ATTEMPTS,
+    also: re.Pattern[str] | None = None,
+) -> T:
+    """Run a network call and return its result, retrying timeouts, transient failures and failures ``also`` matches with backoff."""
     for attempt in range(1, attempts):
         try:
             return call()
         except subprocess.TimeoutExpired:
             pass
         except subprocess.CalledProcessError as error:
-            if not TRANSIENT_FAILURE.search(stderr_text(error)):
+            stderr = stderr_text(error)
+            if not (TRANSIENT_FAILURE.search(stderr) or also and also.search(stderr)):
                 raise
         time.sleep(RETRY_DELAY_SECONDS * attempt)
     return call()
+
+
+def with_pr_create_retries(create: Callable[[], str]) -> str:
+    """Run a PR create and return its result, also retrying while GitHub has not yet indexed the pushed head."""
+    return with_retries(create, attempts=PR_CREATE_ATTEMPTS, also=UNINDEXED_HEAD)
 
 
 def run_with_retries(
