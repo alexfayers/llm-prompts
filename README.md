@@ -130,7 +130,7 @@
 | src/llm\_prompts/watch/core/store.py                                     |       61 |        1 |     98% |        43 |
 | src/llm\_prompts/watch/sources/\_\_init\_\_.py                           |        0 |        0 |    100% |           |
 | src/llm\_prompts/watch/sources/command.py                                |       36 |        1 |     97% |        55 |
-| src/llm\_prompts/watch/sources/github\_issue.py                          |       72 |        3 |     96% |27, 119, 121 |
+| src/llm\_prompts/watch/sources/github\_issue.py                          |       77 |        3 |     96% |34, 138, 140 |
 | src/llm\_prompts/watch/sources/github\_pr.py                             |      180 |        4 |     98% |85, 144, 233, 235 |
 | src/llm\_prompts/watch/sources/github\_triage.py                         |      108 |        6 |     94% |137, 165, 242, 253-254, 256 |
 | src/llm\_prompts/watch/sources/rest.py                                   |       90 |        3 |     97% | 60-61, 83 |
@@ -260,13 +260,13 @@
 | tests/test\_uninstall.py                                                 |      186 |        0 |    100% |           |
 | tests/test\_worker\_share.py                                             |       84 |        0 |    100% |           |
 | tests/test\_worktrees.py                                                 |       82 |        0 |    100% |           |
-| tests/watch/sources/test\_github\_issue.py                               |       69 |        0 |    100% |           |
+| tests/watch/sources/test\_github\_issue.py                               |       75 |        0 |    100% |           |
 | tests/watch/sources/test\_github\_pr.py                                  |      419 |        0 |    100% |           |
 | tests/watch/sources/test\_github\_triage.py                              |       92 |        0 |    100% |           |
 | tests/watch/test\_runner.py                                              |      120 |        0 |    100% |           |
 | tests/watch/test\_watch\_cli.py                                          |       57 |        0 |    100% |           |
 | tests/worker\_share.py                                                   |       66 |        1 |     98% |       122 |
-| **TOTAL**                                                                | **46692** |  **845** | **98%** |           |
+| **TOTAL**                                                                | **46703** |  **845** | **98%** |           |
 
 
 ## Setup coverage badge
