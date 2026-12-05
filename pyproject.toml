@@ -36,6 +36,7 @@ llm-prompts-artifact-text = "llm_prompts.guards.artifact_text:ArtifactText"
 llm-prompts-quality-notes = "llm_prompts.guards.quality_notes:QualityNotes"
 
 [tool.ruff.lint]
+extend-select = ["ARG", "E702", "ERA"]
 ignore = [
     "BLE001",  # blind exception - intentional for resilient install
     "PLC0415", # import not at top level - lazy imports for performance
@@ -44,6 +45,10 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "src/llm_prompts/install.py" = ["T201"]
+"tests/**" = [
+    "ARG", # pytest fixtures are requested by argument name and fakes match real signatures
+]
+"src/llm_prompts/benchmark/scenarios/fixtures/**" = ["ARG"] # scenario fixtures hold deliberate defects for agents to find
 
 [tool.coverage.run]
 relative_files = true

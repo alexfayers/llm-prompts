@@ -1371,7 +1371,7 @@ def edit_record(
     if options.branch is not None:
         return _record_branch(tool, repo, entries, options.branch)
     if options.forget is not None:
-        return _entry_edit(repo, entries, options.forget, lambda e: None, "forgotten")
+        return _entry_edit(repo, entries, options.forget, lambda _: None, "forgotten")
     if options.ready is not None:
         return _entry_edit(
             repo,
