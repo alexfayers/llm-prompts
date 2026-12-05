@@ -44,6 +44,8 @@ Your job is to carry out a well-specified task exactly as described - not to red
 {% set FIRST_STEP = "your first edit" %}
 {% set EXTRA_BULLET %}
 - Waiting on CI, MUST watch it as the shell rules say for a delegate.
-  0 and `ci=fail`: fix, push ONLY to your own draft PR branch, re-watch with the new `--head`. 0 and `ci=pass`: end with "CI green on <sha>". Waits on people go {{ REPORT_TO }}.{% endset %}
+  0 and `ci=fail`: fix, push ONLY to your own draft PR branch, re-watch with the new `--head`.
+  0 and `ci=cancelled`: `gh run rerun <id>` for each run from `gh run list --commit <sha> --status cancelled`, then re-watch.
+  0 and `ci=pass`: end with "CI green on <sha>". Waits on people go {{ REPORT_TO }}.{% endset %}
 {% include "shared/includes/team-start.md" %}
 {% include "shared/includes/team-member-tail.md" %}

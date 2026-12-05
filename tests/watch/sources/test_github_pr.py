@@ -145,7 +145,7 @@ def test_gh_pr_ci_keeps_a_cancelled_job_of_the_same_name_from_another_workflow(
 ) -> None:
     advisory_pr(github, ".github/workflows/ci.yml")
 
-    assert GithubPrSource("o/r", 7, None).poll()["ci"] == "pending"
+    assert GithubPrSource("o/r", 7, None).poll()["ci"] == "cancelled"
 
 
 @pytest.mark.parametrize(
@@ -174,7 +174,7 @@ def test_gh_pr_ci_aggregates_a_run_without_a_stable_identity(
         ]
     )
 
-    assert GithubPrSource("o/r", 7, None).poll()["ci"] == "pending"
+    assert GithubPrSource("o/r", 7, None).poll()["ci"] == "cancelled"
 
 
 @pytest.mark.parametrize("details_url", [None, "https://example.test/job/6"])
@@ -192,7 +192,7 @@ def test_gh_pr_ci_aggregates_a_rebase_queue_job_it_cannot_trace_to_a_workflow(
         ]
     )
 
-    assert GithubPrSource("o/r", 7, None).poll()["ci"] == "pending"
+    assert GithubPrSource("o/r", 7, None).poll()["ci"] == "cancelled"
 
 
 def test_gh_pr_ci_aggregates_a_rebase_queue_job_when_the_workflow_lookup_fails(
@@ -201,12 +201,12 @@ def test_gh_pr_ci_aggregates_a_rebase_queue_job_when_the_workflow_lookup_fails(
     advisory_pr(github, ".github/workflows/project-automation.yml")
     del github.bodies["repos/o/r/actions/runs/5"]
 
-    assert GithubPrSource("o/r", 7, None).poll()["ci"] == "pending"
+    assert GithubPrSource("o/r", 7, None).poll()["ci"] == "cancelled"
 
 
 @pytest.mark.parametrize(
     ("first", "second", "ci"),
-    [("success", "failure", "fail"), ("cancelled", "success", "pending")],
+    [("success", "failure", "fail"), ("cancelled", "success", "cancelled")],
 )
 def test_gh_pr_ci_does_not_let_a_job_hide_another_job_with_the_same_name(
     github: FakeGithub, first: str, second: str, ci: str
@@ -323,7 +323,7 @@ def test_gh_pr_ci_passes_when_a_failed_run_was_rerun_successfully(
     assert GithubPrSource("o/r", 7, None).poll()["ci"] == "pass"
 
 
-RERUN_CONCLUSIONS = [("success", "pass"), ("skipped", "pending"), ("failure", "fail")]
+RERUN_CONCLUSIONS = [("success", "pass"), ("skipped", "cancelled"), ("failure", "fail")]
 
 
 @pytest.mark.parametrize(("rerun", "ci"), RERUN_CONCLUSIONS)
@@ -359,22 +359,37 @@ def test_gh_pr_ci_keeps_a_cancelled_run_when_another_check_succeeds(
         ]
     )
 
-    assert GithubPrSource("o/r", 7, None).poll()["ci"] == "pending"
+    assert GithubPrSource("o/r", 7, None).poll()["ci"] == "cancelled"
 
 
 @pytest.mark.parametrize(
-    ("newer_workflow", "newer_run", "newer", "ci"),
+    ("newer_workflow", "newer_run", "newer", "listed", "ci"),
     [
-        (3, 8, "success", "pass"),
-        (3, 8, "failure", "fail"),
-        (4, 8, "success", "pending"),
-        (3, 2, "success", "pending"),
-        (None, 8, "success", "pending"),
+        (3, 8, "success", "completed", "pass"),
+        (3, 8, "failure", "completed", "fail"),
+        (4, 8, "success", "completed", "cancelled"),
+        (3, 2, "success", "completed", "cancelled"),
+        (None, 8, "success", "completed", "pending"),
+        (4, 8, "success", "queued", "pending"),
+        (4, 8, "success", "queued automation", "cancelled"),
     ],
-    ids=["superseded", "newer-fails", "other-workflow", "older-run", "lookup-fails"],
+    ids=[
+        "superseded",
+        "newer-fails",
+        "other-workflow",
+        "older-run",
+        "lookup-fails",
+        "queued-run",
+        "queued-automation-run",
+    ],
 )
 def test_gh_pr_ci_drops_a_cancelled_run_a_newer_run_of_its_workflow_replaced(
-    github: FakeGithub, newer_workflow: int | None, newer_run: int, newer: str, ci: str
+    github: FakeGithub,
+    newer_workflow: int | None,
+    newer_run: int,
+    newer: str,
+    listed: str,
+    ci: str,
 ) -> None:
     github.pr(
         [
@@ -395,7 +410,22 @@ def test_gh_pr_ci_drops_a_cancelled_run_a_newer_run_of_its_workflow_replaced(
             },
         ]
     )
-    github.bodies["repos/o/r/actions/runs/5"] = {"id": 5, "workflow_id": 3}
+    github.bodies.update(
+        {
+            "repos/o/r/actions/runs/5": {"id": 5, "workflow_id": 3},
+            "repos/o/r/actions/runs?head_sha=abc123&per_page=100": {
+                "workflow_runs": [
+                    {
+                        "id": 9,
+                        "status": listed.split()[0],
+                        "path": ".github/workflows/project-automation.yml"
+                        if "automation" in listed
+                        else ".github/workflows/ci.yml",
+                    }
+                ]
+            },
+        }
+    )
     if newer_workflow is not None:
         github.bodies[f"repos/o/r/actions/runs/{newer_run}"] = {
             "id": newer_run,
