@@ -13,7 +13,7 @@ type Ask = ReturnType<typeof openAsks>[number];
 const liveForks = (): Fork[] => forkRegistry()?.live() ?? [];
 const line = (row: WorkRow) => `${row.key}: ${row.text}`;
 
-/** The git line, a `work A/N` header, then the doing asks with their live forks, the queued asks, and the waiting asks with the pinned asks. A fork goes under the ask named after it, else under each ask its task names. */
+/** The git line, a `work A/N` header, then the doing asks with their live forks, the queued asks, the asks that wait on the user with the pinned asks, and the asks that wait only on CI, review or merge when there are any. A fork goes under the ask named after it, else under each ask its task names. */
 function formatStatus(porcelain: string | undefined, rows: WorkRow[], asks: Ask[], forks: Fork[]): string {
 	const of = (status: WorkRow["status"]) => rows.filter((row) => row.status === status);
 	const linked = new Set<Fork>();
@@ -27,7 +27,8 @@ function formatStatus(porcelain: string | undefined, rows: WorkRow[], asks: Ask[
 		`work ${of("doing").length}/${maxWork()}`,
 		...group("doing", [...doing, ...forks.filter((fork) => !linked.has(fork)).map(({ name, state }) => `fork ${name} ${state}`)]),
 		...group("queued", of("queued").map(line)),
-		...group("waiting on you", [...of("waiting").map(line), ...askRows(asks)]),
+		...group("waiting on you", [...of("waiting").filter((row) => !row.on).map(line), ...askRows(asks)]),
+		...(of("waiting").some((row) => row.on) ? group("waiting on CI, review or merge", of("waiting").filter((row) => row.on).map(line)) : []),
 	].join("\n");
 }
 

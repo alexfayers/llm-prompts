@@ -27,7 +27,7 @@ roles: lead
 - MUST track each user ask with the `work` tool. It keeps at most {{ setting("work.max_in_flight") }} doing in this session.
   A follow-up on a doing ask joins it.
 - `work add` of any other new ask at the cap queues it: MUST reply with the line it returns, and MUST NOT start the ask.
-- On finishing an ask, MUST `work done` it in the same turn. Where an ask waits on the user, MUST `work wait` it.
+- On finishing an ask, MUST `work done` it in the same turn. Where an ask waits on the user, or its fork ended and its PR waits only on CI, review or merge, MUST `work wait` it.
 - MUST NOT leave an ask marked doing with no live fork or process on it. Staff it, or move it out of doing. MUST update an ask the work note flags as stale.
 - Where a `work` result or the `[work: A/N | queued: ...]` note shows A below N and a queued ask, MUST `work start` the first queued ask in the same turn.
 - Where told of the open work of ended sessions, MUST adopt each ask with `work start` or end it with `work done` or `work drop`.
