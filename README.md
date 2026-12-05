@@ -64,9 +64,10 @@
 | src/llm\_prompts/guards/commit\_guard.py                                 |      601 |        8 |     99% |400, 575, 867, 914, 1017, 1066, 1227, 1263 |
 | src/llm\_prompts/guards/gate.py                                          |        5 |        0 |    100% |           |
 | src/llm\_prompts/guards/options.py                                       |       37 |        1 |     97% |        37 |
-| src/llm\_prompts/guards/quality\_eslint.py                               |       19 |        2 |     89% |     18-19 |
-| src/llm\_prompts/guards/quality\_files.py                                |       13 |        0 |    100% |           |
-| src/llm\_prompts/guards/quality\_ruff.py                                 |       18 |        2 |     89% |     17-18 |
+| src/llm\_prompts/guards/quality\_eslint.py                               |       24 |        2 |     92% |     38-39 |
+| src/llm\_prompts/guards/quality\_files.py                                |       22 |        2 |     91% |     32-33 |
+| src/llm\_prompts/guards/quality\_limits.py                               |       42 |        3 |     93% |43, 53, 88 |
+| src/llm\_prompts/guards/quality\_ruff.py                                 |       23 |        2 |     91% |     39-40 |
 | src/llm\_prompts/guards/quality\_scope.py                                |       36 |        2 |     94% |     25-26 |
 | src/llm\_prompts/guards/receipts.py                                      |      118 |        5 |     96% |76, 84, 98, 177-178 |
 | src/llm\_prompts/guards/review\_limit.py                                 |       79 |        8 |     90% |52-53, 111-112, 142, 180, 188-189 |
@@ -207,6 +208,7 @@
 | tests/test\_prompt\_checks\_entry\_points.py                             |       13 |        0 |    100% |           |
 | tests/test\_prompt\_sizes.py                                             |      854 |        0 |    100% |           |
 | tests/test\_quality\_eslint.py                                           |       28 |        0 |    100% |           |
+| tests/test\_quality\_limits.py                                           |       35 |        0 |    100% |           |
 | tests/test\_quality\_ruff.py                                             |       24 |        0 |    100% |           |
 | tests/test\_quality\_scope.py                                            |       66 |        0 |    100% |           |
 | tests/test\_removed\_agents\_notice.py                                   |       29 |        0 |    100% |           |
@@ -239,7 +241,7 @@
 | tests/watch/test\_runner.py                                              |      120 |        0 |    100% |           |
 | tests/watch/test\_watch\_cli.py                                          |       57 |        0 |    100% |           |
 | tests/worker\_share.py                                                   |       54 |        1 |     98% |        21 |
-| **TOTAL**                                                                | **45326** |  **807** | **98%** |           |
+| **TOTAL**                                                                | **45422** |  **812** | **98%** |           |
 
 
 ## Setup coverage badge
