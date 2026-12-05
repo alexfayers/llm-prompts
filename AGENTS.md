@@ -25,6 +25,7 @@ Rules, skills, workflows and agents live under `src/llm_prompts/prompts/`.
 ### Frontmatter
 
 - `paths: <glob list>` loads a rule when the agent touches a matching file. Codex, Antigravity and OpenCode always load it.
+- `claude_code_paths: <glob list>` replaces `paths` for Claude Code only. Unlike `paths`, it may be combined with `load_when`, so a rule whose `load_when` kind only pi checks can stay out of Claude Code's always-loaded file.
 - `load_when: env:<NAME>` or `tool:<command>` loads a rule or skill only when the variable is set or the command is on PATH. A list needs every condition to hold. `<target>_load_when` (such as `pi_load_when: []`) replaces it for one target. `requires_env` and `requires_command` are deprecated aliases. Any other `requires_*` key fails the install.
 - Pi checks `load_when` in the session, where `tool:` also matches a pi tool, for a rule with no roles or only `roles: lead`. With several conditions, install decides the `env:` and `tool:` ones and the session checks the one left. Every other case is decided at install. Other condition kinds go to `conditional-rules.json` for another extension to check.
 - `roles:` (pi only) limits a rule to the roles in `_RULE_ROLES` in `install.py`. No `roles`, or `roles: all`, reaches every role.

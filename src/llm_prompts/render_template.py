@@ -340,6 +340,9 @@ def normalize_whitespace(content: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", content).strip() + "\n"
 
 
+CLAUDE_CODE_PATHS = "claude_code_paths"
+
+
 def _scoped_paths(
     frontmatter: dict[str, str], override_key: str | None = None
 ) -> list[str]:
@@ -403,7 +406,7 @@ def render_for_claude_code(body: str, frontmatter: dict[str, str]) -> str:
         Normalized body, prefixed with a ``paths`` block when the rule is
         scoped to specific files.
     """
-    patterns = _scoped_paths(frontmatter)
+    patterns = _scoped_paths(frontmatter, CLAUDE_CODE_PATHS)
     if not patterns:
         return normalize_whitespace(body)
     listed = "\n".join(f'  - "{p}"' for p in patterns)

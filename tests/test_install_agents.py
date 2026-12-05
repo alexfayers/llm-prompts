@@ -370,6 +370,45 @@ class TestExpandAgentVariants:
             "Does mechanical things. [haiku, medium effort]"
         )
 
+    def test_later_variants_point_at_the_first_for_their_description(
+        self, tmp_path: Path
+    ) -> None:
+        src = _make_variant_template(
+            tmp_path,
+            "worker.md",
+            "worker",
+            "sonnet-low,haiku-high",
+            description="Does mechanical things.",
+        )
+
+        generated = dict(_expand_agent_variants(src))
+
+        _, first = parse_frontmatter(generated["worker-sonnet-low.md"])
+        _, later = parse_frontmatter(generated["worker-haiku-high.md"])
+        assert first["description"] == "Does mechanical things. [sonnet, low effort]"
+        assert later["description"] == (
+            "Same role as worker-sonnet-low. [haiku, high effort]"
+        )
+
+    def test_later_variant_drops_a_block_scalar_description(
+        self, tmp_path: Path
+    ) -> None:
+        src = _make_variant_template(
+            tmp_path,
+            "worker.md",
+            "worker",
+            "sonnet-low,haiku-high",
+            description=">-\n  Does mechanical\n  things.",
+        )
+
+        generated = dict(_expand_agent_variants(src))
+
+        _, later = parse_frontmatter(generated["worker-haiku-high.md"])
+        assert later["description"] == (
+            "Same role as worker-sonnet-low. [haiku, high effort]"
+        )
+        assert "mechanical" not in generated["worker-haiku-high.md"]
+
     def test_body_and_other_frontmatter_carried_verbatim(self, tmp_path: Path) -> None:
         src = _make_variant_template(
             tmp_path, "worker.md", "worker", "sonnet-low", body="Line one.\nLine two."
