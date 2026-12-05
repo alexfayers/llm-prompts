@@ -198,7 +198,7 @@
 | tests/test\_install\_pi.py                                               |     2014 |        1 |     99% |      2874 |
 | tests/test\_install\_script.py                                           |      164 |        0 |    100% |           |
 | tests/test\_jsonfile.py                                                  |       23 |        0 |    100% |           |
-| tests/test\_justfile\_recipes.py                                         |       19 |        1 |     95% |        26 |
+| tests/test\_justfile\_recipes.py                                         |       40 |        2 |     95% |    26, 57 |
 | tests/test\_main\_sync.py                                                |      367 |        0 |    100% |           |
 | tests/test\_manifest.py                                                  |       83 |        0 |    100% |           |
 | tests/test\_mcp.py                                                       |       27 |        2 |     93% |     43-44 |
@@ -248,7 +248,7 @@
 | tests/watch/test\_runner.py                                              |      120 |        0 |    100% |           |
 | tests/watch/test\_watch\_cli.py                                          |       57 |        0 |    100% |           |
 | tests/worker\_share.py                                                   |       54 |        1 |     98% |        21 |
-| **TOTAL**                                                                | **45996** |  **834** | **98%** |           |
+| **TOTAL**                                                                | **46017** |  **835** | **98%** |           |
 
 
 ## Setup coverage badge
