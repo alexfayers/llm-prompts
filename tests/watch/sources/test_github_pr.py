@@ -580,9 +580,29 @@ def test_gh_pr_a_later_watch_reuses_the_etags_an_earlier_one_stored(
     )
 
 
-@pytest.mark.parametrize("merged", [True, False])
+@pytest.mark.parametrize(
+    ("merged", "base", "fields"),
+    [
+        (True, None, "merged=true base="),
+        (False, None, "merged=false base="),
+        (
+            True,
+            {"ref": "main", "repo": {"default_branch": "main"}},
+            "merged=true base=main",
+        ),
+        (
+            True,
+            {"ref": "feature-a", "repo": {"default_branch": "main"}},
+            "merged=false base=feature-a",
+        ),
+    ],
+)
 def test_gh_pr_follow_exits_on_a_merged_or_closed_pr(
-    github: FakeGithub, capsys: pytest.CaptureFixture[str], merged: bool
+    github: FakeGithub,
+    capsys: pytest.CaptureFixture[str],
+    merged: bool,
+    base: dict[str, Any] | None,
+    fields: str,
 ) -> None:
     github.pr()
     github.bodies["repos/o/r/pulls/7"] = {
@@ -590,11 +610,14 @@ def test_gh_pr_follow_exits_on_a_merged_or_closed_pr(
         "merged": merged,
         "head": {"sha": "abc123", "ref": "feature"},
         "labels": [],
+        **({"base": base} if base else {}),
     }
     source = GithubPrSource("o/r", 7, None)
 
     assert watch([source], ["ci"], interval=0, timeout=5, follow=True) == 0
-    assert capsys.readouterr().out.startswith("gh-pr o/r#7: ")
+    assert capsys.readouterr().out.startswith("gh-pr o/r#7: ") and fields == " ".join(
+        f"{key}={source.poll()[key]}" for key in ("merged", "base")
+    )
 
 
 @pytest.mark.parametrize(
