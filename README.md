@@ -77,7 +77,7 @@
 | src/llm\_prompts/overlay\_merge.py                                       |       52 |        2 |     96% |   71, 109 |
 | src/llm\_prompts/plugins.py                                              |      198 |       14 |     93% |48, 135-136, 140-141, 165-169, 185, 215, 244, 302, 312, 420, 476 |
 | src/llm\_prompts/pr.py                                                   |      149 |        9 |     94% |112-128, 155, 311-312 |
-| src/llm\_prompts/prompt\_lint.py                                         |       14 |        0 |    100% |           |
+| src/llm\_prompts/prompt\_lint.py                                         |       45 |        0 |    100% |           |
 | src/llm\_prompts/prompts/shared/skills/eagle-vision/focus.py             |      689 |       10 |     99% |108, 159, 271, 676, 690, 1214-1217, 1311 |
 | src/llm\_prompts/prompts/shared/skills/git-usage/check\_repos.py         |       67 |       12 |     82% |41-42, 44, 63, 73-75, 95-96, 124-125, 159 |
 | src/llm\_prompts/prompts/shared/skills/git-usage/inspect\_range.py       |       57 |        3 |     95% |59-60, 106 |
@@ -95,7 +95,7 @@
 | src/llm\_prompts/settings.py                                             |       81 |        0 |    100% |           |
 | src/llm\_prompts/settings\_app.py                                        |      463 |       23 |     95% |88, 100, 124, 142, 219-220, 250, 278, 309, 335, 340-341, 371, 375, 388-391, 430-431, 683, 740, 852 |
 | src/llm\_prompts/setup.py                                                |      577 |       22 |     96% |196, 321, 324, 345-346, 392-393, 635-636, 780-781, 911-912, 937-938, 1157-1160, 1211-1212, 1216 |
-| src/llm\_prompts/size\_guard.py                                          |      460 |       10 |     98% |381-382, 617-619, 654, 676, 680-682 |
+| src/llm\_prompts/size\_guard.py                                          |      508 |       10 |     98% |493-494, 729-731, 766, 788, 792-794 |
 | src/llm\_prompts/size\_limits.py                                         |       68 |        1 |     99% |       156 |
 | src/llm\_prompts/size\_report.py                                         |      207 |        2 |     99% |  207, 209 |
 | src/llm\_prompts/skill\_injection.py                                     |       37 |        2 |     95% |    33, 36 |
@@ -197,7 +197,7 @@
 | tests/test\_plugins.py                                                   |      383 |        0 |    100% |           |
 | tests/test\_pr.py                                                        |      188 |        0 |    100% |           |
 | tests/test\_prompt\_checks\_entry\_points.py                             |       13 |        0 |    100% |           |
-| tests/test\_prompt\_sizes.py                                             |      828 |        0 |    100% |           |
+| tests/test\_prompt\_sizes.py                                             |      854 |        0 |    100% |           |
 | tests/test\_removed\_agents\_notice.py                                   |       29 |        0 |    100% |           |
 | tests/test\_render\_template.py                                          |      156 |        0 |    100% |           |
 | tests/test\_retrospective\_extract.py                                    |      192 |        0 |    100% |           |
@@ -228,7 +228,7 @@
 | tests/watch/test\_runner.py                                              |      120 |        0 |    100% |           |
 | tests/watch/test\_watch\_cli.py                                          |       57 |        0 |    100% |           |
 | tests/worker\_share.py                                                   |       54 |        1 |     98% |        21 |
-| **TOTAL**                                                                | **44768** |  **795** | **98%** |           |
+| **TOTAL**                                                                | **44873** |  **795** | **98%** |           |
 
 
 ## Setup coverage badge
