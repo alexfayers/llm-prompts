@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import glob
+import io
 import json
 import os
 import re
@@ -14,12 +16,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from cline_hooks.plugins.file_structure import MAX_FILES_PER_FOLDER
-from jinja2 import Environment, Template, Undefined
+from jinja2 import BaseLoader, Environment, FileSystemLoader, Template, Undefined
 
 from . import repos
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
 
 _READ_CACHE: dict[tuple[Path, int, int], str] = {}
@@ -193,7 +195,35 @@ class _PlaceholderUndefined(Undefined):
         return "{{" + str(self._undefined_name) + "}}"
 
 
+CORE_PREFIX = "core:"
+"""Template-name prefix that resolves in the core prompt root only."""
+
+
+class _PromptRootLoader(BaseLoader):
+    """Load templates by path under the prompt roots, overlays before core.
+
+    A name starting with ``core:`` skips the overlays, so an overlay file can
+    extend or include the core file it overrides.
+    """
+
+    def get_source(
+        self, environment: Environment, template: str
+    ) -> tuple[str, str, Callable[[], bool]]:
+        from .install import _discover_overlay_paths, prompts_dir
+
+        core = prompts_dir("llm_prompts")
+        if template.startswith(CORE_PREFIX):
+            roots = [core]
+            template = template.removeprefix(CORE_PREFIX)
+        else:
+            with contextlib.redirect_stderr(io.StringIO()):
+                roots = [*_discover_overlay_paths(), core]
+        return FileSystemLoader(roots).get_source(environment, template)
+
+
 _JINJA_ENV = Environment(
+    loader=_PromptRootLoader(),
+    cache_size=0,
     undefined=_PlaceholderUndefined,
     autoescape=False,
     keep_trailing_newline=True,
