@@ -160,7 +160,7 @@
 | tests/benchmark/test\_bench\_user.py                                     |      265 |        2 |     99% |   158-159 |
 | tests/benchmark/test\_bench\_variant.py                                  |      301 |        1 |     99% |       541 |
 | tests/benchmark/traces.py                                                |        3 |        0 |    100% |           |
-| tests/conftest.py                                                        |      516 |       26 |     95% |181, 323-324, 327, 330, 333, 344, 400, 483-494, 499-501, 519-520, 534, 611-615, 707, 919, 959, 969, 1155, 1163 |
+| tests/conftest.py                                                        |      521 |       26 |     95% |181, 323-324, 327, 330, 333, 344, 400, 483-494, 499-501, 519-520, 534, 611-615, 707, 927, 967, 977, 1163, 1171 |
 | tests/test\_artifact\_text.py                                            |       38 |        0 |    100% |           |
 | tests/test\_auto\_update.py                                              |      347 |        0 |    100% |           |
 | tests/test\_build\_wave.py                                               |      282 |        1 |     99% |       112 |
@@ -210,7 +210,7 @@
 | tests/test\_prompt\_checks\_entry\_points.py                             |       13 |        0 |    100% |           |
 | tests/test\_prompt\_sizes.py                                             |      854 |        0 |    100% |           |
 | tests/test\_quality\_eslint.py                                           |       28 |        0 |    100% |           |
-| tests/test\_quality\_gate.py                                             |       26 |        0 |    100% |           |
+| tests/test\_quality\_gate.py                                             |       31 |        0 |    100% |           |
 | tests/test\_quality\_limits.py                                           |       35 |        0 |    100% |           |
 | tests/test\_quality\_notes.py                                            |       24 |        0 |    100% |           |
 | tests/test\_quality\_ruff.py                                             |       24 |        0 |    100% |           |
@@ -245,7 +245,7 @@
 | tests/watch/test\_runner.py                                              |      120 |        0 |    100% |           |
 | tests/watch/test\_watch\_cli.py                                          |       57 |        0 |    100% |           |
 | tests/worker\_share.py                                                   |       54 |        1 |     98% |        21 |
-| **TOTAL**                                                                | **45550** |  **812** | **98%** |           |
+| **TOTAL**                                                                | **45560** |  **812** | **98%** |           |
 
 
 ## Setup coverage badge
