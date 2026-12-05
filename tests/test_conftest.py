@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -232,3 +234,42 @@ def test_session_fixtures_ignore_an_inherited_git_dir(tmp_path: Path) -> None:
         text=True,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.real_io
+def test_a_temp_dir_a_test_process_makes_is_removed_when_it_exits() -> None:
+    script = (
+        "import tempfile; from temp_root import isolate_temp_root; "
+        "isolate_temp_root(); print(tempfile.mkdtemp(prefix='leak-'))"
+    )
+    made = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=Path(__file__).parent,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+
+    assert made.startswith(tempfile.gettempdir())
+    assert not Path(made).exists()
+
+
+@pytest.mark.real_io
+def test_a_temp_dir_a_test_process_makes_is_removed_when_it_is_terminated() -> None:
+    script = (
+        "import sys, tempfile, time; from temp_root import isolate_temp_root; "
+        "isolate_temp_root(); print(tempfile.mkdtemp(prefix='leak-'), flush=True); time.sleep(60)"
+    )
+    with subprocess.Popen(
+        [sys.executable, "-c", script],
+        cwd=Path(__file__).parent,
+        stdout=subprocess.PIPE,
+        text=True,
+    ) as process:
+        assert process.stdout is not None
+        made = process.stdout.readline().strip()
+        process.terminate()
+        assert process.wait(timeout=10) == -signal.SIGTERM
+
+    assert made.startswith(tempfile.gettempdir())
+    assert not Path(made).exists()

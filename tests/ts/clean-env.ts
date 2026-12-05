@@ -1,4 +1,7 @@
-// Deletes the env vars a pi session sets for itself and its delegates, so the TS tests see the same env in a pi shell as in CI.
+// Deletes the env vars a pi session sets for itself and its delegates, so the TS tests see the same env in a pi shell as in CI. Gives each test process its own temp root, removed when it exits or is terminated.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 const PI_SESSION_VARS = new Set([
 	"PI_CACHE_RETENTION",
 	"PI_CODING_AGENT_DIR",
@@ -15,3 +18,13 @@ const PI_SESSION_VARS = new Set([
 export const isPiSessionVar = (key: string) => PI_SESSION_VARS.has(key) || /^PI_(SUBAGENT|SESSION)_/.test(key);
 
 for (const key of Object.keys(process.env)) if (isPiSessionVar(key)) delete process.env[key];
+
+const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "llm-prompts-tests-"));
+process.env.TMPDIR = tempRoot;
+const removeTempRoot = () => fs.rmSync(tempRoot, { recursive: true, force: true });
+process.on("exit", removeTempRoot);
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
+	process.once(signal, () => {
+		removeTempRoot();
+		process.kill(process.pid, signal);
+	});
