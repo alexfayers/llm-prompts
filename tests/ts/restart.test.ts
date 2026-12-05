@@ -12,14 +12,14 @@ for (const name of ["herdr", "systemd-run"]) {
 	chmodSync(join(bin, name), 0o755);
 }
 
-useEnv({ TMPDIR: tempDir("restart-tmpdir"), PI_CONTEXT_CHILD: "", HERDR_ENV: "", HERDR_PANE_ID: "", HERDR_BIN_PATH: "", PATH: process.env.PATH });
+useEnv({ TMPDIR: tempDir("restart-tmpdir"), PI_CODING_AGENT_DIR: process.env.PI_CODING_AGENT_DIR, PI_CONTEXT_CHILD: "", HERDR_ENV: "", HERDR_PANE_ID: "", HERDR_BIN_PATH: "", PATH: process.env.PATH });
 
-const PLAN = { pid: 42, log: "/t/r.log", pane: "w1:p2", name: "lead", sessionFile: "/s/it's.jsonl", herdr: "/bin/herdr" };
+const PLAN = { pid: 42, log: "/t/r.log", pane: "w1:p2", name: "lead", args: ["--session", "/s/it's.jsonl"], herdr: "/bin/herdr" };
 const idle = { isIdle: () => true };
 
 describe("restartScript", () => {
 	test("quotes every value", () => {
-		assert.match(restartScript(PLAN), /agent start 'lead' --kind pi --pane 'w1:p2' -- --session '\/s\/it'\\''s\.jsonl'/);
+		assert.match(restartScript(PLAN), /agent start 'lead' --kind pi --pane 'w1:p2' -- '--session' '\/s\/it'\\''s\.jsonl'/);
 	});
 
 	test("under sh it waits for pi to exit, retries the start until Herdr accepts it, then prompts", () => {
@@ -102,7 +102,20 @@ describe("/restart", () => {
 	test("without Herdr it tells the user how to resume by hand and does not quit", async () => {
 		const { ctx, quit } = await run({});
 		assert.equal(quit, 0);
-		assert.match(ctx.notices[0][0], /pi --session '\/s\.jsonl'/);
+		assert.match(ctx.notices[0][0], /pi '--session' '\/s\.jsonl'/);
+	});
+
+	test("the resume command keeps the agent dir, session dir and restriction flags pi started with", async () => {
+		const argv = process.argv;
+		process.argv = [argv[0], "pi", "-t", "read,bash", "--no-extensions", "--model", "m"];
+		try {
+			const ext = await loadExtension("restart", { agentDir: "/a" });
+			const ctx = ext.makeCtx({ ...idle, sessionManager: { getSessionFile: () => "/s.jsonl", getCustomSessionDir: () => "/sd" } } as any);
+			await ext.runCommand("restart", "", ctx);
+			assert.match(ctx.notices[0][0], /pi '--agent-dir' '\/a' '--session-dir' '\/sd' '--session' '\/s\.jsonl' '-t' 'read,bash' '--no-extensions'$/);
+		} finally {
+			process.argv = argv;
+		}
 	});
 
 	test("in Herdr it starts the helper in a user unit, then quits", async () => {
@@ -141,7 +154,7 @@ describe("/restart", () => {
 			},
 		});
 		assert.equal(quit, 0);
-		assert.match(ctx.notices[0][0], /Could not start the restart helper.*pi --session/);
+		assert.match(ctx.notices[0][0], /Could not start the restart helper.*pi '--session'/);
 	});
 
 	test("a busy session restarts once the turn settles", async () => {
