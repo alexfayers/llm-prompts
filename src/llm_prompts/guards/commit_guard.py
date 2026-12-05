@@ -219,7 +219,7 @@ def _installed(command: str, toplevel: Path) -> bool:
 
 
 def _gate_files(toplevel: Path, removed: set[str]) -> Callable[[str], bool]:
-    """Return the check of whether a path from the repo top level counts for gate detection: it is on disk, not in ``removed`` and, on an orphan branch, in the index too."""
+    """Return the check of whether a path from the repo top level counts for gate detection: it is on disk under its exact name, not in ``removed`` and, on an orphan branch, in the index too."""
 
     def git(*args: str) -> str:
         return os.fsdecode(
@@ -233,7 +233,7 @@ def _gate_files(toplevel: Path, removed: set[str]) -> Callable[[str], bool]:
     )
     return lambda name: (
         not _removed(toplevel / name, toplevel, removed)
-        and (toplevel / name).exists()
+        and toplevel / name in (toplevel / name).parent.glob("*")
         and (not orphan or bool(git("ls-files", "-z", "--", name)))
     )
 
