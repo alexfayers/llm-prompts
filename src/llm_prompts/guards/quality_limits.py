@@ -69,7 +69,11 @@ def _test_heavy(repo: Path, files: list[str], base: str) -> list[str]:
         if _TEST_PATH.search(name)
     )
     source = sum(added for name, (added, _) in counts if not _TEST_PATH.search(name))
-    if source and tests > ratio * source:
+    if (
+        source
+        and source >= int(configured("quality.min_test_ratio_lines"))
+        and tests > ratio * source
+    ):
         return [f"{tests} test lines for {source} source lines, over {ratio} to 1"]
     return []
 

@@ -90,6 +90,12 @@ SETTINGS = (
         "Most changed test lines the code-quality checks allow for each changed source line.",
     ),
     Setting(
+        "quality",
+        "min_test_ratio_lines",
+        10,
+        "Fewest source lines a change must add before the code-quality checks apply max_test_ratio.",
+    ),
+    Setting(
         "work",
         "max_in_flight",
         3,

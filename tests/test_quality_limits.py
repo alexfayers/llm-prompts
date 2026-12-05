@@ -15,7 +15,7 @@ from llm_prompts.home import state_dir
 
 pytestmark = pytest.mark.real_io
 
-CONFIG = "[quality]\nenabled = true\nmax_file_lines = 5\nmax_test_ratio = 1\n"
+CONFIG = "[quality]\nenabled = true\nmax_file_lines = 5\nmax_test_ratio = 1\nmin_test_ratio_lines = 1\n"
 PYLINT_STUB = """#!/bin/sh
 echo "a.py:1: R0801 Similar lines in 2 files"
 echo "==a:[1:9]"
@@ -157,6 +157,21 @@ def test_counts_only_the_test_lines_a_change_adds_on_net(
     (repo / "a.py").write_text("x = 1\n" * 3, encoding="utf-8")
 
     assert not any("test lines" in line for line in limit_findings(repo))
+
+
+@pytest.mark.parametrize(("source", "flagged"), [(1, False), (9, False), (10, True)])
+def test_checks_the_test_ratio_only_from_the_default_source_floor(
+    isolated_config_dir: Path, tmp_path: Path, source: int, flagged: bool
+) -> None:
+    (isolated_config_dir / "config.toml").write_text(
+        "[quality]\nenabled = true\n", encoding="utf-8"
+    )
+    repo = _repo(tmp_path / "r")
+    (repo / "tests").mkdir()
+    (repo / "tests" / "test_a.py").write_text("y = 1\n" * 4 * source, encoding="utf-8")
+    (repo / "a.py").write_text("x = 1\n" * source, encoding="utf-8")
+
+    assert any("test lines" in line for line in limit_findings(repo)) is flagged
 
 
 def test_ruff_flags_complexity_over_our_limit_where_the_repo_sets_none(
