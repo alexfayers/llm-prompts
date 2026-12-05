@@ -54,6 +54,26 @@ def test_flags_long_files_test_heavy_changes_and_duplicates(
     assert not any("other.py" in line for line in findings)
 
 
+@pytest.mark.parametrize(("lines", "flagged"), [(7, False), (8, False), (9, True)])
+def test_flags_a_long_committed_file_only_when_the_change_grows_it(
+    isolated_config_dir: Path, tmp_path: Path, lines: int, flagged: bool
+) -> None:
+    (isolated_config_dir / "config.toml").write_text(CONFIG, encoding="utf-8")
+    repo = _repo(tmp_path / "r")
+    (repo / "a.py").write_text("x = 1\n" * 8, encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "a.py"], check=True)
+    subprocess.run(
+        ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t"]
+        + ["commit", "-qm", "base"],
+        check=True,
+    )
+    (repo / "a.py").write_text("x = 2\n" * lines, encoding="utf-8")
+
+    findings = limit_findings(repo)
+
+    assert any("a.py: file has" in line for line in findings) is flagged
+
+
 def test_ruff_flags_complexity_over_our_limit_where_the_repo_sets_none(
     isolated_config_dir: Path, tmp_path: Path
 ) -> None:
