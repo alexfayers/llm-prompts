@@ -55,6 +55,7 @@ def test_check_prints_values_with_defaults(
         "benchmark.jobs = 4 (default)\n"
         "output.no_yap = false (default)\n"
         "work.max_in_flight = 3 (default)\n"
+        "claude.mods = false (default)\n"
         "\n"
         "Telemetry install id: none\n"
     )

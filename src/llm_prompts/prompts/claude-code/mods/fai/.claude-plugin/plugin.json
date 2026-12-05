@@ -1,0 +1,7 @@
+{
+  "name": "fai",
+  "version": "0.1.0",
+  "description": "llm-prompts mods for Claude Code: context, cache and pending asks in the status line.",
+  "author": { "name": "llm-prompts" },
+  "license": "MIT"
+}

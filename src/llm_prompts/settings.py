@@ -52,6 +52,13 @@ SETTINGS = (
         "Asks a pi session works on at once. It queues the rest.",
         rendered=True,
     ),
+    Setting(
+        "claude",
+        "mods",
+        False,
+        "Install the fai mods plugin into Claude Code. Needs Claude Code 2.1.287 or newer.",
+        rendered=True,
+    ),
 )
 
 

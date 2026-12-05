@@ -1,0 +1,4 @@
+{
+  "description": "Shows context use, prompt cache and pending asks under the prompt.",
+  "modules": ["./status.js"]
+}

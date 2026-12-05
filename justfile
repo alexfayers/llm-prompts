@@ -8,7 +8,7 @@ ts_test_timeout_seconds := "900"
 ci: lint-check _checks
 
 [parallel]
-_checks: type-check type-check-ts (test "1") test-ts test-scripts check
+_checks: type-check type-check-ts (test "1") test-ts test-scripts check validate-mods
 
 @_uv:
     uv -V 2> /dev/null || { echo 'Please install uv: https://docs.astral.sh/uv/getting-started/installation/'; exit 1;}
@@ -40,6 +40,14 @@ test-scripts:
 
 check: _uv
     uv run llm-prompts check
+
+# Validate the Claude Code mod plugins with claude. It skips where claude is not on PATH.
+validate-mods:
+    #!/usr/bin/env bash
+    command -v claude > /dev/null || { echo 'validate-mods: claude is not on PATH, skipping.'; exit 0; }
+    for plugin in src/llm_prompts/prompts/claude-code/mods/*/; do
+        claude plugin validate --strict "$plugin" || exit 1
+    done
 
 # Seed state for the upgrade smoke test. Setup of the latest release already seeds all of it.
 upgrade-seed:
