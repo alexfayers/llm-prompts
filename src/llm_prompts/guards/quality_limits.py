@@ -78,12 +78,12 @@ def _duplicates(repo: Path, files: list[str]) -> list[str]:
     ]
 
 
-def limit_findings(cwd: str | Path) -> list[str]:
-    """Return one line per size, duplication or test-ratio finding in the changed code of the repo at ``cwd``.
+def limit_findings(cwd: str | Path, only: str | Path | None = None) -> list[str]:
+    """Return one line per size, duplication or test-ratio finding in the changed code of the repo at ``cwd``, or in ``only``.
 
     Empty when the repo is not opted in or nothing changed.
     """
-    repo, files = changed_files(cwd, _SOURCE_SUFFIXES)
+    repo, files = changed_files(cwd, _SOURCE_SUFFIXES, only)
     if not files:
         return []
     return [
