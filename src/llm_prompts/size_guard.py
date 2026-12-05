@@ -17,7 +17,6 @@ import fnmatch
 import hashlib
 import io
 import json
-import re
 import shutil
 import tempfile
 from collections.abc import Iterable, Iterator, Sequence
@@ -50,9 +49,12 @@ from .install import (
     prompts_dir,
 )
 from .prompt_lint import (
+    BLOCK_START,
+    LIST_ITEM,
     MAX_SENTENCE_WORDS,
     MIN_REPEATED_WORDS,
-    lint_line,
+    lint_text,
+    prose_lines,
     sentences,
     word_count,
 )
@@ -93,11 +95,6 @@ from .size_limits import (
 
 CHECKED_TARGETS: tuple[str, ...] = tuple(AGENT_CLASSES)
 ALLOWANCES_FILENAME = "size_allowances.json"
-_LIST_ITEM = re.compile(r"\s*(?:[-*+]|\d+[.)])\s")
-_FENCE = re.compile(r"`{3,}|~{3,}")
-_CODE_INDENT = 4
-_TAB_STOP = 4
-_BLOCK_START = re.compile(r"[#|><]|\{[%#]|([-*_])(?:[ \t]*\1){2,}[ \t]*$")
 _FIXES = {
     NO_LONG_LINES: "wrap the line",
     NO_LAZY_CONTINUATIONS: "indent the line under its list item",
@@ -257,56 +254,31 @@ def _scan_lines(content: str) -> _LineScan:
     Args:
         content: Source text.
     """
-    lines = content.splitlines()
-    split = split_frontmatter(content)
-    start = len(split[0]) + 2 if split else 0
     longest, line_number = 0, None
     lazy_lines: list[int] = []
-    lint: dict[int, list[str]] = {}
     prose: list[tuple[int, str]] = []
-    fence, fence_column, in_item = "", 0, False
-    columns: list[int] = []
-    for number, line in enumerate(lines[start:], start + 1):
-        stripped = line.lstrip()
-        indent = len(line[: len(line) - len(stripped)].expandtabs(_TAB_STOP))
-        if fence and stripped and indent < fence_column:
-            fence = ""
-        if stripped and not fence:
-            columns = [c for c in columns if c <= indent]
-        column = fence_column if fence else (columns[-1] if columns else 0)
-        delimiter = _FENCE.match(stripped) if indent - column < _CODE_INDENT else None
-        if fence:
-            if (
-                delimiter
-                and delimiter[0].startswith(fence)
-                and not stripped[delimiter.end() :].strip()
-            ):
-                fence = ""
-            continue
-        if delimiter:
-            fence, fence_column, in_item = delimiter[0], column, False
+    for scanned in prose_lines(content):
+        number, line = scanned.number, scanned.text
+        if line is None:
             prose.append((number, ""))
             continue
+        stripped = line.lstrip()
         if not stripped.startswith("|") and len(line) > longest:
             longest, line_number = len(line), number
-        if found := lint_line(line):
-            lint[number] = found
-        item = _LIST_ITEM.match(line)
+        item = LIST_ITEM.match(line)
         if not stripped or stripped.startswith("|"):
             prose.append((number, ""))
-        elif _BLOCK_START.match(line):
+        elif BLOCK_START.match(line):
             prose += [(number, ""), (number, line), (number, "")]
         elif item:
             prose += [(number, ""), (number, line[item.end() :])]
         else:
             prose.append((number, line))
-        if not stripped or _BLOCK_START.match(line):
-            in_item = False
-        elif item:
-            in_item = True
-            columns.append(len(line[: item.end()].expandtabs(_TAB_STOP)))
-        elif in_item and line == stripped:
+        if scanned.lazy:
             lazy_lines.append(number)
+    lint: dict[int, list[str]] = {}
+    for number, name in lint_text(content):
+        lint.setdefault(number, []).append(name)
     joined = tuple(sentences(prose))
     for number, sentence in joined:
         if word_count(sentence) > MAX_SENTENCE_WORDS:
