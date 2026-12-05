@@ -24,7 +24,6 @@ from cline_hooks.handlers.commands import (
 from cline_hooks.handlers.search_scope import effective_cwd
 
 from .. import home
-from ..main_sync import saved_conflicts
 from .gate import guards_active
 from .receipts import ReceiptStore, review_block, reviewed, tree_fingerprint
 
@@ -1318,6 +1317,8 @@ def _is_primary(directory: str) -> Path | None:
 
 def _reapply_commands(toplevel: Path) -> set[tuple[str, ...]]:
     """Return the git calls of each command llm-prompts printed to reapply what a sync set aside in the checkout."""
+    from ..main_sync import saved_conflicts  # ruff: ignore[import-outside-top-level]
+
     commands = {
         (cmd.name, *words)
         for line in saved_conflicts(toplevel)

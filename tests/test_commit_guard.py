@@ -1404,3 +1404,15 @@ def test_import_skips_the_shell_parser() -> None:
         [sys.executable, "-c", check], capture_output=True, text=True, check=True
     )
     assert completed.stdout.strip() == "[]"
+
+
+@pytest.mark.real_io
+def test_import_skips_the_sync_module() -> None:
+    check = (
+        "import sys, llm_prompts.guards.commit_guard; "
+        "print('llm_prompts.main_sync' in sys.modules)"
+    )
+    completed = subprocess.run(
+        [sys.executable, "-c", check], capture_output=True, text=True, check=True
+    )
+    assert completed.stdout.strip() == "False"
