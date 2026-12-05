@@ -8,6 +8,10 @@ description: Find outstanding TODOs in a workspace (TODO.md files, TODO/FIXME/HA
 Surface every outstanding TODO in a workspace: curated `TODO.md` entries and
 in-code markers (`TODO`, `FIXME`, `HACK`, `XXX`, `BUG`).
 
+Parts:
+
+- `side-requests.md`: track a side request, a gap in delivered work, or progress in a TODO list. The TODOs rule names when.
+
 ## 1. Scan
 
 Run the co-located scanner against the target directory (default: the current
