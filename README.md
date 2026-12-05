@@ -62,6 +62,7 @@
 | src/llm\_prompts/guards/\_\_init\_\_.py                                  |        0 |        0 |    100% |           |
 | src/llm\_prompts/guards/commit\_guard.py                                 |      635 |        9 |     99% |399, 574, 735, 947, 994, 1097, 1146, 1307, 1343 |
 | src/llm\_prompts/guards/gate.py                                          |        5 |        0 |    100% |           |
+| src/llm\_prompts/guards/quality\_ruff.py                                 |       28 |        3 |     89% | 26-27, 42 |
 | src/llm\_prompts/guards/quality\_scope.py                                |       36 |        2 |     94% |     25-26 |
 | src/llm\_prompts/guards/receipts.py                                      |      118 |        5 |     96% |76, 84, 98, 177-178 |
 | src/llm\_prompts/guards/review\_limit.py                                 |       79 |        8 |     90% |52-53, 111-112, 142, 180, 188-189 |
@@ -69,7 +70,7 @@
 | src/llm\_prompts/handoff\_block.py                                       |       13 |        1 |     92% |        20 |
 | src/llm\_prompts/home.py                                                 |       58 |        3 |     95% |120-121, 136 |
 | src/llm\_prompts/hooks.py                                                |      433 |       29 |     93% |80-81, 87-89, 137, 242, 255-256, 508, 511-512, 540-541, 567-569, 647, 686-687, 712, 720, 728-729, 803-804, 831-833 |
-| src/llm\_prompts/install.py                                              |     2557 |      133 |     95% |210, 610, 719, 729, 733-734, 1123, 1286-1288, 1340, 1343-1345, 1360, 1386, 1388, 1444-1445, 1609, 1618-1620, 1694, 1706, 1718, 1800-1801, 1883-1885, 2001, 2016-2017, 2099-2100, 2102, 2167, 2404-2405, 2473-2475, 2517, 2604-2606, 2908, 3045, 3104, 3463-3465, 3549, 3552, 3677-3692, 3702-3706, 3725-3732, 3784, 3863, 3872, 3884-3891, 3896, 3946-3950, 4022-4023, 4025-4026, 4078, 4082, 4219, 4462, 4501-4502, 4700, 4750, 4904-4917, 4930-4932, 5136, 5141, 5286-5288, 5320, 5471, 5533, 5542, 5562-5563, 5764, 5835, 5837, 6275, 6279, 6295 |
+| src/llm\_prompts/install.py                                              |     2561 |      133 |     95% |210, 610, 719, 729, 733-734, 1123, 1286-1288, 1340, 1343-1345, 1360, 1386, 1388, 1444-1445, 1609, 1618-1620, 1694, 1706, 1718, 1800-1801, 1883-1885, 2001, 2016-2017, 2099-2100, 2102, 2167, 2404-2405, 2473-2475, 2517, 2604-2606, 2908, 3045, 3104, 3463-3465, 3549, 3552, 3677-3692, 3702-3706, 3725-3732, 3784, 3881, 3893-3900, 3905, 3915, 3967-3971, 4046-4047, 4049-4050, 4102, 4106, 4243, 4486, 4525-4526, 4724, 4774, 4928-4941, 4954-4956, 5160, 5165, 5310-5312, 5344, 5495, 5557, 5566, 5586-5587, 5788, 5860, 5862, 6300, 6304, 6320 |
 | src/llm\_prompts/jsonfile.py                                             |       23 |        0 |    100% |           |
 | src/llm\_prompts/main\_sync.py                                           |      661 |       24 |     96% |244, 302-303, 315, 447-448, 533, 675-676, 823, 906, 933-934, 1090, 1171, 1190-1191, 1209, 1226, 1239, 1243, 1279, 1344, 1410 |
 | src/llm\_prompts/manifest.py                                             |      112 |        2 |     98% |     68-69 |
@@ -90,7 +91,7 @@
 | src/llm\_prompts/prompts/shared/skills/todos/find\_todos.py              |       44 |        7 |     84% |96-98, 103-105, 109 |
 | src/llm\_prompts/python\_argv.py                                         |        5 |        0 |    100% |           |
 | src/llm\_prompts/removed\_agents\_notice.py                              |       14 |        0 |    100% |           |
-| src/llm\_prompts/render\_template.py                                     |      180 |       14 |     92% |150, 455-456, 465-482, 494-498, 502 |
+| src/llm\_prompts/render\_template.py                                     |      194 |       14 |     93% |152, 485-486, 495-512, 524-528, 532 |
 | src/llm\_prompts/repos.py                                                |       17 |        0 |    100% |           |
 | src/llm\_prompts/services.py                                             |       13 |        0 |    100% |           |
 | src/llm\_prompts/settings.py                                             |       81 |        0 |    100% |           |
@@ -152,13 +153,13 @@
 | tests/benchmark/test\_bench\_user.py                                     |      265 |        2 |     99% |   158-159 |
 | tests/benchmark/test\_bench\_variant.py                                  |      301 |        1 |     99% |       541 |
 | tests/benchmark/traces.py                                                |        3 |        0 |    100% |           |
-| tests/conftest.py                                                        |      516 |       26 |     95% |181, 323-324, 327, 330, 333, 344, 400, 483-494, 499-501, 519-520, 534, 611-615, 707, 919, 959, 969, 1154, 1162 |
+| tests/conftest.py                                                        |      516 |       26 |     95% |181, 323-324, 327, 330, 333, 344, 400, 483-494, 499-501, 519-520, 534, 611-615, 707, 919, 959, 969, 1155, 1163 |
 | tests/test\_auto\_update.py                                              |      347 |        0 |    100% |           |
 | tests/test\_build\_wave.py                                               |      282 |        1 |     99% |       112 |
 | tests/test\_check\_reduction\_script.py                                  |       61 |        0 |    100% |           |
 | tests/test\_check\_repos\_script.py                                      |       67 |        0 |    100% |           |
 | tests/test\_claude\_models.py                                            |       25 |        0 |    100% |           |
-| tests/test\_claude\_mods.py                                              |       27 |        0 |    100% |           |
+| tests/test\_claude\_mods.py                                              |       29 |        0 |    100% |           |
 | tests/test\_cli.py                                                       |     1225 |        1 |     99% |      1489 |
 | tests/test\_cli\_uninstall.py                                            |       15 |        0 |    100% |           |
 | tests/test\_clones.py                                                    |      546 |        0 |    100% |           |
@@ -184,7 +185,7 @@
 | tests/test\_install\_claude\_permissions.py                              |      267 |        1 |     99% |       312 |
 | tests/test\_install\_codex.py                                            |      273 |        0 |    100% |           |
 | tests/test\_install\_opencode.py                                         |       66 |        0 |    100% |           |
-| tests/test\_install\_pi.py                                               |     1989 |        1 |     99% |      2832 |
+| tests/test\_install\_pi.py                                               |     1993 |        1 |     99% |      2840 |
 | tests/test\_install\_script.py                                           |      164 |        0 |    100% |           |
 | tests/test\_jsonfile.py                                                  |       23 |        0 |    100% |           |
 | tests/test\_main\_sync.py                                                |      367 |        0 |    100% |           |
@@ -199,9 +200,10 @@
 | tests/test\_pr.py                                                        |      188 |        0 |    100% |           |
 | tests/test\_prompt\_checks\_entry\_points.py                             |       13 |        0 |    100% |           |
 | tests/test\_prompt\_sizes.py                                             |      854 |        0 |    100% |           |
+| tests/test\_quality\_ruff.py                                             |       24 |        0 |    100% |           |
 | tests/test\_quality\_scope.py                                            |       66 |        0 |    100% |           |
 | tests/test\_removed\_agents\_notice.py                                   |       29 |        0 |    100% |           |
-| tests/test\_render\_template.py                                          |      156 |        0 |    100% |           |
+| tests/test\_render\_template.py                                          |      180 |        0 |    100% |           |
 | tests/test\_retrospective\_extract.py                                    |      192 |        0 |    100% |           |
 | tests/test\_review\_limit.py                                             |       85 |        0 |    100% |           |
 | tests/test\_rewrite\_range\_script.py                                    |       96 |        0 |    100% |           |
@@ -230,7 +232,7 @@
 | tests/watch/test\_runner.py                                              |      120 |        0 |    100% |           |
 | tests/watch/test\_watch\_cli.py                                          |       57 |        0 |    100% |           |
 | tests/worker\_share.py                                                   |       54 |        1 |     98% |        21 |
-| **TOTAL**                                                                | **45013** |  **802** | **98%** |           |
+| **TOTAL**                                                                | **45113** |  **805** | **98%** |           |
 
 
 ## Setup coverage badge
