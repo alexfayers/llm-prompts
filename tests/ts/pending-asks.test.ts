@@ -105,7 +105,7 @@ describe("pending asks", () => {
 		const { ext, ctx, lastWidget } = await load();
 		await ext.callTool("asks", { action: "add", text: "pick a name" }, ctx);
 		await ext.runCommand("answer", "a1 call it  Nova", ctx);
-		assert.deepEqual(ext.pi.sent, [["Answer to a1: call it  Nova", { deliverAs: "followUp" }]]);
+		assert.deepEqual(ext.pi.sent, [["Answer to a1: call it  Nova", { deliverAs: "steer" }]]);
 		assert.equal(lastWidget(), undefined);
 	});
 
