@@ -5709,7 +5709,7 @@ def main(
         split_by_change,
     )
 
-    previous_manifest = read_manifest()
+    previous_manifest = read_manifest(strict=True)
     if only is not None and (only.suffix == ".ts" or only.is_dir()):
         return _install_extension_only(
             only,

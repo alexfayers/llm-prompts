@@ -37,6 +37,7 @@ Reason = Literal[
     "source_edits_held",
     "record_locked",
     "record_corrupt",
+    "manifest_corrupt",
     "update_running",
     "agent_config_missing",
     "invalid_size_declarations",
