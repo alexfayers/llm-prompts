@@ -4,6 +4,8 @@
   "TOOL_ASK": "ask the user for more information via the `ask_user` tool",
   "TOOL_ASK_QUESTION": "ask_user",
   "TOOL_AGENT": "fork",
+  "TOOL_SHELL": "bash",
+  "TOOL_WORKFLOW_SCRIPT": "scriptPath",
   "TOOL_STEER": "fork_steer",
   "TOOL_AGENT_RESULT": "result_fetch",
   "TOOL_WORKFLOW": "",
