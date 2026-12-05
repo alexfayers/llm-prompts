@@ -16,7 +16,7 @@ import { describeMain, LEAD_PREFIX_FILE, narrowBridge, readBridgeConfig, serveBr
 import { createWorktree, dropIfClean, gitOut, land, restoreWorktree, resumeWorktree, type Event, type Landing, type Worktree } from "./merge.ts";
 import { checkReadMcp, COLD_CARD, declaredRole, delegateRulesFile, expandHome, forwardCall, isTeam, readHandshake, readOnlyMcp, ROLES, withReadMcp, WRITER_RULES, type ReadMcp, type Role } from "./roles.ts";
 import { findModel, tokens } from "./live-view.ts";
-import { autoResumes, cacheLeftMs, cacheRetentionOf, cacheText, canResume, FINISHED, isLive, mainToolsContext, MEMBERS_FILE, recordMainTools, registryOf, runsElsewhere, sessionFileOf, slotDeadline, type ForkMode, type Registry, type Run, type RunState } from "./registry.ts";
+import { autoResumes, cacheLeftMs, cacheRetentionOf, cacheText, canResume, claimStart, queueNote, FINISHED, isLive, mainToolsContext, MEMBERS_FILE, recordMainTools, registryOf, runsElsewhere, sessionFileOf, slotDeadline, type ForkMode, type Registry, type Run, type RunState } from "./registry.ts";
 import type { ForkLimits } from "./cap.ts";
 import { RpcChild, type Turn, type UiAnswer, type UiRequest } from "./runner.ts";
 import { retainSession } from "./usage-sessions.ts";
@@ -677,7 +677,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 	/** Starts the delegate of a registered run in the background, which reports its end to `background`. */
 	function startRun(ctx: ExtensionToolContext, run: { id: string; name: string; ref: string; role: Role; tree?: Worktree; target?: string; model?: string; files: string; reloaded?: boolean; mode: ForkMode }, delegate: Pick<DelegateOptions, "entries" | "message" | "resume" | "stub">) {
 		const { id: runId, name, ref, tree } = run;
-		const merged: { landing?: Landing } = {};
+		const merged: { landing?: Landing; waited?: string } = {};
 		const runSignal = background.track(runId);
 		const onTurn = tree && (async (turn: Turn) => {
 			if (turn.error) return;
@@ -695,9 +695,9 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 		if (slots.full(run.role.name === "team")) {
 			fs.mkdirSync(run.files, { recursive: true, mode: 0o700 });
 			fs.writeFileSync(path.join(run.files, QUEUED_ENTRIES), JSON.stringify(delegate.entries ?? []), { mode: 0o600 });
-			registry.update(runId, { files: run.files, queued: { message: delegate.message, resume: Boolean(delegate.resume), mode: run.mode } });
+			registry.update(runId, { files: run.files, queued: { message: delegate.message, resume: Boolean(delegate.resume), mode: run.mode }, queuedAt: (run.reloaded && registry.get(runId)?.queuedAt) || Date.now() });
 		}
-		const running = slots.run(() => (registry.get(runId)?.queued && (registry.update(runId, { queued: undefined, startedAt: Date.now() }), fs.rmSync(path.join(run.files, QUEUED_ENTRIES), { force: true })), runDelegate(pi, ctx, { role: run.role, mode: run.mode, name, ...delegate, signal: runSignal, command, runId, model: run.model, mcp, forward, worktree: tree?.path ?? (run.role.writes ? (run.target ?? homeOf(ctx)) : undefined), repo: tree?.repo, cwd: run.target, files: run.files, keep, continuable: true, onChild: (child) => background.attach(runId, child), onWarmup: (waiting) => background.view?.note(runId, waiting ? "waiting for cache" : undefined), onTurn })), runSignal, run.role.name === "team", slotDeadline(registry.get(runId), run.mode, registry.all()));
+		const running = slots.run(async () => { if (registry.get(runId)?.queued) { registry.update(runId, { queued: undefined, startedAt: Date.now() }); fs.rmSync(path.join(run.files, QUEUED_ENTRIES), { force: true }); } const start = await claimStart({ run: registry.get(runId), mode: run.mode, entries: delegate.entries, message: delegate.message, model: run.model, lead: () => ({ entries: seedEntries(branchOf(ctx.sessionManager), ""), tokens: ctx.getContextUsage()?.tokens ?? 0 }), warmCheaper: (tokens) => tokens <= WARM_FORK_MAX_TOKENS && !((costs) => costs && costs.cold < costs.warm)(startCosts(priceOf(ctx), tokens, run.role.writes)), coldModel: ctx.model && `${ctx.model.provider}/${ctx.model.id}:${pi.getThinkingLevel()}`, summarize: (entries) => summaryOf(ctx, entries, (usage) => { fs.mkdirSync(run.files, { recursive: true, mode: 0o700 }); fs.writeFileSync(path.join(run.files, SUMMARY_USAGE_FILE), JSON.stringify(usage), { mode: 0o600 }); }), coldMessage: (summary) => `${delegate.message.slice(0, delegate.message.indexOf("Task: "))}${summary ? `Summary of the session you fork from:\n${summary}\n\n` : ""}Task: ${withNamedRefs(branchOf(ctx.sessionManager), registry.get(runId)?.task ?? "", [])}` }); if (start.converted === "cold") registry.update(runId, { model: start.model }); merged.waited = registry.get(runId)?.queuedAt === undefined ? undefined : queueNote(registry.get(runId)?.queuedAt ?? Date.now(), Date.now(), start.converted); return runDelegate(pi, ctx, { role: run.role, name, ...delegate, ...start, signal: runSignal, command, runId, mcp, forward, worktree: tree?.path ?? (run.role.writes ? (run.target ?? homeOf(ctx)) : undefined), repo: tree?.repo, cwd: run.target, files: run.files, keep, continuable: true, onChild: (child) => background.attach(runId, child), onWarmup: (waiting) => background.view?.note(runId, waiting ? "waiting for cache" : undefined), onTurn }); }, runSignal, run.role.name === "team", slotDeadline(registry.get(runId), run.mode, registry.all()));
 		background.follow(runId, running);
 		const onEnd = async (turn: Awaited<typeof running>) => {
 			const current = registry.get(runId);
@@ -709,7 +709,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 			const merge = merged.landing && tree ? `[merge: ${describeLanding(merged.landing, tree)}]` : tree && (await dropIfClean(tree)) ? "[merge: worktree removed: clean]" : undefined;
 			const tooLarge = (end.context ?? 0) > WARM_FORK_MAX_TOKENS;
 			const kept = next !== undefined && (!proceeds ? `[queued task kept: ${next}]` : tooLarge ? `[queued task kept: ${next}: fork holds ~${thousands(end.context ?? 0)} tokens, over ${thousands(WARM_FORK_MAX_TOKENS)}]` : undefined);
-			const note = [merge, kept].filter(Boolean).join(" ") || undefined;
+			const note = [merged.waited, merge, kept].filter(Boolean).join(" ") || undefined;
 			background.finish(ctx, runId, end, turn.error ?? turn.reply ?? text, note);
 			const ended = registry.get(runId);
 			if (!(ended?.stub && ended.state === "done")) pi.appendEntry("result-cap", { ref: end.ref, text: merged.landing?.state === "escalated" && tree ? `${text}\n[merge: ${describeLanding(merged.landing, tree, true)}]` : text });
@@ -903,7 +903,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 		assertMayStart(ROLES[run.role as keyof typeof ROLES]);
 		if (run.tree) await restoreWorktree(run.tree);
 		const { queued } = run;
-		registry.update(run.id, { state: "running", startedAt: Date.now(), endedAt: undefined, endedBy: undefined, queued: undefined });
+		registry.update(run.id, { state: "running", startedAt: Date.now(), endedAt: undefined, endedBy: undefined, queued: undefined, ...(!queued && { queuedAt: undefined }) });
 		const message = queued?.message ?? `${worktreeLine(run.tree)}Your session stopped before you finished. Continue the task from where you left off, and end by calling reply.`;
 		const delegate = queued ? { entries: JSON.parse(readText(path.join(run.files, QUEUED_ENTRIES)) ?? "[]") as SessionEntry[], message, resume: queued.resume } : { message, resume: true };
 		startRun(ctx, { id: run.id, name: run.name, ref: `rc-fork-${run.name}-${callId}`, role: ROLES[run.role as keyof typeof ROLES], tree: run.tree, target: run.target, model: run.model, files: run.files, reloaded, mode: queued?.mode ?? "resume" }, delegate);
@@ -919,7 +919,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 		if (context > WARM_FORK_MAX_TOKENS) throw new Error(`fork ${run.name} holds ~${thousands(context)} tokens, over ${thousands(WARM_FORK_MAX_TOKENS)}: start a fresh fork instead`);
 		const role = upgrade ? ROLES.writer : ROLES[run.role as keyof typeof ROLES];
 		assertMayStart(role);
-		registry.update(run.id, { state: "running" });
+		registry.update(run.id, { state: "running", queuedAt: undefined });
 		const root = path.join(getAgentDir(), "pi-context", WORKTREES);
 		const dir = upgrade ? path.resolve(homeOf(ctx), run.target ?? run.cwd ?? ".") : undefined;
 		let home: string | undefined;
