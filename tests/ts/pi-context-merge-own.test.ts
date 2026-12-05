@@ -132,6 +132,19 @@ describe("a writer that starts its own branch from a base ref", () => {
 		await assert.rejects(createWorktree(repo, path.join(scratch, "worktrees"), "own-taken", { base: "origin/main", branch: "feature/taken" }), /feature\/taken/);
 	});
 
+	test("continues a branch that exists on origin and lands by a force-push to it", async () => {
+		const repo = originRepo("existing");
+		git(repo, "push", "-q", "origin", "HEAD:feature/pr");
+		const tree = await createWorktree(repo, path.join(scratch, "worktrees"), "own-existing", { branch: "feature/pr" });
+		assert.equal(git(tree.path, "rev-parse", "HEAD"), git(repo, "rev-parse", "origin/feature/pr"));
+		git(tree.path, "reset", "-q", "--hard", "HEAD~1");
+		commit(tree.path, "a.txt", "1", "rewritten");
+		git(tree.path, "push", "-q", "--force-with-lease");
+		const landing = await land({ tree, first: done });
+		assert.equal(landing.state, "landed", landing.reason);
+		assert.equal(git(repo, "rev-parse", "origin/feature/pr"), landing.sha);
+	});
+
 	test("a restored worktree continues from the pushed branch", async () => {
 		const repo = originRepo("restore");
 		const tree = await own(repo, "own-restore");
