@@ -82,14 +82,14 @@ A node's only tests - write no others. Each criterion:
 - MUST run one cold-worker `fork` per node (`model` set), given only its brief file (`focus.py briefs <dir> --out <folder>`).
 {% else %}
 - MUST give each node a fresh `eagle-vision-checker-haiku-low` with only its brief file (`focus.py briefs <dir> --out <folder>`).
-- {% if TOOL_WORKFLOW %}With {{TOOL_WORKFLOW}}, MUST run `autonomy-check.js` as {% if AGENT == "pi" %}`scriptPath`{% else %}`script`{% endif %}, paths as `args`,
+- {% if TOOL_WORKFLOW %}With {{TOOL_WORKFLOW}}, MUST run `autonomy-check.js` as `{{ TOOL_WORKFLOW_SCRIPT }}`, paths as `args`,
   else {% endif %}one {{TOOL_AGENT}} call per node.
 {% endif %}
 - MUST NOT dismiss a NO: fix it (asking the user what only they decide) or re-run the changed nodes, until none say NO.
 
 ## Build
 
-- Per wave, MUST run `build-wave.js` {% if TOOL_WORKFLOW %}with {{TOOL_WORKFLOW}} as {% if AGENT == "pi" %}`scriptPath`{% else %}`script`{% endif %}, args{% else %}by hand,
+- Per wave, MUST run `build-wave.js` {% if TOOL_WORKFLOW %}with {{TOOL_WORKFLOW}} as `{{ TOOL_WORKFLOW_SCRIPT }}`, args{% else %}by hand,
   one {{TOOL_AGENT}} per `agent()` call{% if AGENT == "pi" %} as a cold `writer` (`model` set){% endif %}, with{% endif %} `{plan: <dir>, skill: {{SKILL_DIR}}, wave, stamp}`
   (`probeOnly` before wave 1).
 - Build steps go in `<dir>/build.sh`, overriding the script's `HOOKS`.

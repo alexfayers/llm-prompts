@@ -9,6 +9,8 @@
   "ACT_MODE": "ACT MODE",
   "TASK_PROGRESS": "task progress",
   "TOOL_AGENT": "Agent",
+  "TOOL_SHELL": "Bash",
+  "TOOL_WORKFLOW_SCRIPT": "script",
   "TOOL_STEER": "steer_subagent",
   "TOOL_AGENT_RESULT": "get_subagent_result",
   "CODEX_REVIEW_PROFILE": "llm-prompts-review"
