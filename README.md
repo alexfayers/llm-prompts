@@ -5,6 +5,7 @@
 | Name                                                                     |    Stmts |     Miss |   Cover |   Missing |
 |------------------------------------------------------------------------- | -------: | -------: | ------: | --------: |
 | src/llm\_prompts/\_\_init\_\_.py                                         |        0 |        0 |    100% |           |
+| src/llm\_prompts/afk.py                                                  |       34 |        6 |     82% |28-29, 40-41, 43-44 |
 | src/llm\_prompts/agent\_levels.py                                        |        6 |        0 |    100% |           |
 | src/llm\_prompts/auto\_update.py                                         |      173 |        7 |     96% |36, 161-164, 234-236 |
 | src/llm\_prompts/benchmark/\_\_init\_\_.py                               |        1 |        0 |    100% |           |
@@ -58,7 +59,7 @@
 | src/llm\_prompts/contribute.py                                           |     1677 |       75 |     96% |135, 239, 279-280, 307-308, 508-509, 541-542, 736, 902-904, 927, 1147, 1150, 1207, 1218, 1328-1329, 1385, 1489, 1535-1536, 1549, 1978-1981, 1989, 1991, 2001-2002, 2044-2045, 2244-2245, 2266, 2282-2283, 2292-2293, 2312, 2323-2324, 2395, 2618-2623, 2627, 2665-2671, 2794, 2840-2841, 2875, 2916, 2925-2926, 2992, 3051-3073, 3186, 3331 |
 | src/llm\_prompts/exit\_reason.py                                         |        9 |        0 |    100% |           |
 | src/llm\_prompts/extension\_factories.py                                 |       12 |        0 |    100% |           |
-| src/llm\_prompts/fork\_limits.py                                         |        8 |        0 |    100% |           |
+| src/llm\_prompts/fork\_limits.py                                         |        9 |        0 |    100% |           |
 | src/llm\_prompts/git\_snapshot.py                                        |      158 |        7 |     96% |123, 167, 200, 213, 217, 231, 296 |
 | src/llm\_prompts/github\_api.py                                          |      116 |        5 |     96% |85, 228-229, 236-240 |
 | src/llm\_prompts/guards/\_\_init\_\_.py                                  |        0 |        0 |    100% |           |
@@ -75,7 +76,7 @@
 | src/llm\_prompts/guards/quality\_ruff.py                                 |       60 |        3 |     95% | 46-47, 73 |
 | src/llm\_prompts/guards/quality\_scope.py                                |       36 |        2 |     94% |     24-25 |
 | src/llm\_prompts/guards/receipts.py                                      |      118 |        5 |     96% |76, 84, 98, 177-178 |
-| src/llm\_prompts/guards/review\_limit.py                                 |       79 |        8 |     90% |52-53, 111-112, 142, 180, 188-189 |
+| src/llm\_prompts/guards/review\_limit.py                                 |       88 |        8 |     91% |53-54, 123-124, 158, 196, 204-205 |
 | src/llm\_prompts/guards/shell\_rules.py                                  |      131 |        5 |     96% |125, 181, 191-192, 230 |
 | src/llm\_prompts/handoff\_block.py                                       |       13 |        1 |     92% |        20 |
 | src/llm\_prompts/home.py                                                 |       64 |        5 |     92% |120-121, 133-134, 149 |
@@ -106,8 +107,8 @@
 | src/llm\_prompts/render\_template.py                                     |      207 |       14 |     93% |153, 513-514, 523-540, 552-556, 560 |
 | src/llm\_prompts/repos.py                                                |       17 |        0 |    100% |           |
 | src/llm\_prompts/services.py                                             |       13 |        0 |    100% |           |
-| src/llm\_prompts/settings.py                                             |       85 |        0 |    100% |           |
-| src/llm\_prompts/settings\_app.py                                        |      591 |       39 |     93% |82, 94, 118, 136, 165, 193, 225, 230-231, 261, 265, 280-283, 293-294, 543-545, 613, 669, 737, 770, 777-778, 790, 798, 801, 815, 837-841, 845, 848, 871, 881-882 |
+| src/llm\_prompts/settings.py                                             |      100 |        1 |     99% |       234 |
+| src/llm\_prompts/settings\_app.py                                        |      588 |       39 |     93% |82, 94, 118, 136, 165, 193, 225, 230-231, 261, 265, 280-283, 293-294, 543-545, 613, 669, 732, 765, 772-773, 785, 793, 796, 810, 832-836, 840, 843, 866, 876-877 |
 | src/llm\_prompts/setup.py                                                |      580 |       22 |     96% |201, 326, 329, 350-351, 397-398, 642-643, 787-788, 918-919, 944-945, 1164-1167, 1218-1219, 1223 |
 | src/llm\_prompts/size\_guard.py                                          |      484 |       10 |     98% |468-469, 692-694, 729, 751, 755-757 |
 | src/llm\_prompts/size\_limits.py                                         |       68 |        1 |     99% |       156 |
@@ -167,6 +168,7 @@
 | tests/benchmark/test\_bench\_variant.py                                  |      301 |        1 |     99% |       541 |
 | tests/benchmark/traces.py                                                |        3 |        0 |    100% |           |
 | tests/conftest.py                                                        |      521 |       26 |     95% |181, 323-324, 327, 330, 333, 344, 400, 483-494, 499-501, 519-520, 534, 611-615, 707, 927, 967, 977, 1163, 1171 |
+| tests/test\_afk.py                                                       |       17 |        0 |    100% |           |
 | tests/test\_agent\_levels.py                                             |       16 |        0 |    100% |           |
 | tests/test\_artifact\_text.py                                            |       38 |        0 |    100% |           |
 | tests/test\_auto\_update.py                                              |      347 |        0 |    100% |           |
@@ -232,11 +234,11 @@
 | tests/test\_removed\_agents\_notice.py                                   |       29 |        0 |    100% |           |
 | tests/test\_render\_template.py                                          |      186 |        0 |    100% |           |
 | tests/test\_retrospective\_extract.py                                    |      192 |        0 |    100% |           |
-| tests/test\_review\_limit.py                                             |       85 |        0 |    100% |           |
+| tests/test\_review\_limit.py                                             |      104 |        0 |    100% |           |
 | tests/test\_rewrite\_range\_script.py                                    |       96 |        0 |    100% |           |
 | tests/test\_services.py                                                  |       34 |        0 |    100% |           |
 | tests/test\_session\_start\_checklist.py                                 |       38 |        0 |    100% |           |
-| tests/test\_settings.py                                                  |      110 |        0 |    100% |           |
+| tests/test\_settings.py                                                  |      115 |        0 |    100% |           |
 | tests/test\_settings\_app.py                                             |      319 |        0 |    100% |           |
 | tests/test\_settings\_layout.py                                          |       26 |        0 |    100% |           |
 | tests/test\_setup.py                                                     |      652 |        0 |    100% |           |
@@ -262,7 +264,7 @@
 | tests/watch/test\_runner.py                                              |      120 |        0 |    100% |           |
 | tests/watch/test\_watch\_cli.py                                          |       57 |        0 |    100% |           |
 | tests/worker\_share.py                                                   |       54 |        1 |     98% |        21 |
-| **TOTAL**                                                                | **46463** |  **838** | **98%** |           |
+| **TOTAL**                                                                | **46560** |  **845** | **98%** |           |
 
 
 ## Setup coverage badge
