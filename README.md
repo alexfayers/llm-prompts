@@ -182,6 +182,7 @@
 | tests/test\_cli\_uninstall.py                                            |       15 |        0 |    100% |           |
 | tests/test\_clones.py                                                    |      546 |        0 |    100% |           |
 | tests/test\_commit\_guard.py                                             |      704 |        7 |     99% |560-561, 578, 1224-1225, 1237-1238 |
+| tests/test\_commit\_guard\_case\_blind.py                                |       18 |        0 |    100% |           |
 | tests/test\_commit\_guard\_prefixes.py                                   |       19 |        0 |    100% |           |
 | tests/test\_config\_edit.py                                              |       99 |        0 |    100% |           |
 | tests/test\_conftest.py                                                  |       94 |        4 |     96% |194-196, 209 |
@@ -265,7 +266,7 @@
 | tests/watch/test\_runner.py                                              |      120 |        0 |    100% |           |
 | tests/watch/test\_watch\_cli.py                                          |       57 |        0 |    100% |           |
 | tests/worker\_share.py                                                   |       54 |        1 |     98% |        21 |
-| **TOTAL**                                                                | **46635** |  **851** | **98%** |           |
+| **TOTAL**                                                                | **46653** |  **851** | **98%** |           |
 
 
 ## Setup coverage badge
