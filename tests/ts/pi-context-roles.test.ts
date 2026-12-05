@@ -405,14 +405,14 @@ describe("inline-work guard", () => {
 
 	test("blocks the work call after the limit across user messages, until a fork, ask_user or checkpoint rewind call", async () => {
 		const ext = await main();
-		for (const toolName of ["read", "grep", "find"]) {
+		for (const toolName of ["read", "grep", "transcript"]) {
 			await ext.fire("input", { text: "next", source: "interactive" });
 			assert.equal(await blocked(ext, toolName, { path: "a.ts" }), false);
 		}
 		assert.equal(await blocked(ext, "ls"), true);
 		assert.equal(await blocked(ext, "edit"), false);
 		await blocked(ext, "fork");
-		for (const toolName of ["codemode", "mcp__semble__search", "result_fetch"]) assert.equal(await blocked(ext, toolName), false, toolName);
+		for (const toolName of ["codemode", "mcp__semble__search", "result_query"]) assert.equal(await blocked(ext, toolName), false, toolName);
 		assert.equal(await blocked(ext, "web_search"), true);
 		for (const reset of ["fork", "fork_resume", "fork_steer", "ask_user"]) {
 			await blocked(ext, reset);
