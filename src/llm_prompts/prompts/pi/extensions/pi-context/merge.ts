@@ -185,10 +185,10 @@ async function removeProvided(dir: string): Promise<Ran> {
 	}
 }
 
-/** Removes the landed worktree and branch, and says what stayed. The branch is deleted without a merge check when `pushed`, as a remote branch holds its commits. */
+/** Removes the landed worktree and branch, and says what stayed. The branch is deleted without a merge check when `pushed`, or when the base or a remote branch holds all its commits. */
 async function cleanup(tree: Worktree, pushed = false): Promise<string | undefined> {
 	const removed = tree.provided ? await removeProvided(tree.path) : await git(tree.repo, "worktree", "remove", "--force", tree.path);
-	const deleted = (await hasBranch(tree)) ? await git(tree.repo, "branch", pushed ? "-D" : "-d", tree.branch) : { code: 0, out: "" };
+	const deleted = (await hasBranch(tree)) ? await git(tree.repo, "branch", pushed || !(await unmerged(tree.repo, tree.branch, tree.base)) ? "-D" : "-d", tree.branch) : { code: 0, out: "" };
 	const failed = [removed, deleted].filter(({ code }) => code).map(({ out }) => out.trim());
 	return failed.length ? `cleanup left files: ${failed.join("; ")}` : undefined;
 }
@@ -300,12 +300,21 @@ async function pushedTo(tree: Worktree): Promise<{ remote: string; head: string 
 	return remote ? { remote, head } : undefined;
 }
 
+/** The base, when the fork moved it from the commit it started at to its own clean HEAD by a push. */
+async function pushedToBase(tree: Worktree): Promise<{ remote: string; head: string } | undefined> {
+	const checkout = checkoutOf(tree);
+	if (!tree.start || !tree.base.startsWith(`${PUSH_REMOTE}/`) || (await gitOut(checkout, "status", "--porcelain")) !== "") return undefined;
+	const head = await gitOut(checkout, "rev-parse", "HEAD");
+	const base = (await existing(checkout, tree.base)).length ? await gitOut(checkout, "rev-parse", tree.base) : "";
+	return head === base && head !== tree.start ? { remote: tree.base, head } : undefined;
+}
+
 async function landNow({ tree, first, privateNames: extraNames, signal, rebase }: LandOptions): Promise<Landing> {
 	const escalate = async (reason: string): Promise<Landing> => ({ state: "escalated", reason, removed: await dropIfClean(tree) });
 	if (signal?.aborted) return escalate(CANCELLED);
 	if (first.type === "fork-failed") return escalate(`fork failed: ${first.reason}`);
 	if (first.type === "fork-blocked") return escalate(`fork is blocked: ${first.reason}`);
-	const pushed = await pushedTo(tree);
+	const pushed = (await pushedTo(tree)) ?? (await pushedToBase(tree));
 	if (signal?.aborted) return escalate(CANCELLED);
 	if (pushed && (await hasBranch(tree)) && (await unmerged(tree.repo, tree.branch, tree.base))) return escalate(`pushed ${pushed.remote} but kept ${tree.branch} with unpushed commits`);
 	if (pushed) return { state: "landed", sha: await gitOut(checkoutOf(tree), "rev-parse", pushed.head), note: [`landed on ${pushed.remote} by push`, await cleanup(tree, true)].filter(Boolean).join("; ") };
