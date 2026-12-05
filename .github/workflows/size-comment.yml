@@ -5,6 +5,10 @@ on:
     workflows: [CI]
     types: [completed]
 
+concurrency:
+  group: size-comment-${{ github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.id }}
+  cancel-in-progress: true
+
 jobs:
   comment:
     permissions:
