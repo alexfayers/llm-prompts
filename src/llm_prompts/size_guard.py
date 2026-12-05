@@ -354,8 +354,11 @@ def _line_artifacts(target: str, dest_name: str, source: Path) -> Iterator[Artif
 # others: every agent role prompt with the reply format it restates, and the
 # steps several skills each restate.
 _COPY_GROUPS: tuple[tuple[str, ...], ...] = (
-    ("*/agents/*.md", "shared/rules/anti-yap.md"),
-    ("shared/skills/llm-prompts/*.md",),
+    (
+        "*/agents/*.md",
+        "shared/includes/team-member-tail.md",
+        "shared/rules/anti-yap.md",
+    ),
     ("pi/skills/pi-help/SKILL.md", "shared/rules/000-rule-sources.md"),
     (
         "shared/skills/pre-implementation/SKILL.md",
