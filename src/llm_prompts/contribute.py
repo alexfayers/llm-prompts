@@ -38,7 +38,7 @@ from .git_snapshot import (
     resolve_ref,
 )
 from .jsonfile import write_json_atomic
-from .network import run_with_retries, with_retries
+from .network import run_with_retries, with_pr_create_retries, with_retries
 from .squash_subject import SQUASH_SUFFIX, squash_pr_number
 from .watch.core.source import WatchError
 from .watch.sources.github_pr import GithubPrSource, blocking_labels
@@ -831,9 +831,9 @@ def open_pr(
     if _gh_installed():
         argv = ["gh", "pr", "create", *(["--draft"] if draft else []), "--base", branch]
         argv += ["--head", head, "--title", title, "--body", body]
-        url = _run_with_retries(argv, repo).strip()
+        url = with_pr_create_retries(partial(_run_with_retries, argv, repo)).strip()
     else:
-        url = with_retries(
+        url = with_pr_create_retries(
             partial(github_api.create_pr, repo, branch, head, title, body, draft)
         )
     telemetry.send_pr_opened(via="contribute")
@@ -2881,9 +2881,11 @@ class _RepoSync:
                 self.fail(entry, f"not pushed, {failure}")
                 return
             if action:
-                lease: tuple[str, ...] = ()
-                if relation == "force":
-                    lease = (f"--force-with-lease={name}:{self.remote_heads[name]}",)
+                lease = (
+                    (f"--force-with-lease={name}:{self.remote_heads[name]}",)
+                    if relation == "force"
+                    else ()
+                )
                 _git_network(
                     "push",
                     *lease,
@@ -2927,7 +2929,13 @@ class _RepoSync:
             if pr is not None:
                 self.settle_body(entry, pr, tip)
         except subprocess.CalledProcessError as error:
-            self.fail(entry, f"not pushed ({first_stderr_line(error)})")
+            reason = first_stderr_line(error)
+            failed = (
+                f"pushed {remote}/{name}, but no PR opened ({reason}). Retry with `llm-prompts contribute sync --tool {self.tool} --apply --only {entry.branch}`, or delete the branch with `git push {remote} --delete {name}`"
+                if number is None and entry.remote_head == tip
+                else f"not pushed ({reason})"
+            )
+            self.fail(entry, failed)
 
     def opens_ready(self, entry: WorktreeEntry) -> bool:
         """Return whether ``entry``'s new PR opens ready for review: ``--reviewed`` recorded a clean review of its diff."""

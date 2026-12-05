@@ -73,6 +73,10 @@ def main(argv: list[str]) -> int:
                 print(pr.get("author", state.get("login", "")))
     elif argv[:2] == ["pr", "create"]:
         head = option(argv, "--head").split(":")[-1]
+        if state.get("create_errors"):
+            print(state["create_errors"].pop(0), file=sys.stderr)
+            save(state)
+            return 1
         if any(
             pr["headRefName"] == head and pr["state"] == "OPEN"
             for pr in state["prs"].values()
