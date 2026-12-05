@@ -28,7 +28,29 @@ describe("work", () => {
 		assert.match(await work({ action: "add", key: "a", text: "fix a" }), /started a \(1\/2\)/);
 		await work({ action: "add", key: "b", text: "fix b" });
 		assert.equal(await work({ action: "add", key: "c", text: "fix c" }), "We're already working on 2 things: a, b. I've queued c and will start it when one finishes.");
-		assert.deepEqual(lastWidget(), ["Work 2/2", " doing   a \u00b7 b", " queued  c"]);
+		assert.deepEqual(lastWidget(), ["Work \u00b7 2/2", " doing   a \u00b7 b", " queued  c"]);
+	});
+
+	test("the widget wraps keys only between keys, with no dot at a line end", async () => {
+		const { work, lastWidget } = await load(3);
+		for (const key of ["first-key", "second-key", "third-key"]) await work({ action: "add", key, text: key });
+		assert.deepEqual(lastWidget(36), ["Work \u00b7 3/3", " doing  first-key \u00b7 second-key", "        third-key"]);
+	});
+
+	test("the widget cuts a key longer than a line with an ellipsis, and drops the label column when narrow", async () => {
+		const { work, lastWidget } = await load(2);
+		for (const key of ["a-very-long-key-name", "b"]) await work({ action: "add", key, text: key });
+		assert.deepEqual(lastWidget(24), ["Work \u00b7 2/2", " doing  a-very-long-k...", "        b"]);
+		assert.deepEqual(lastWidget(10), ["Work \u00b7 2/2", " doing", "   a-ve...", "   b"]);
+	});
+
+	test("the widget paints the header and queued rows dim, as the fork widget does", async () => {
+		const { work, widgets } = await load(1);
+		for (const key of ["a", "b"]) await work({ action: "add", key, text: key });
+		const theme = { fg: (color: string, text: string) => `<${color}>${text}`, bold: (text: string) => text };
+		const lines = (widgets.at(-1) as any)({}, theme).render(80);
+		assert.match(lines[0], /^<dim>Work/);
+		assert.match(lines[2], /<dim>queued/);
 	});
 
 	test("done frees a slot and names the next queued ask, and start claims it", async () => {
@@ -50,7 +72,7 @@ describe("work", () => {
 		await assert.rejects(work({ action: "start", key: "b" }), /cap/);
 		assert.match(await work({ action: "wait", key: "a" }), /waiting on the user: a\. Next queued: b/);
 		await work({ action: "start", key: "b" });
-		assert.deepEqual(lastWidget(), ["Work 1/1", " doing    b", " queued   c", " waiting  a"]);
+		assert.deepEqual(lastWidget(), ["Work \u00b7 1/1", " doing    b", " queued   c", " waiting  a"]);
 		assert.equal(await work({ action: "start", key: "a" }), "We're already working on 1 things: b. I've queued a and will start it when one finishes.");
 		assert.match(await work({ action: "done", key: "b" }), /done b\. Next queued: a/);
 	});
@@ -68,7 +90,7 @@ describe("work", () => {
 		assert.equal(await work({ action: "move", key: "d" }), "queue: d, b, c");
 		assert.equal(await work({ action: "move", key: "b", before: "d" }), "queue: b, d, c");
 		assert.equal(await work({ action: "move", key: "b", before: "c" }), "queue: d, b, c");
-		assert.deepEqual(lastWidget(), ["Work 1/1", " doing   a", " queued  d \u00b7 b \u00b7 c"]);
+		assert.deepEqual(lastWidget(), ["Work \u00b7 1/1", " doing   a", " queued  d \u00b7 b \u00b7 c"]);
 		assert.match(await work({ action: "done", key: "a" }), /Next queued: d\./);
 		await assert.rejects(work({ action: "move", key: "a" }), /a is done, not queued/);
 		await assert.rejects(work({ action: "move", key: "b", before: "a" }), /a is done, not queued/);
