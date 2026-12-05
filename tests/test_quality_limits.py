@@ -10,6 +10,8 @@ import pytest
 
 from llm_prompts.guards.quality_limits import limit_findings
 from llm_prompts.guards.quality_ruff import ruff_findings
+from llm_prompts.guards.quality_scope import SINCE_FILE
+from llm_prompts.home import state_dir
 
 pytestmark = pytest.mark.real_io
 
@@ -21,6 +23,14 @@ echo "==b:[1:9]"
 echo "other.py:2: R0801 Similar lines in 2 files"
 echo "==other:[1:9]"
 """
+
+
+@pytest.fixture(autouse=True)
+def quality_on_since_epoch(isolated_config_dir: Path) -> None:
+    """Count every test repo as made after quality checks were turned on."""
+    marker = state_dir(SINCE_FILE)
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text("0", encoding="utf-8")
 
 
 def _repo(path: Path) -> Path:
