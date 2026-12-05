@@ -6,7 +6,7 @@ import { Input, truncateToWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui
 import { RESULTS_TYPE } from "./background.ts";
 import { steerTarget } from "./fork.ts";
 import { membersOf, type LiveView } from "./live-view.ts";
-import { isLive, registryOf, sessionFileOf, type Registry, type Run } from "./registry.ts";
+import { isLive, kindOf, registryOf, sessionFileOf, type Registry, type Run } from "./registry.ts";
 
 type Block = { type: string; text?: string; name?: string; arguments?: Record<string, unknown> };
 type Message = { role?: string; content?: string | Block[]; toolName?: string; timestamp?: number };
@@ -93,7 +93,7 @@ async function openForks(pi: ExtensionAPI, ctx: ExtensionContext, registry: Regi
 	if (ctx.mode !== "tui") return;
 	const runs = pickable(registry);
 	if (!runs.length) return void ctx.ui.notify("No background forks yet.", "info");
-	const labels = runs.map((run, index) => `${index + 1}. ${run.name} [${run.role}] ${run.state}`);
+	const labels = runs.map((run, index) => `${index + 1}. ${run.name} [${kindOf(run)}] ${run.state}`);
 	const picked = runs[labels.indexOf((await ctx.ui.select("Background forks", labels)) ?? "")];
 	if (!picked) return;
 	const current = () => pickable(registry).find((run) => run.id === picked.id) ?? picked;
@@ -146,7 +146,7 @@ async function openForks(pi: ExtensionAPI, ctx: ExtensionContext, registry: Regi
 					const rows = Math.max(1, (tui.terminal?.rows ?? 24) - MARGIN_ROWS - 3);
 					const body = lines.flatMap((line) => wrapTextWithAnsi(line, Math.max(1, width)));
 					const send = !steerable() ? "read-only" : isLive(run) ? "enter steers it" : "enter gives it a new task";
-					const head = `${theme.bold(run.name)} ${theme.fg("dim", `[${run.role}] ${run.state} \u00b7 ${send} \u00b7 esc closes`)}`;
+					const head = `${theme.bold(run.name)} ${theme.fg("dim", `[${kindOf(run)}] ${run.state} \u00b7 ${send} \u00b7 esc closes`)}`;
 					return [head, ...body.slice(-rows), ...(steerable() ? [status, ...input.render(width)] : [])].map((line) => truncateToWidth(line, width));
 				},
 				handleInput(data: string): void {

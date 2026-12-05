@@ -38,6 +38,9 @@ test("the widget follows a background fork's events and clears when it ends", ()
 	assert.ok(background.view.lines(66_000, paint, 20)?.every((line) => line.length < 40));
 	registry.start(run({ id: "r2", name: "cold-one", model: "prov/anthropic.claude-opus-5-5:medium" }));
 	assert.match(background.view.lines(66_000, paint)?.[2] ?? "", /<mdLink>\[reader \u00b7 opus\]/);
+	registry.start(run({ id: "r3", name: "typed", agent: "reasoner", model: "prov/anthropic.claude-opus-5-5:medium" }));
+	assert.match(background.view.lines(66_000, paint)?.[3] ?? "", /<mdLink>\[reasoner \u00b7 opus\]/);
+	registry.update("r3", { state: "done" });
 	registry.update("r2", { state: "done" });
 	registry.update("r1", { state: "done" });
 	assert.equal(widgets.at(-1), undefined);

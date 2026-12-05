@@ -4,7 +4,7 @@ import path from "node:path";
 import os from "node:os";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
-import { cacheLeftMs, cacheText, FINISHED, isLive, MEMBERS_FILE, registryOf, type Registry, type Run } from "./registry.ts";
+import { cacheLeftMs, cacheText, FINISHED, isLive, kindOf, MEMBERS_FILE, registryOf, type Registry, type Run } from "./registry.ts";
 
 type Event = { [key: string]: any };
 export type Watchable = { watch(listener: (record: Event) => void): () => void };
@@ -83,7 +83,7 @@ const shortModel = (model: string): string => {
 	const id = model.slice(model.indexOf("/") + 1);
 	return id.match(/opus|sonnet|haiku/)?.[0] ?? (id.startsWith("anthropic.") ? id.slice("anthropic.".length) : id);
 };
-const roleTag = (run: Run, paint: Paint): string => paint.fg(run.model ? COLD_COLOR : WARM_COLOR, `[${run.role}${run.model ? ` \u00b7 ${shortModel(run.model)}` : ""}]`);
+const roleTag = (run: Run, paint: Paint): string => paint.fg(run.model ? COLD_COLOR : WARM_COLOR, `[${kindOf(run)}${run.model ? ` \u00b7 ${shortModel(run.model)}` : ""}]`);
 /** The status glyph of a finished run's row. */
 const FINISH_GLYPH: Record<string, string> = { done: "\u2713", "found-it": "\u2713", blocked: "!" };
 /** The theme color for a finished run's status in the summary row. */
@@ -205,8 +205,8 @@ export class LiveView {
 		this.tooTall = shown.size > MAX_ROWS;
 		if (this.collapsed ?? this.tooTall) {
 			const running = [...shown].filter(isLive);
-			const roles = [...new Set(running.map((run) => run.role))].map((role) => {
-				const count = running.filter((run) => run.role === role).length;
+			const roles = [...new Set(running.map(kindOf))].map((role) => {
+				const count = running.filter((run) => kindOf(run) === role).length;
 				return `${count} ${role}${count === 1 ? "" : "s"}`;
 			});
 			const parts = [running.length ? `${running.length} fork${running.length === 1 ? "" : "s"} running: ${roles.join(", ")}` : "", unread.length ? summaryRow(unread, now, paint) : "", paint.fg("dim", `${COLLAPSE_SHORTCUT} expands`)];
