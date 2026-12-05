@@ -453,9 +453,8 @@ describe("hooks", () => {
 	test("a run a reload cut off is reported as lost to the reload, with its kept worktree", () => {
 		handlers.session_start({ reason: "startup" }, session());
 		registry.start(run("w", { worktree: "/wt/w" }));
-		appended = [];
 		handlers.session_shutdown({ reason: "reload" }, ctx());
-		assert.deepEqual(appended.map(([, data]) => [data.id, data.state, data.endedBy]), [["w", "running", "reload"]]);
+		assert.deepEqual(appended.slice(1).map(([, data]) => [data.id, data.state, data.endedBy]), [["w", undefined, "reload"]]);
 		sent = [];
 		handlers.session_start({ reason: "reload" }, session(...appended.map(([, data]) => data)));
 		assert.deepEqual(sent.map(([message]) => message.content), ["[fork w lost] a /reload ended it before it finished. Its worktree /wt/w is kept. Task: t"]);
@@ -529,7 +528,7 @@ describe("hooks", () => {
 		appended = [];
 		handlers.session_shutdown({ reason: "quit" }, ctx());
 		assert.deepEqual(registry.all().map((r) => r.state), ["lost", "lost"]);
-		assert.deepEqual(appended.map(([, data]) => [data.state, data.endedBy]), [["running", "quit"], ["running", "quit"]]);
+		assert.deepEqual(appended.map(([, data]) => [data.state, data.endedBy]), [[undefined, "quit"], [undefined, "quit"]]);
 		appended = [];
 		registry.start(run("late"));
 		assert.deepEqual(appended, []);

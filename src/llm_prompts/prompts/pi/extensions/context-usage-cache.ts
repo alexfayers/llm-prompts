@@ -1,5 +1,6 @@
 // Caches ctx.getContextUsage per session, leaf, entry count, model and routed context window, so footers that read it on every render do not rebuild the session projection each time.
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { branchOf } from "./pi-context/branch.ts";
 
 type Usage = ReturnType<ExtensionContext["getContextUsage"]>;
 
@@ -34,7 +35,7 @@ const cached = new WeakMap<object, { key: string; routed: Routed; usage: Usage }
 
 // The model of the latest successful response, which core reads the context window from when the selected model is virtual.
 function latestResponse(session: ExtensionContext["sessionManager"]): Routed {
-	const branch = session.getBranch();
+	const branch = branchOf(session);
 	for (let index = branch.length - 1; index >= 0; index--) {
 		const message = (branch[index] as any).message;
 		if (message?.role === "assistant" && message.stopReason !== "error" && message.stopReason !== "aborted") return { provider: message.provider, model: message.model };
@@ -47,6 +48,17 @@ function wrap(ctx: ExtensionContext) {
 	if (wrapped.has(ctx)) return;
 	wrapped.add(ctx);
 	const compute = ctx.getContextUsage;
+	const manager = ctx.sessionManager as ExtensionContext["sessionManager"] & { getEntryCount(): number };
+	const computeName = manager.getSessionName?.bind(manager);
+	let name: { count: number; value: string | undefined } | undefined;
+	if (computeName && !wrapped.has(manager)) {
+		wrapped.add(manager);
+		manager.getSessionName = () => {
+			const count = manager.getEntryCount();
+			if (name?.count !== count) name = { count, value: computeName() };
+			return name.value;
+		};
+	}
 	ctx.getContextUsage = () => {
 		const session = ctx.sessionManager as ExtensionContext["sessionManager"] & { getEntryCount(): number };
 		const model = ctx.model;
