@@ -2,6 +2,7 @@
 // Env: PI_CACHE_RETENTION (long means a one hour cache, otherwise five minutes), PI_CONTEXT_CHILD (a delegate's handshake, whose first request misses by design)
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { changedPrefixParts } from "./prompt-cache-stabilizer.ts";
+import { branchOf } from "./pi-context/branch.ts";
 
 /** The cache-write and missed tokens that count as a miss. */
 const MISS_TOKENS = 20_000;
@@ -72,7 +73,7 @@ export default function (pi: ExtensionAPI) {
 		const message = event.message as { role: string; usage?: Usage; timestamp?: number };
 		if (message.role !== "assistant" || !message.usage) return;
 		if (skipNext) return void (skipNext = false);
-		pending = findMiss(ctx.sessionManager.getBranch() as Entry[], { usage: message.usage, timestamp: message.timestamp ?? Date.now() }, prefixChanges) ?? pending;
+		pending = findMiss(branchOf(ctx.sessionManager) as Entry[], { usage: message.usage, timestamp: message.timestamp ?? Date.now() }, prefixChanges) ?? pending;
 	});
 	pi.on("before_agent_start", () => {
 		if (!pending) return;

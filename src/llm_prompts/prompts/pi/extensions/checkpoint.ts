@@ -10,6 +10,7 @@ import type { ExtensionAPI, ExtensionContext, MessageRenderer } from "@earendil-
 import { Box, Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { recordMainTools } from "./pi-context/registry.ts";
+import { branchOf, projectedOf } from "./pi-context/branch.ts";
 
 type Block = { type: string; id?: string; name?: string; text?: string; arguments?: unknown };
 type Details = { action?: "mark" | "rewind"; name?: string; target?: string; mode?: "summary" | "raw"; summary?: string };
@@ -232,7 +233,7 @@ function nudge(pi: ExtensionAPI) {
 			lines.push(`[checkpoint] ${calls} calls, ~${Math.round(tokens / 1000)}K tokens since the last checkpoint.${advice}`);
 		}
 		const model = ctx.model as Model<Api> | undefined;
-		const plan = !suggested && model && results.size >= MIN_RUN_CALLS ? rewindPlan(ctx.sessionManager.buildSessionProjection().entries as unknown as Projected[], markName, results) : undefined;
+		const plan = !suggested && model && results.size >= MIN_RUN_CALLS ? rewindPlan(projectedOf(ctx.sessionManager) as unknown as Projected[], markName, results) : undefined;
 		const longRetention = process.env.PI_CACHE_RETENTION === "long";
 		const forceCache = model && plan && plan.calls >= MIN_RUN_CALLS && longRetention && model.api === "bedrock-converse-stream" && (await bedrockForcesCache(ctx, model));
 		const contextTokens = ctx.getContextUsage?.()?.tokens ?? 0;
@@ -278,11 +279,11 @@ export default function (pi: ExtensionAPI) {
 		}),
 		async execute(toolCallId, params, _signal, _onUpdate, ctx) {
 			recordMainTools(ctx, toolCallId);
-			const entries = ctx.sessionManager.buildSessionProjection().entries as unknown as Projected[];
+			const entries = projectedOf(ctx.sessionManager) as unknown as Projected[];
 			const visible = visibleMarks(entries).map((mark) => mark.name);
 			const reply = (message: string, details: Details) => ({ content: [{ type: "text" as const, text: message }], details });
 			if (params.action === "mark") {
-				let counter = (ctx.sessionManager.getBranch() as Entry[]).filter((entry) => isCheckpointResult(entry.message, "mark")).length + 1;
+				let counter = (branchOf(ctx.sessionManager) as Entry[]).filter((entry) => isCheckpointResult(entry.message, "mark")).length + 1;
 				while (!params.name && visible.includes(`m${counter}`)) counter += 1;
 				const name = params.name ?? `m${counter}`;
 				if (RESERVED_NAMES.includes(name)) throw new Error(`checkpoint name "${name}" is reserved for a built-in target`);
@@ -311,7 +312,7 @@ export default function (pi: ExtensionAPI) {
 		const index = results.findIndex((result) => isCheckpointResult(result, "rewind") && !result.isError);
 		if (index < 0) return;
 		const { target: targetName, mode, summary } = results[index].details ?? {};
-		const entries = ctx.sessionManager.buildSessionProjection().entries as unknown as Projected[];
+		const entries = projectedOf(ctx.sessionManager) as unknown as Projected[];
 		const kept = targetName ? start(entries, targetName) : undefined;
 		const resultEntryId = entries.find((entry) => entry.sourceEntry.message?.toolCallId === results[index].toolCallId)?.sourceEntry.id;
 		if (kept === undefined || kept < 0 || !resultEntryId) return;

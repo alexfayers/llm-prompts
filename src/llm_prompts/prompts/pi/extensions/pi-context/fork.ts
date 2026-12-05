@@ -20,6 +20,7 @@ import { autoResumes, cacheLeftMs, cacheRetentionOf, cacheText, canResume, FINIS
 import type { ForkLimits } from "./cap.ts";
 import { RpcChild, type Turn, type UiAnswer, type UiRequest } from "./runner.ts";
 import { retainSession } from "./usage-sessions.ts";
+import { branchOf } from "./branch.ts";
 
 const holdsCall = (entry: SessionEntry, toolCallId: string) =>
 	entry.type === "message" && entry.message.role === "assistant" && entry.message.content.some((block) => block.type === "toolCall" && block.id === toolCallId);
@@ -769,7 +770,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 			const home = targetPath === undefined ? base : role.writes ? (checkout ?? dir) : dir;
 			if (isTeam() && role.writes && params.branch === undefined) assertInside(base, home);
 			const target = sameDir(home, ctx.cwd) ? undefined : home;
-			const entries = seedEntries(ctx.sessionManager.getBranch(), toolCallId);
+			const entries = seedEntries(branchOf(ctx.sessionManager), toolCallId);
 			const mainTokens = ctx.getContextUsage()?.tokens ?? 0;
 			const costs = !source && !params.model && params.mode === undefined ? startCosts(priceOf(ctx), mainTokens, role.writes) : undefined;
 			const tooLarge = !source && !params.model && (params.mode === "cold" || mainTokens > WARM_FORK_MAX_TOKENS || (costs !== undefined && costs.cold < costs.warm));
@@ -800,7 +801,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 				const placed = { worktree: tree?.path, branch: tree?.branch, tree };
 				if (tooLarge) registry.update(runId, placed);
 				else registry.start({ id: runId, name, role: role.name, cacheRetention: cacheRetentionOf(role.name), ...(source && { from: source.from ?? source.name, cacheKey: cacheKeyOf(files) }), ...((params as { [STUB_BUILD]?: true })[STUB_BUILD] && { stub: true }), model, state: "running", task: params.task, ...placed, target, cwd: ctx.cwd, startedAt: Date.now() });
-				const message = `${worktreeLine(tree, role.writes ? home : undefined)}${summary ? `Summary of the session you fork from:\n${summary}\n\n` : ""}Task: ${withNamedRefs(ctx.sessionManager.getBranch(), params.task, source || tooLarge || params.model ? [] : entries)}`;
+				const message = `${worktreeLine(tree, role.writes ? home : undefined)}${summary ? `Summary of the session you fork from:\n${summary}\n\n` : ""}Task: ${withNamedRefs(branchOf(ctx.sessionManager), params.task, source || tooLarge || params.model ? [] : entries)}`;
 				const queued = slots.full(role.name === "team");
 				startRun(ctx, { id: runId, name, ref, role, tree, target, model, files, mode: tooLarge || params.model !== undefined || STUB_SOURCE in params ? "cold" : source ? "from" : "warm" }, { entries, message, resume: Boolean(source), stub: (params as { [STUB_BUILD]?: true })[STUB_BUILD] });
 				return queued;
@@ -912,7 +913,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 		});
 		registry.update(run.id, { state: "running", role: role.name, task, tree, worktree: tree?.path, branch: tree?.branch, ...(home && { target: sameDir(home, ctx.cwd) ? undefined : home }), startedAt: Date.now(), endedAt: undefined, endedBy: undefined, outcome: undefined, notify: undefined, next: undefined });
 		const rewind = context > RESUME_REWIND_TOKENS ? `Your context is ~${thousands(context)} tokens. Before this task, checkpoint rewind the finished work of earlier tasks into a summary.\n` : "";
-		const message = `${upgrade ? "You are now a writer, so you may edit, commit and make the writes your task needs.\n" : ""}${worktreeLine(tree, home)}${rewind}Task: ${withNamedRefs(ctx.sessionManager.getBranch(), task)}`;
+		const message = `${upgrade ? "You are now a writer, so you may edit, commit and make the writes your task needs.\n" : ""}${worktreeLine(tree, home)}${rewind}Task: ${withNamedRefs(branchOf(ctx.sessionManager), task)}`;
 		startRun(ctx, { id: run.id, name: run.name, ref: `rc-fork-${run.name}-${toolCallId}`, role, tree, target: run.target ?? run.cwd, model: run.model, files: run.files, mode: "resume" }, { message, resume: true });
 		return { content: [{ type: "text" as const, text: `continued fork ${run.name} (background)${upgrade ? " as a writer" : ""}` }], details: { name: run.name, runId: run.id } };
 	}
@@ -990,7 +991,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 		registry.unarchive(name);
 		const target = steerTarget(registry, name);
 		if (target && !isLive(target)) return continueRun(ctx, name, message, callId);
-		const held = await background.steer(name, target && refs ? withNamedRefs(ctx.sessionManager.getBranch(), message) : message);
+		const held = await background.steer(name, target && refs ? withNamedRefs(branchOf(ctx.sessionManager), message) : message);
 		return { content: [{ type: "text" as const, text: held ?? `steered fork ${name}` }], details: { name } };
 	}
 

@@ -1,5 +1,6 @@
 // Replaces a repeated read-only tool result that is still visible in context with a short receipt.
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { projectedOf } from "./pi-context/branch.ts";
 
 const TOOLS = ["read", "grep", "find", "ls"];
 
@@ -31,7 +32,7 @@ export default function (pi: ExtensionAPI) {
 	pi.on("tool_result", (event, ctx) => {
 		const content = event.content as Block[];
 		if (!TOOLS.includes(event.toolName) || event.isError || event.parentToolCallId || content.some((block) => block.type !== "text")) return;
-		const entryId = findVisibleDuplicate(ctx.sessionManager.buildSessionProjection().entries as unknown as Projected[], event.toolName, event.input, textOf(content));
+		const entryId = findVisibleDuplicate(projectedOf(ctx.sessionManager) as unknown as Projected[], event.toolName, event.input, textOf(content));
 		return entryId ? { content: [{ type: "text" as const, text: receipt(entryId) }] } : undefined;
 	});
 }

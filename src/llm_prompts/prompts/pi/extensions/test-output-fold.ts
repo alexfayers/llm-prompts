@@ -1,6 +1,7 @@
 // Replaces the output of a test or build run with a short summary once a later tool call has acted on it, keeping the full text fetchable with result_fetch.
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { HANDOFF_LINE } from "./result-cap.ts";
+import { branchOf } from "./pi-context/branch.ts";
 
 type Block = { type: string; id?: string; name?: string; text?: string };
 type Message = { role: string; toolCallId?: string; content?: string | Block[]; isError?: boolean };
@@ -51,7 +52,7 @@ export default function (pi: ExtensionAPI) {
 	pi.on("turn_end", (event, ctx) => {
 		if (event.outcome !== "completed") return;
 		const entries = event.context.contextEntries as unknown as Projected[];
-		const branch = ctx.sessionManager.getBranch() as unknown as Entry[];
+		const branch = branchOf(ctx.sessionManager) as unknown as Entry[];
 		const drafts: typeof event.entries = [];
 		for (const [index, { sourceEntry, messages }] of entries.entries()) {
 			const [message] = messages;

@@ -1,5 +1,6 @@
 // Hides the process and ask tools in non-interactive sessions. Turns back on core file tools a resumed main session lost.
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { branchOf } from "./pi-context/branch.ts";
 
 const HEADLESS_HIDDEN = ["process", "asks", "ask_user"];
 const ENTRY_TYPE = "hide-tools";
@@ -10,8 +11,7 @@ export default function (pi: ExtensionAPI) {
 		const registered = new Set(pi.getAllTools().map((tool) => tool.name));
 		const lost = process.env.PI_CONTEXT_CHILD ? [] : CORE.filter((name) => registered.has(name) && !pi.getActiveTools().includes(name));
 		const active = [...pi.getActiveTools(), ...lost];
-		const saved = ctx.sessionManager
-			.getBranch()
+		const saved = branchOf(ctx.sessionManager)
 			.flatMap((entry) => (entry.type === "custom" && entry.customType === ENTRY_TYPE ? [entry.data as { hidden: string[] }] : []))
 			.pop();
 		const extra = saved?.hidden ?? (ctx.mode === "tui" ? [] : HEADLESS_HIDDEN.filter((name) => active.includes(name)));
