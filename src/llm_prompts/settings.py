@@ -55,7 +55,7 @@ SETTINGS = (
         "quality",
         "agent_gate",
         False,
-        "Run the code-quality checks as a gate on the agent's work.",
+        "Block git push while the branch's changes have code-quality findings.",
     ),
     Setting(
         "quality",

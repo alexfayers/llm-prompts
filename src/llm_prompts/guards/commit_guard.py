@@ -600,6 +600,12 @@ def _push_target(toplevel: Path, refspec: str) -> tuple[str, str] | None:
     return source, branch
 
 
+def _quality_block(toplevel: Path) -> str | None:
+    from .quality_gate import quality_block
+
+    return quality_block(toplevel)
+
+
 def _unreviewed(toplevel: Path, refspecs: list[str]) -> bool:
     """Report whether a refspec sends a branch other than `origin/HEAD`'s whose diff against it had no clean review.
 
@@ -1072,6 +1078,9 @@ class CommitGuard(HooksPlugin):
                 repo[0], _push_refspecs(repo[0], cmd.words)[1]
             ):
                 return HookResult(block=review_block("git push"))
+            quality = verb == "push" and _quality_block(repo[0])
+            if quality:
+                return HookResult(block=quality)
             gate = _test_gate(
                 repo[0],
                 _removed_earlier(command, commands, index, workspace_roots, repo[0])
