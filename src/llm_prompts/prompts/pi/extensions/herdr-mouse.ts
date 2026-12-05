@@ -9,12 +9,12 @@ const WRAPPED = Symbol.for("llm-prompts.herdr-mouse");
 
 type Terminal = { write(data: string): void; [WRAPPED]?: true };
 
-function buttonMotionOnly(terminal: Terminal) {
+function buttonMotionOnly(terminal: Terminal, fullscreen: boolean) {
 	if (terminal[WRAPPED]) return;
 	terminal[WRAPPED] = true;
 	const write = terminal.write.bind(terminal);
 	terminal.write = (data) => write(data.replaceAll(ALL_MOTION_ON, ""));
-	write(BUTTON_MOTION_ON);
+	if (fullscreen) write(BUTTON_MOTION_ON);
 }
 
 export default function (pi: ExtensionAPI) {
@@ -22,7 +22,7 @@ export default function (pi: ExtensionAPI) {
 	pi.on("session_start", (_event, ctx) => {
 		if (ctx.mode !== "tui") return;
 		ctx.ui.setWidget(WIDGET_KEY, (tui) => {
-			buttonMotionOnly(tui.terminal as Terminal);
+			buttonMotionOnly(tui.terminal as Terminal, tui.mode === "fullscreen");
 			return { render: () => [], invalidate: () => {} };
 		});
 		ctx.ui.setWidget(WIDGET_KEY, undefined);

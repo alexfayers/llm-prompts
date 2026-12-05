@@ -16,9 +16,9 @@ function mouseTracking(written: string[]) {
 	return tracking;
 }
 
-async function start(written: string[] = [], terminal = { write: (data: string) => void written.push(data) }) {
+async function start(written: string[] = [], terminal = { write: (data: string) => void written.push(data) }, mode = "fullscreen") {
 	const ext = await loadExtension("herdr-mouse");
-	const ctx = ext.makeCtx({ ui: { ...ext.ctx.ui, setWidget: (_key: string, content: unknown) => void (typeof content === "function" && content({ terminal }, {})) } } as never);
+	const ctx = ext.makeCtx({ ui: { ...ext.ctx.ui, setWidget: (_key: string, content: unknown) => void (typeof content === "function" && content({ terminal, mode }, {})) } } as never);
 	await ext.fire("session_start", { reason: "startup" }, ctx);
 	return { written, terminal };
 }
@@ -27,6 +27,11 @@ test("under Herdr, pi's mouse tracking becomes button motion after startup", asy
 	const written = [PI_MOUSE_ON];
 	await start(written);
 	assert.equal(mouseTracking(written), "button");
+});
+
+test("a regular-mode start turns on no mouse tracking", async () => {
+	const { written } = await start([], undefined, "regular");
+	assert.equal(mouseTracking(written), "none");
 });
 
 test("pi's later all-motion writes keep button motion", async () => {
