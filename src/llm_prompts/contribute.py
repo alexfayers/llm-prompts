@@ -998,9 +998,9 @@ def run_update(
 REVIEW_LABEL_PREFIX = "review:"
 
 
-def run_ready(repo: Path, number: int, tier: str) -> int:
-    """Mark PR ``number`` of ``repo``'s base repository ready with squash auto-merge on, setting its ``review:<tier>`` label first, only if it has no ``blocked*`` label other than ``blocked:dependencies`` and its CI passes."""
-    owner, name = github_api.base_repo(repo)
+def run_ready(repo: Path, number: int, tier: str, slug: str | None = None) -> int:
+    """Mark PR ``number`` of ``slug`` (``owner/name``), else of ``repo``'s base repository, ready with squash auto-merge on, setting its ``review:<tier>`` label first, only if it has no ``blocked*`` label other than ``blocked:dependencies`` and its CI passes."""
+    owner, name = slug.split("/", 1) if slug else github_api.base_repo(repo)
     try:
         fields = GithubPrSource(f"{owner}/{name}", number, None).poll()
     except WatchError as error:
