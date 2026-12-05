@@ -258,6 +258,7 @@ class TestRunReady:
         labels_returncode: int = 0,
         ci: str | WatchError = "pass",
         pr_labels: str = "docs",
+        slug: str | None = None,
     ) -> int:
         fake_subprocess.on("remote", "get-url", "upstream", returncode=2)
         fake_subprocess.on(
@@ -266,7 +267,7 @@ class TestRunReady:
         fake_subprocess.on(
             "gh",
             "api",
-            "repos/octo/widgets/labels",
+            f"repos/{slug or 'octo/widgets'}/labels",
             stdout=labels,
             returncode=labels_returncode,
             stderr="boom\n" * bool(labels_returncode),
@@ -277,7 +278,7 @@ class TestRunReady:
                 if isinstance(ci, WatchError)
                 else lambda: {"ci": ci, "labels": pr_labels}
             )
-            return contribute.run_ready(tmp_path, 7, tier)
+            return contribute.run_ready(tmp_path, 7, tier, slug)
 
     @pytest.mark.parametrize(
         ("ci", "pr_labels", "reason"),
@@ -359,13 +360,17 @@ class TestRunReady:
         assert "#7: not marked ready (boom)" in capsys.readouterr().out
         assert not any(verb.startswith("gh pr") for verb in fake_subprocess.verbs)
 
+    @pytest.mark.parametrize("slug", [None, "octo/ci"])
     def test_repo_with_one_review_label_removes_none(
-        self, fake_subprocess: FakeSubprocess, tmp_path: Path
+        self, fake_subprocess: FakeSubprocess, tmp_path: Path, slug: str | None
     ) -> None:
-        assert self._run(fake_subprocess, tmp_path, labels="review:agent\n") == 0
+        assert (
+            self._run(fake_subprocess, tmp_path, labels="review:agent\n", slug=slug)
+            == 0
+        )
 
         assert (
-            "gh pr edit 7 --repo octo/widgets --add-label review:agent"
+            f"gh pr edit 7 --repo {slug or 'octo/widgets'} --add-label review:agent"
             in fake_subprocess.verbs
         )
 

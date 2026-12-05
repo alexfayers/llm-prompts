@@ -1878,6 +1878,11 @@ def _run_command(
         parents=[tool_parser],
     )
     ready_parser.add_argument("number", type=int, help="The PR number.")
+    ready_parser.add_argument(
+        "--repo",
+        metavar="OWNER/NAME",
+        help="The GitHub repo of a PR outside the configured tools, such as the CI repo.",
+    )
     tier_help = f"The review tier. It must match one of the repo's review:<tier> labels, which it sets. What each tier needs: {repos.ci_url()}#blocked-prs."
     ready_parser.add_argument(
         "--tier",
@@ -1908,8 +1913,9 @@ def _run_command(
         args.command == "contribute"
         and args.contribute_command == "ready"
         and args.tool is None
+        and args.repo is None
     ):
-        ready_parser.error("ready requires --tool NAME.")
+        ready_parser.error("ready requires --tool NAME or --repo OWNER/NAME.")
 
     if (
         args.command == "contribute"
@@ -2301,11 +2307,10 @@ def _run_command(
             return check_body(args.body_file, Path.cwd())
         with run.exit_outcome("usage_error"):
             if args.tool is not None:
-                repo, prefix = _contribute_target(args.tool)
-                targets = [_ContributeTarget(args.tool, repo, prefix)]
+                targets = [_ContributeTarget(args.tool, *_contribute_target(args.tool))]
             else:
                 targets = _contribute_targets(
-                    allow_empty=args.contribute_command == "list"
+                    allow_empty=args.contribute_command in ("list", "ready")
                 )
         if args.contribute_command == "list":
             if not targets:
@@ -2313,7 +2318,12 @@ def _run_command(
                 return 0
             return list_targets(targets)
         if args.contribute_command == "ready":
-            return run_ready(targets[0].repo, args.number, args.tier)
+            return run_ready(
+                Path.cwd() if args.repo else targets[0].repo,
+                args.number,
+                args.tier,
+                args.repo,
+            )
         if args.contribute_command == "update":
             return update_targets(
                 targets, args.apply, args.numbers or (), args.include_auto_merge
