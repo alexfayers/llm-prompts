@@ -57,6 +57,7 @@ _LOCKFILE_TOOLS = {
 _SKIPPED_RUN = (
     "echo 'Skipped: the tests already passed on these exact files and tool versions.'"
 )
+_NOTHING_RAN = " No part of this shell call ran, including the steps before the git command: run them again."
 _UNPARSED_RUN = "\0unparsed"
 _UNPARSED_NOTE = "The test run was not counted: the shell line did not parse (for example, an unclosed parenthesis). Run the test command alone."
 _BEFORE_RUN = "\0before run"
@@ -896,7 +897,10 @@ class CommitGuard(HooksPlugin):
             command = cast("str", kwargs.get("command") or "")
             roots = cast("list[str]", kwargs.get("workspace_roots") or [])
             self._mark(command, roots)
-            return self._skip(command, roots) or self._check(command, roots)
+            blocked = self._skip(command, roots) or self._check(command, roots)
+            if blocked and blocked.block and len(_parse(command) or []) > 1:
+                blocked.block += _NOTHING_RAN
+            return blocked
         if (
             hook_name == CanonicalHook.POST_TOOL_USE
             and kwargs.get("tool_name") == CanonicalTool.SHELL
