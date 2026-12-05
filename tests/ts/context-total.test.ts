@@ -176,8 +176,10 @@ test("the total counts only live sessions and marks unknown and partial", () => 
 			"Tree cumulative: 9.0M tokens, $8.40",
 		].join("\n"),
 	);
-	assert.equal(ext.module.formatFooter(sample), "agents 2 \u00b7 2k \u00b7 tree 9.0M $1.20/$8.40");
-	assert.equal(ext.module.formatFooter(bare), "agents 0 \u00b7 tree 0 $0.00/$0.00 partial");
+	assert.equal(ext.module.formatFooter({ tokens: 1000, contextWindow: 10000, percent: 10 }, sample), "\u03a33k+ (2 agents 2k+) tree 9.0M $1.20/$8.40");
+	assert.equal(ext.module.formatContext(undefined, { ...bare, nodes: [node("a", "live", 5000, 10000, 50)] }), "\u03a35k+ (1 agent 5k) tree 0");
+	assert.equal(ext.module.formatFooter(undefined, bare), "\u03a30+ tree 0 $0.00/$0.00 partial");
+	assert.equal(ext.module.formatCost({ ...bare, session: { tokens: 0, cost: 585.57 }, tree: { tokens: 0, cost: 765.04 } }), "$586/$765");
 });
 
 describe("publishing the footer", () => {
@@ -189,19 +191,19 @@ describe("publishing the footer", () => {
 		events.on("zentui:variable-capability", (payload) => {
 			if (active.includes(payload.key)) payload.active = true;
 		});
-		ext.module.publishFooter({ events }, { setStatus: (...args: unknown[]) => statuses.push(args) }, sample);
+		ext.module.publishFooter({ events }, { setStatus: (...args: unknown[]) => statuses.push(args) }, { tokens: 79_000, contextWindow: 1_000_000, percent: 7.9 }, sample);
 		return { published: events.emitted.filter(([event]) => event === "zentui:variable").map(([, { key, text }]: any) => [key, text]), statuses };
 	};
 
 	test("active variables are published and the status line cleared", () => {
 		assert.deepEqual(publish(keys), {
-			published: [[keys[0], "agents 0 \u00b7 tree 109.6M"], [keys[1], "$1.20/$8.40"]],
+			published: [[keys[0], "\u03a379k tree 109.6M"], [keys[1], "$1.20/$8.40"]],
 			statuses: [["context-total", undefined]],
 		});
 	});
 
 	test("inactive variables fall back to one status line", () => {
-		assert.deepEqual(publish([]), { published: [], statuses: [["context-total", "agents 0 \u00b7 tree 109.6M $1.20/$8.40"]] });
+		assert.deepEqual(publish([]), { published: [], statuses: [["context-total", "\u03a379k tree 109.6M $1.20/$8.40"]] });
 	});
 });
 
