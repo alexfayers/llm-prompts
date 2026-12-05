@@ -10,8 +10,6 @@ import re
 from collections.abc import Iterable, Iterator
 from typing import NamedTuple
 
-from .render_template import split_frontmatter
-
 MAX_SENTENCE_WORDS = 40
 # A shorter sentence may repeat across files, as stock phrasing does.
 MIN_REPEATED_WORDS = 8
@@ -109,6 +107,8 @@ def prose_lines(text: str) -> Iterator[ProseLine]:
     Args:
         text: Source text.
     """
+    from .render_template import split_frontmatter
+
     lines = text.splitlines()
     split = split_frontmatter(text)
     start = len(split[0]) + 2 if split else 0

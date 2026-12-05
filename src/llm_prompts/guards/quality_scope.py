@@ -6,7 +6,6 @@ import subprocess
 import time
 from pathlib import Path
 
-from ..github_api import base_remote_url, parse_remote
 from ..home import state_dir
 from ..setup import read_config
 
@@ -44,6 +43,8 @@ def quality_on(cwd: str | Path) -> bool:
     quality = read_config().get("quality", {})
     if not quality.get("enabled", False):
         return False
+    from ..github_api import base_remote_url, parse_remote
+
     since = _since()
     parsed = parse_remote(base_remote_url(Path(cwd)))
     repos = {key.lower(): value for key, value in quality.get("repos", {}).items()}
