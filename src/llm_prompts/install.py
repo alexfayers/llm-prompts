@@ -35,7 +35,7 @@ from urllib.request import url2pathname
 
 from jinja2 import TemplateError
 
-from . import console, pi_models, telemetry_core
+from . import console, pi_models, skill_owner, telemetry_core
 from .claude_models import catalogue
 from .colors import paint
 from .console import LogLevel, log
@@ -1787,12 +1787,12 @@ def _materialize_skill_dir(
         )
 
         if (
-            _link_layered_dir(layers, dest, label, ["SKILL.md"], render_part)
+            _link_layered_dir(layers, dest, label, skill_owner.OWN_FILES, render_part)
             and not is_new
         ):
             _record_change("Updated", "skills", name)
 
-        managed.add(name)
+        skill_owner.claim(dest, managed)
     except Exception as e:
         log("error", f"Failed to materialize {label} '{name}': {e}")
 
@@ -5848,10 +5848,9 @@ def main(
                 set(previous_manifest.get("claude-code", {}).get("files", [])),
                 root_dir / "pi" / "extensions" / _SHARED_CORE_DIR,
             )
-        _check_unmanaged(
-            skills_parent / "skills", managed, f"{skill_agent} skills", is_dir=True
-        )
         skills_dir = skills_parent / "skills"
+        skill_owner.prune(skills_dir, managed, _record_change, only is None and trusted)
+        _check_unmanaged(skills_dir, managed, f"{skill_agent} skills", is_dir=True)
         installed_files[skill_agent].extend(str(skills_dir / s) for s in managed)
         if _CODEX_REVIEW_SKILL in managed and skill_agent != "pi":
             review_targets.append(skill_agent)

@@ -12,6 +12,7 @@ import pytest
 
 from llm_prompts.install import _AllExcept, _ClaudeAgent
 from llm_prompts.install import main as install_main
+from llm_prompts.manifest import read_manifest, write_manifest
 
 pytestmark = pytest.mark.usefixtures("bare_tree")
 
@@ -293,6 +294,35 @@ class TestClaudeInstallLayout:
         assert (rules_dir / "llm-prompts.md").is_file()
         recorded = json.loads(manifest.read_text(encoding="utf-8"))["agents"]
         assert str(rules_dir / "llm-prompts.md") in recorded["claude-code"]["files"]
+
+
+class TestClaudeSkillPrune:
+    @pytest.mark.parametrize("trusted", [True, False])
+    def test_removes_skills_it_installed_that_the_manifest_lost(
+        self, tmp_path: Path, trusted: bool
+    ) -> None:
+        overlay = tmp_path / "overlay"
+        source = _make_rule(overlay / "shared" / "skills" / "gone", "SKILL.md", "x\n")
+        skills = tmp_path / "home" / ".claude" / "skills"
+        with (
+            patch("llm_prompts.install.Path.home", return_value=tmp_path / "home"),
+            patch(
+                "llm_prompts.install._discover_overlay_paths", return_value=[overlay]
+            ),
+            patch(
+                "llm_prompts.install._running_as_installed_tool", return_value=trusted
+            ),
+        ):
+            install_main(["claude-code"])
+            source.unlink()
+            files = read_manifest()["claude-code"]["files"]
+            write_manifest("claude-code", [f for f in files if f"{skills}/" not in f])
+            _make_rule(skills / "git-tidy", "SKILL.md", "old\n")
+            _make_rule(skills / "mine", "SKILL.md", "mine\n")
+            install_main(["claude-code"])
+
+        left = {path.name for path in skills.iterdir()}
+        assert left == ({"mine"} if trusted else {"mine", "gone", "git-tidy"})
 
 
 class TestClaudeOnlyInstall:
