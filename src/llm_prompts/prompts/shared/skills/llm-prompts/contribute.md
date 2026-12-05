@@ -50,7 +50,7 @@ Prompts use `llm-prompts contribute`, never a manual branch. Each worktree branc
 
 ## PR content
 
-- Follow the template (What/Why, optional Dependencies/Issues). MUST run `llm-prompts contribute check-body FILE` on a body before `gh pr create`/`edit`.
+- Follow the template (What/Why, optional Dependencies/Issues: `Refs #<n>`). MUST run `llm-prompts contribute check-body FILE` on a body before `gh pr create`/`edit`.
 - `sync` writes the recorded Why and no placeholder comments. A body edit MUST NOT contain `<!--`. Sync marks What bullets `[](#sync)`.
   At most 3 short bullets per section, not restating the title. Descriptions MUST be easy for reluctant reviewers to follow.
 - Title: first commit's subject plus `(+N more)`, the squash subject. A multi-commit PR MUST set one with `--title B "TEXT"`.
