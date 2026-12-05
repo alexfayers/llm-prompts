@@ -60,8 +60,9 @@
 | src/llm\_prompts/git\_snapshot.py                                        |      158 |        7 |     96% |123, 167, 200, 213, 217, 231, 296 |
 | src/llm\_prompts/github\_api.py                                          |      116 |        5 |     96% |85, 228-229, 236-240 |
 | src/llm\_prompts/guards/\_\_init\_\_.py                                  |        0 |        0 |    100% |           |
-| src/llm\_prompts/guards/commit\_guard.py                                 |      635 |        9 |     99% |399, 574, 735, 947, 994, 1097, 1146, 1307, 1343 |
+| src/llm\_prompts/guards/commit\_guard.py                                 |      601 |        8 |     99% |400, 575, 867, 914, 1017, 1066, 1227, 1263 |
 | src/llm\_prompts/guards/gate.py                                          |        5 |        0 |    100% |           |
+| src/llm\_prompts/guards/options.py                                       |       37 |        1 |     97% |        37 |
 | src/llm\_prompts/guards/quality\_eslint.py                               |       19 |        2 |     89% |     18-19 |
 | src/llm\_prompts/guards/quality\_files.py                                |       13 |        0 |    100% |           |
 | src/llm\_prompts/guards/quality\_ruff.py                                 |       18 |        2 |     89% |     17-18 |
@@ -81,7 +82,7 @@
 | src/llm\_prompts/overlay\_merge.py                                       |       52 |        2 |     96% |   71, 109 |
 | src/llm\_prompts/plugins.py                                              |      198 |       14 |     93% |48, 135-136, 140-141, 165-169, 185, 215, 244, 302, 312, 420, 476 |
 | src/llm\_prompts/pr.py                                                   |      149 |        9 |     94% |112-128, 155, 311-312 |
-| src/llm\_prompts/prompt\_lint.py                                         |       45 |        0 |    100% |           |
+| src/llm\_prompts/prompt\_lint.py                                         |       91 |        0 |    100% |           |
 | src/llm\_prompts/prompts/shared/skills/eagle-vision/focus.py             |      689 |       10 |     99% |108, 159, 271, 676, 690, 1214-1217, 1311 |
 | src/llm\_prompts/prompts/shared/skills/git-usage/check\_repos.py         |       67 |       12 |     82% |41-42, 44, 63, 73-75, 95-96, 124-125, 159 |
 | src/llm\_prompts/prompts/shared/skills/git-usage/inspect\_range.py       |       57 |        3 |     95% |59-60, 106 |
@@ -99,7 +100,7 @@
 | src/llm\_prompts/settings.py                                             |       81 |        0 |    100% |           |
 | src/llm\_prompts/settings\_app.py                                        |      463 |       23 |     95% |88, 100, 124, 142, 219-220, 250, 278, 309, 335, 340-341, 371, 375, 388-391, 430-431, 683, 740, 852 |
 | src/llm\_prompts/setup.py                                                |      580 |       22 |     96% |201, 326, 329, 350-351, 397-398, 642-643, 787-788, 918-919, 944-945, 1164-1167, 1218-1219, 1223 |
-| src/llm\_prompts/size\_guard.py                                          |      508 |       10 |     98% |496-497, 732-734, 769, 791, 795-797 |
+| src/llm\_prompts/size\_guard.py                                          |      481 |       10 |     98% |468-469, 704-706, 741, 763, 767-769 |
 | src/llm\_prompts/size\_limits.py                                         |       68 |        1 |     99% |       156 |
 | src/llm\_prompts/size\_report.py                                         |      207 |        2 |     99% |  207, 209 |
 | src/llm\_prompts/skill\_injection.py                                     |       37 |        2 |     95% |    32, 37 |
@@ -236,7 +237,7 @@
 | tests/watch/test\_runner.py                                              |      120 |        0 |    100% |           |
 | tests/watch/test\_watch\_cli.py                                          |       57 |        0 |    100% |           |
 | tests/worker\_share.py                                                   |       54 |        1 |     98% |        21 |
-| **TOTAL**                                                                | **45196** |  **805** | **98%** |           |
+| **TOTAL**                                                                | **45218** |  **805** | **98%** |           |
 
 
 ## Setup coverage badge
