@@ -28,6 +28,7 @@ from .gate import guards_active
 from .git_directory import IN_PROGRESS, git_directory, is_primary, subcommand_at
 from .options import COMMIT_OPTIONS, OptionSpec
 from .receipts import ReceiptStore, review_block, reviewed, tree_fingerprint
+from .shell.nodes import HEREDOC_BODY, shell_nodes
 
 if TYPE_CHECKING:
     import logging
@@ -55,11 +56,6 @@ _LOCKFILE_TOOLS = {
 }
 _SKIPPED_RUN = (
     "echo 'Skipped: the tests already passed on these exact files and tool versions.'"
-)
-_HEREDOC_BODY = re.compile(
-    r"(?P<op><<(?P<dash>-)?\s*(?P<escape>\\?)(?P<quote>['\"]?)(?P<word>\w+)(?P=quote))"
-    r"(?P<rest>[^\n]*\n).*?^(?(dash)\t*)(?P=word)$",
-    re.DOTALL | re.MULTILINE,
 )
 _UNPARSED_RUN = "\0unparsed"
 _UNPARSED_NOTE = "The test run was not counted: the shell line did not parse (for example, an unclosed parenthesis). Run the test command alone."
@@ -94,49 +90,9 @@ class _Gate(TypedDict):
     match: NotRequired[_Match]
 
 
-def _shell_nodes(line: str) -> list[Any] | None:
-    """Return the bashlex nodes of a shell line, or None where it does not parse.
-
-    Where the line does not parse as it is, the literal body of each heredoc whose delimiter is quoted is left out, and the result counts only where each such delimiter ends its word and starts a heredoc redirect, and the rest of its line holds no quote, backtick, `$(` or line continuation.
-    """
-    import bashlex  # type: ignore[import-untyped]
-    import bashlex.ast  # type: ignore[import-untyped]
-    import bashlex.errors  # type: ignore[import-untyped]
-
-    try:
-        return cast("list[Any]", bashlex.parse(line))
-    except (bashlex.errors.ParsingError, IndexError):
-        pass
-    text, rewritten, end = "", set(), 0
-    for m in _HEREDOC_BODY.finditer(line):
-        if m["escape"] or m["quote"]:
-            if not re.match(r"[\s;&|<>()]", m["rest"]) or re.search(
-                r"['\"`]|\$\(|\\\n", m["rest"]
-            ):
-                return None
-            text += line[end : m.start()]
-            rewritten.add(len(text))
-            text += f"<<{m['word']}{m['rest']}{m['word']}"
-            end = m.end()
-    try:
-        nodes = bashlex.parse(text + line[end:]) if rewritten else None
-    except (bashlex.errors.ParsingError, IndexError):
-        return None
-    redirects: set[int] = set()
-
-    class Collect(bashlex.ast.nodevisitor):  # type: ignore[misc]
-        def visitnode(self, n: Any) -> None:
-            if n.kind == "redirect" and n.type == "<<":
-                redirects.add(n.pos[0])
-
-    for node in nodes or []:
-        Collect().visit(node)
-    return cast("list[Any]", nodes) if nodes and rewritten <= redirects else None
-
-
 def _parse(command: str) -> list[ParsedCommand] | None:
     """Return the commands of a shell line, or None where it does not parse."""
-    nodes = _shell_nodes(command)
+    nodes = shell_nodes(command)
     return None if nodes is None else extract_commands(nodes)
 
 
@@ -407,7 +363,7 @@ def _is_operator(node: Any, *ops: str) -> bool:
 
 def _echoed_step_start(line: str, separator: int) -> int | None:
     """Return where the step before the `; echo` at ``separator`` starts, or None unless that step is one simple command that only `;`, a newline or `<setup> ... &&` steps separate from earlier steps, where each setup command is in ``_SILENT_SETUP`` with no redirect or substitution. Where steps follow the echo, only setup steps may come before the run."""
-    if (nodes := _shell_nodes(line)) is None:
+    if (nodes := shell_nodes(line)) is None:
         return None
     parts: list[Any] = []
     for node in nodes:
@@ -768,7 +724,7 @@ def _removed_earlier(
 
 def _and_chain(command: str, count: int) -> list[Any] | None:
     """Return the bashlex nodes of the line's first ``count`` simple commands, or None unless `&&` alone joins them."""
-    nodes = _shell_nodes(command)
+    nodes = shell_nodes(command)
     if nodes is None or len(nodes) != 1:
         return None
     parts = nodes[0].parts if nodes[0].kind == "list" else [nodes[0]]
@@ -785,7 +741,7 @@ def _and_chain(command: str, count: int) -> list[Any] | None:
 
 def _kinds(node: Any) -> set[str]:
     """Return the kinds of the bashlex node and of every node inside it, leaving out a `$(cat <<EOF ...)` substitution, which only prints its heredoc."""
-    import bashlex.ast
+    import bashlex.ast  # type: ignore[import-untyped]
 
     kinds: set[str] = set()
 
@@ -1004,7 +960,7 @@ class CommitGuard(HooksPlugin):
             return None
         named = r"\s+".join(map(re.escape, gate.command))
         if not re.search(
-            rf"(?<![\w-]){named}(?![\w-])", _HEREDOC_BODY.sub(r"\g<op>\g<rest>", line)
+            rf"(?<![\w-]){named}(?![\w-])", HEREDOC_BODY.sub(r"\g<op>\g<rest>", line)
         ):
             return None
         ReceiptStore().record(repo[0], tree_fingerprint(repo[0]), _UNPARSED_RUN)

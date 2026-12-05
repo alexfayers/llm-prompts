@@ -11,8 +11,9 @@ from cline_hooks.core.vocabulary import PluginScope
 from cline_hooks.handlers.search_scope import effective_cwd
 
 from ..prompt_lint import lint_text
-from .commit_guard import _HEREDOC_BODY, _parse
+from .commit_guard import _parse
 from .gate import guards_active
+from .shell.nodes import HEREDOC_BODY
 
 if TYPE_CHECKING:
     import logging
@@ -78,7 +79,7 @@ def _heredoc_bodies(line: str) -> list[str]:
     """Return the body of each heredoc in the shell line."""
     return [
         m[0].removeprefix(m["op"] + m["rest"]).removesuffix(m["word"])
-        for m in _HEREDOC_BODY.finditer(line)
+        for m in HEREDOC_BODY.finditer(line)
     ]
 
 
