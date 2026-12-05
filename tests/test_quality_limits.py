@@ -83,6 +83,11 @@ def test_flags_a_long_committed_file_only_when_the_change_grows_it(
     findings = limit_findings(repo)
 
     assert any("a.py: file has" in line for line in findings) is flagged
+    if flagged:
+        assert (
+            "a.py: file has 9 lines, over the limit of 5,"
+            " and the change grew it from 8 to 9 non-import statements"
+        ) in findings
 
 
 def test_skips_a_long_python_file_that_gains_only_imports_and_wrapped_lines(
