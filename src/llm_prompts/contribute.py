@@ -881,12 +881,6 @@ def first_stderr_line(error: subprocess.CalledProcessError) -> str:
     return stderr.strip().split("\n")[0]
 
 
-def pr_title_body(repo: Path, number: int) -> tuple[str, str]:
-    """Return the title and body of PR ``number``."""
-    view = _pr_view(repo, number, "title,body")
-    return view["title"] or "", view["body"] or ""
-
-
 def edit_pr(repo: Path, number: int, title: str, body: str) -> None:
     """Replace the title and body of PR ``number``."""
     if _gh_installed():
