@@ -209,6 +209,7 @@ class TestSourcesUseToolVariables:
         assert absent not in output
 
 
+@pytest.mark.real_prompts
 class TestDelegationModelOptionsArePiOnly:
     SHARED = Path(__file__).parent.parent / "src/llm_prompts/prompts/shared"
     SOURCES = ("rules/delegation.md", "agents/reasoner.md")

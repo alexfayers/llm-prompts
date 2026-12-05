@@ -12,7 +12,7 @@ pi_extra_variants: terra-low,terra-medium,terra-high,luna-medium,luna-high
 color: blue
 ---
 
-{% set HS = AGENT == "pi" and TOOL_AGENT == "delegate_agent" %}
+{% from "shared/includes/team-vars.md" import HS with context %}
 {% set REPORT_TO = "in your final reply" if AGENT == "pi" else "to `coordinator`" %}
 {% set CONTRACT_SOURCE = "your spawn prompt" if AGENT == "pi" else "`TaskGet` or your spawn prompt" %}
 You are a mechanical execution teammate.
