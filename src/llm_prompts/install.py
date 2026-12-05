@@ -53,6 +53,7 @@ from .mcp import (
 from .overlay_merge import merge_agent_text, merged_seed_text
 from .prompt_lint import CHECKS
 from .render_template import (
+    CLAUDE_CODE_PATHS,
     _read_text,
     _scoped_paths,
     clear_read_cache,
@@ -918,14 +919,16 @@ class _OpencodeAgent(_CodexAgent):
 class _ClaudeAgent(_CodexAgent):
     """Claude Code agent that joins its always-loaded rules into one file.
 
-    Rules scoped with ``paths`` stay separate files, so Claude Code keeps
-    loading them only for matching files.
+    Rules scoped with ``paths`` or ``claude_code_paths`` stay separate files,
+    so Claude Code keeps loading them only for matching files.
     """
 
     AGENTS_MD: ClassVar[str] = "llm-prompts.md"
 
     def joins_rule(self, src: Path) -> bool:
-        return not _scoped_paths(parse_frontmatter(_read_text(src))[1])
+        return not _scoped_paths(
+            parse_frontmatter(_read_text(src))[1], CLAUDE_CODE_PATHS
+        )
 
     def _previous_files(
         self, previous_manifest: "dict[str, AgentManifest] | None"
@@ -2139,6 +2142,7 @@ def _apply_variant_frontmatter(
     model_value: str = "",
     effort_value: str = "",
     note: str = "",
+    main: str = "",
 ) -> str:
     """Rewrite a template's frontmatter for one generated model/effort variant.
 
@@ -2146,7 +2150,8 @@ def _apply_variant_frontmatter(
     effort]`` suffix (``[model, thinking off]`` when ``effort_value`` is ``off``)
     to ``description``, and adds ``model``/``effort`` keys.
     A ``note`` replaces the suffix, keeps the bare ``stem`` name and sets no
-    ``model`` or ``effort``.
+    ``model`` or ``effort``. A ``main`` replaces the description with a pointer
+    to that variant, so only one variant of a role carries the full text.
     All other frontmatter keys and the body are carried verbatim. A block-scalar
     (``>-``, ``|-``, etc.) description gets the suffix as a trailing continuation
     line, folded into the value by the YAML parser, rather than appended onto
@@ -2160,6 +2165,7 @@ def _apply_variant_frontmatter(
         model_value: Value to emit as the ``model`` key.
         effort_value: Value to emit as the ``effort`` key; defaults to ``effort``.
         note: Description suffix of a role spawned by name instead.
+        main: Name of the variant that carries the role's full description.
 
     Returns:
         Content with the variant's frontmatter applied.
@@ -2183,7 +2189,11 @@ def _apply_variant_frontmatter(
             lines.append(f"{description_indent}{suffix}")
             in_description_block = False
 
+    skip_description_block = False
     for line in frontmatter_lines:
+        if skip_description_block and (not line.strip() or line[:1] in (" ", "\t")):
+            continue
+        skip_description_block = False
         if in_description_block and (not line.strip() or line[:1] in (" ", "\t")):
             lines.append(line)
             if line.strip():
@@ -2194,6 +2204,9 @@ def _apply_variant_frontmatter(
         key = line.partition(": ")[0].strip()
         if key == "name":
             lines.append(f"name: {stem if note else f'{stem}-{model}-{effort}'}")
+        elif key == "description" and main:
+            lines.append(f"description: Same role as {main}. {suffix}")
+            skip_description_block = True
         elif key == "description":
             value = line.partition(": ")[2].strip()
             if re.fullmatch(r"[>|][+-]?", value):
@@ -2372,9 +2385,10 @@ def _expand_agent_variants(
                 spec.effort,
                 spec.model_value,
                 spec.effort_value,
+                main=f"{stem}-{specs[0].model}-{specs[0].effort}" if i else "",
             ),
         )
-        for spec in specs
+        for i, spec in enumerate(specs)
     ]
 
 

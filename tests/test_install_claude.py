@@ -76,6 +76,32 @@ class TestClaudeRulesJoin:
             .startswith("---\npaths:")
         )
 
+    def test_claude_code_paths_scopes_a_rule_only_for_claude(
+        self, tmp_path: Path
+    ) -> None:
+        agent = self._build(tmp_path)
+        _make_rule(
+            agent.root_dir / "shared" / "rules",
+            "build.md",
+            "---\nload_when: build-tool\nclaude_code_paths: '**/Config'\n---\n\n"
+            "# build\n\nbuild body\n",
+        )
+
+        installed = agent.install_rules(
+            shared_src=agent.root_dir / "shared" / "rules",
+            overlay_srcs=[],
+            overlay_agent_srcs=[],
+        )
+
+        rules_dir = agent.dest_dir("rules")
+        assert "build body" not in (rules_dir / "llm-prompts.md").read_text("utf-8")
+        assert "build.md" in installed
+        assert (
+            (rules_dir / "build.md")
+            .read_text("utf-8")
+            .startswith('---\npaths:\n  - "**/Config"\n---')
+        )
+
 
 def _owning(*paths: Path) -> dict[str, Any]:
     return {"claude-code": {"files": [str(p) for p in paths]}}
