@@ -35,8 +35,10 @@ if TYPE_CHECKING:
 TEST_COMMAND_ENV = "PI_CONTEXT_TEST_CMD"
 _PROMPTS = Path(__file__).parent.parent / "prompts"
 _UNCHAINED = re.compile(r";|\||\n|(?<![&<>])&(?![&>])")
-_ECHOED_EXIT = re.compile(r";\s*echo\s+(\w+)(=| +)\$\?\s*$")
+_ECHOED_EXIT = re.compile(r";\s*echo\s+(\w+)(=| +)\$\?\s*(?=$|[;\n])")
 _READ_ONLY_AFTER_TEST = frozenset({"echo", "printf", "true", "pwd", "ls", "cat"})
+_SILENT_SETUP = frozenset({"cd", "rm", "mkdir", "touch"})
+_BOTH_STREAMS = re.compile(r"&>|(?<![02-9&])>\s*[^&\s]+\s+2>&1")
 _TIMEOUT_VALUE_OPTIONS = frozenset({"-k", "--kill-after", "-s", "--signal"})
 _ENV_FLAGS = frozenset({"-i", "--ignore-environment"})
 _ENV_VALUE_OPTIONS = frozenset({"-u", "--unset"})
@@ -375,23 +377,19 @@ def _just_with_uv_run(words: list[str]) -> bool:
 def _decided(
     commands: list[ParsedCommand], line: str, tool_result: str | None, *, started: bool
 ) -> list[int]:
-    """Return the indexes of the unpiped steps whose result decides the shell call: the last step, every step joined by `&&` that only read-only steps writing no file follow, or the only simple command after the last `;` or newline, redirected to a file and followed by `; echo <name>=$?` or `; echo <name> $?`, whose last such line in the result shows 0, unchecked where the call has only started."""
+    """Return the indexes of the unpiped steps whose result decides the shell call: the last step, every step joined by `&&` that only read-only steps writing no file follow, or the only simple command after the last `;` or newline before the first `; echo <name>=$?` or `; echo <name> $?`, redirected to a file, whose such line in the result shows 0, unchecked where the call has only started. That line is the last one, or the first one where more steps follow the echo, and those steps do not count against the run when the run sends both streams to a file."""
     steps = [index for index, cmd in enumerate(commands) if cmd.name != "cd"]
     echoed = _ECHOED_EXIT.search(line)
+    end = len(commands)
     if steps and echoed:
-        start = _echoed_step_start(line)
-        steps = [
-            index
-            for index in steps
-            if start is not None and commands[index].name_end > start
-        ]
-        codes = re.findall(
-            rf"^{echoed[1]}{echoed[2][0]}(\d+)$", tool_result or "", re.MULTILINE
-        )
-        if (
-            len(steps) != 2
-            or not commands[steps[0]].redirect_outputs
-            or not (started or codes[-1:] == ["0"])
+        start = _echoed_step_start(line, echoed.start())
+        steps = [i for i in steps if start is not None and commands[i].name_end > start]
+        if len(steps) < 2 or not commands[steps[0]].redirect_outputs:
+            return []
+        later = (end := steps[1] + 1) < len(commands)
+        codes = re.findall(rf"(?m)^{echoed[1]}{echoed[2][0]}(\d+)$", tool_result or "")
+        if (later and not _BOTH_STREAMS.search(line[start : echoed.start()])) or (
+            not started and (codes[:1] if later else codes[-1:]) != ["0"]
         ):
             return []
         steps = steps[:1]
@@ -405,7 +403,7 @@ def _decided(
         and not any(
             later.name not in _READ_ONLY_AFTER_TEST
             or any(target != "/dev/null" for target in later.redirect_outputs)
-            for later in commands[index + 1 :]
+            for later in commands[index + 1 : end]
         )
     ]
 
@@ -415,30 +413,32 @@ def _is_operator(node: Any, *ops: str) -> bool:
     return node is not None and node.kind == "operator" and node.op in ops
 
 
-def _echoed_step_start(line: str) -> int | None:
-    """Return where the step before the line's last `; echo` starts, or None unless that step is one simple command that only `;`, a newline or `cd <dir> &&` steps separate from earlier steps."""
-    nodes = _shell_nodes(line)
-    if nodes is None:
+def _echoed_step_start(line: str, separator: int) -> int | None:
+    """Return where the step before the `; echo` at ``separator`` starts, or None unless that step is one simple command that only `;`, a newline or `<setup> ... &&` steps separate from earlier steps, where each setup command is in ``_SILENT_SETUP`` with no redirect or substitution. Where steps follow the echo, only setup steps may come before the run."""
+    if (nodes := _shell_nodes(line)) is None:
         return None
     parts: list[Any] = []
     for node in nodes:
         parts += [None, *(node.parts if node.kind == "list" else [node])]
-    before = len(parts) - 4
+    starts = [-1 if part is None else part.pos[0] for part in parts]
+    echo = next((i for i, pos in enumerate(starts) if pos > separator), len(parts))
+    before = echo - 3
     while (
         before > 1
         and _is_operator(parts[before], "&&")
-        and parts[before - 1] is not None
-        and parts[before - 1].kind == "command"
-        and getattr(parts[before - 1].parts[0], "word", None) == "cd"
+        and getattr(parts[before - 1], "kind", None) == "command"
+        and getattr(parts[before - 1].parts[0], "word", None) in _SILENT_SETUP
+        and not re.search(r"[<>`]|\$\(", line[slice(*parts[before - 1].pos)])
     ):
         before -= 2
     if before < 0 or not all(
         part is None or _is_operator(part, ";", "\n")
-        for part in (parts[before], parts[-2])
+        for part in (parts[before], parts[echo - 1])
     ):
         return None
-    step = parts[-3]
-    return step.pos[0] if step is not None and step.kind == "command" else None
+    step = parts[echo - 2]
+    alone = not before or echo + 1 == len(parts)
+    return step.pos[0] if alone and getattr(step, "kind", None) == "command" else None
 
 
 def _step(
@@ -1171,7 +1171,7 @@ class CommitGuard(HooksPlugin):
                     else ""
                 )
                 return HookResult(
-                    block=f"MUST run {gate.label} and see it pass on the current files before git {verb}. A run counts with a prefix such as `cd <dir> &&` or `timeout`, or redirected to a file. A prefix of `env` with only `-i`, `-u <name>` or `<name>=<value>` counts too, as does an earlier `unset` step. It also counts redirected and followed by `; echo rc=$?` or `; echo rc $?` where the tool result shows `rc=0` or `rc 0`, or followed by `&& echo`, `printf`, `true`, `pwd`, `ls` or `cat` writing to no file except /dev/null. It doesn't count when piped or followed by anything else.{unparsed}"
+                    block=f"MUST run {gate.label} and see it pass on the current files before git {verb}. A run counts with a prefix such as `cd <dir> &&` or `timeout`, or redirected to a file. A prefix of `env` with only `-i`, `-u <name>` or `<name>=<value>` counts too. It also counts redirected and followed by `; echo rc=$?` or `; echo rc $?`, after any `cd`, `rm`, `mkdir` or `touch` steps joined by `&&` and with any later steps, where the tool result shows `rc=0` or `rc 0`, or followed by `&& echo`, `printf`, `true`, `pwd`, `ls` or `cat` writing to no file except /dev/null. Later steps after the echo count only when nothing but `&&`-joined `cd`, `rm`, `mkdir` or `touch` steps come before the run, and the run sends both stdout and stderr to a file. It doesn't count when piped or followed by anything else.{unparsed}"
                 )
         return None
 
