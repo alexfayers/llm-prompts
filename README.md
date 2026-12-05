@@ -110,7 +110,7 @@
 | src/llm\_prompts/skill\_injection.py                                     |       37 |        2 |     95% |    32, 37 |
 | src/llm\_prompts/squash\_subject.py                                      |        6 |        0 |    100% |           |
 | src/llm\_prompts/telemetry.py                                            |      204 |        2 |     99% |   504-505 |
-| src/llm\_prompts/telemetry\_core.py                                      |      335 |       13 |     96% |78-79, 87-88, 227, 308-309, 496-497, 535-537, 620 |
+| src/llm\_prompts/telemetry\_core.py                                      |      335 |       13 |     96% |78-79, 87-88, 227, 308-309, 496-497, 535-537, 619 |
 | src/llm\_prompts/tool\_paths.py                                          |       26 |        0 |    100% |           |
 | src/llm\_prompts/tool\_settings.py                                       |      183 |        4 |     98% |99, 104, 155, 225 |
 | src/llm\_prompts/watch/\_\_init\_\_.py                                   |        0 |        0 |    100% |           |
