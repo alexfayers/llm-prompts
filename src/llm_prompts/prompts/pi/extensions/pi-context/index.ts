@@ -16,7 +16,7 @@ import { registerReply } from "./reply.ts";
 import { registerForkPicker } from "./transcript-view.ts";
 import { pruneKept } from "./usage-sessions.ts";
 import { childGuard, isTeam, readHandshake, registerDelegateRules, registerInlineGuard, registerOrchestrator } from "./roles.ts";
-import { workNote } from "../work.ts";
+import { workFull, workNote } from "../work.ts";
 import { branchOf } from "./branch.ts";
 
 export default function (pi: ExtensionAPI) {
@@ -47,7 +47,7 @@ export default function (pi: ExtensionAPI) {
 		registerBackgroundHooks(pi, background);
 		let session: ExtensionContext | undefined;
 		const afk = registerAfkState(pi, getAgentDir(), (ctx) => afkOn(branchOf(ctx.sessionManager)));
-		background.capacity = { limit: () => maxLive(), workNote: () => (session ? workNote(session) : ""), afk: () => afk() };
+		background.capacity = { limit: () => maxLive(), workNote: () => (session ? workNote(session) : ""), afk: () => afk(), workFull: () => (session ? workFull(session) : false) };
 		registerOrchestrator(pi);
 		registerInlineGuard(pi);
 		pi.on("session_start", (_event, ctx) => {

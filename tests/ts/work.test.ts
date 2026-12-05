@@ -70,6 +70,7 @@ describe("work", () => {
 		await work({ action: "add", key: "c", text: "fix c" });
 		await assert.rejects(work({ action: "start", key: "b" }), /cap/);
 		assert.match(await work({ action: "wait", key: "a" }), /waiting on the user: a\. Next queued: b/);
+		assert.match(await work({ action: "wait", key: "a", on: "pr" }), /^waiting on CI, review or merge: a\./);
 		await work({ action: "start", key: "b" });
 		assert.deepEqual(lastWidget(), ["Work \u00b7 1/1", " doing    b", " queued   c", " waiting  a"]);
 		assert.equal(await work({ action: "start", key: "a" }), "We're already working on 1 things: b. I've queued a and will start it when one finishes.");
@@ -200,10 +201,12 @@ describe("work", () => {
 		assert.match((await ext.fire("before_agent_start", { prompt: "hi" }, next))?.message.content, /doing a/);
 	});
 
-	test("workNote gives the doing count, the cap and the queued asks", async () => {
+	test("workNote gives the doing count, the cap and the queued asks, and workFull says when the cap is reached", async () => {
 		const { ext, work, ctx } = await load(1);
 		assert.equal(ext.module.workNote(ctx), "");
+		assert.equal(ext.module.workFull(ctx), false);
 		await work({ action: "add", key: "a", text: "fix a" });
+		assert.equal(ext.module.workFull(ctx), true);
 		await work({ action: "add", key: "b", text: "fix b" });
 		assert.equal(ext.module.workNote(ctx), "[work: 1/1 | queued: b | stale: a (no live fork or process on it)]");
 	});

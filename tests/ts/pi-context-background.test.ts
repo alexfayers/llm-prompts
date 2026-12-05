@@ -86,13 +86,12 @@ describe("Background", () => {
 		assert.equal(background.digestMessage()?.content, "[fork b done] ref rc\n0 forks still running. [slots: 1 free]");
 	});
 
-	test("while AFK is on, the slots note tells main to staff open work", () => {
-		background.capacity = { limit: () => 4, afk: () => true };
-		finishHeld(ctx(), "a", done(), "OUTCOME done ref:rc");
-		assert.equal(background.digestMessage()?.content, "[fork a done] ref rc\n1 fork still running. [slots: 3 free: staff open work per the afk skill]");
-		background.capacity = { limit: () => 0, afk: () => true };
-		finishHeld(ctx(), "b", done(), "OUTCOME done ref:rc");
-		assert.equal(background.digestMessage()?.content, "[fork b done] ref rc\n0 forks still running. [slots: 0 free]");
+	test("while AFK is on, the slots note tells main to staff open work, or at the work cap to free asks that wait on CI", () => {
+		const note = (name: string, capacity: typeof background.capacity) => ((background.capacity = capacity), registry.get(name) ?? registry.start(run(name)), finishHeld(ctx(), name, done(), "OUTCOME done ref:rc"), background.digestMessage()?.content);
+		assert.equal(note("a", { limit: () => 4, afk: () => true }), "[fork a done] ref rc\n1 fork still running. [slots: 3 free: staff open work per the afk skill]");
+		assert.equal(note("b", { limit: () => 0, afk: () => true }), "[fork b done] ref rc\n0 forks still running. [slots: 0 free]");
+		const full = "[slots: 4 free, work full: `work wait` with on pr each ask whose fork finished and whose PR only waits on CI, review or merge]";
+		assert.equal(note("c", { limit: () => 4, afk: () => true, workFull: () => true }), `[fork c done] ref rc\n0 forks still running. ${full}`);
 	});
 
 	test("AFK is on from a read of the afk skill until the user says they are back", () => {

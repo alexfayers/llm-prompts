@@ -31,15 +31,17 @@ const withForks = async (forks: object[], run: () => Promise<unknown>) => {
 describe("status shortcuts", () => {
 	useEnv({ PI_CONTEXT_CHILD: undefined });
 
-	test("status shows git, the work count, and the doing, queued and waiting asks with the pinned asks", async () => {
+	test("status shows git, the work count, and the doing, queued and waiting asks, with only the asks that wait on the user beside the pinned asks", async () => {
 		const { ext, ctx, track, shown } = await load({ asks: ["ok to push?"] });
 		await track({ action: "add", key: "a", text: "fix a" });
 		await track({ action: "add", key: "d", text: "pick d" });
 		await track({ action: "wait", key: "d" });
+		await track({ action: "add", key: "e", text: "ship e" });
+		await track({ action: "wait", key: "e", on: "pr" });
 		await track({ action: "add", key: "b", text: "fix b" });
 		await track({ action: "add", key: "c", text: "fix c" });
 		await ext.fire("input", { text: "status", source: "interactive" }, ctx);
-		assert.equal(shown(), "git: main [ahead 2, behind 1], 2 dirty\nwork 2/2\ndoing:\n  a: fix a\n  b: fix b\nqueued:\n  c: fix c\nwaiting on you:\n  d: pick d\n  ask a1: ok to push?");
+		assert.equal(shown(), "git: main [ahead 2, behind 1], 2 dirty\nwork 2/2\ndoing:\n  a: fix a\n  b: fix b\nqueued:\n  c: fix c\nwaiting on you:\n  d: pick d\n  ask a1: ok to push?\nwaiting on CI, review or merge:\n  e: ship e");
 		assert.deepEqual(ext.pi.sent, []);
 	});
 
