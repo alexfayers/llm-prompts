@@ -99,6 +99,17 @@ def test_skips_a_long_python_file_that_gains_only_imports_and_wrapped_lines(
     assert not any("a.py: file has" in line for line in limit_findings(repo))
 
 
+def test_skips_a_long_file_the_repo_marks_generated(
+    isolated_config_dir: Path, tmp_path: Path
+) -> None:
+    (isolated_config_dir / "config.toml").write_text(CONFIG, encoding="utf-8")
+    repo = _repo(tmp_path / "r")
+    (repo / ".gitattributes").write_text("b.js linguist-generated\n", encoding="utf-8")
+    (repo / "b.js").write_text("x;\n" * 9, encoding="utf-8")
+
+    assert not any("b.js" in line for line in limit_findings(repo))
+
+
 def _commit(repo: Path) -> None:
     subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
     subprocess.run(
