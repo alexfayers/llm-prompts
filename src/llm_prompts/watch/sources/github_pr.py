@@ -412,7 +412,12 @@ class GithubPrSource(CachedRest):
                 ci = "approval"
         return {
             "state": pull["state"].upper(),
-            "merged": str(pull["merged"]).lower(),
+            "merged": str(
+                (base := pull.get("base") or {}).get("ref")
+                == (base.get("repo") or {}).get("default_branch", base.get("ref"))
+                and bool(pull["merged"])
+            ).lower(),
+            "base": base.get("ref", ""),
             "head": sha,
             "approved": str(_approved(reviews)).lower(),
             "reviews": ",".join(sorted(f"{r['id']}:{r['state']}" for r in reviews)),
