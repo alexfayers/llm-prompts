@@ -32,7 +32,7 @@ Every claim MUST be verified against available sources: memory, source code, tas
 Where information is unavailable, MUST ask the user rather than fill in plausible-sounding details. Applies especially to names, statuses, roadmap items, and technical details.
 
 **MUST NOT fabricate a CLI command, subcommand,
-or flag that "sounds right" by pattern-matching against real tools you've used (e.g. inventing `<tool> show git-status` because `<tool> show` and `git status` both exist).**
+or flag that "sounds right" by pattern-matching against real tools you've used.** For example, MUST NOT invent `<tool> show git-status` because `<tool> show` and `git status` both exist.
 MUST state a command exists only if verified: read its `--help` output, its source/docs, or seen it run this session.
 Where unsure, say so and check (`--help`, docs, or ask) - MUST NOT present an unverified guess as a working command.
 

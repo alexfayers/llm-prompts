@@ -23,6 +23,6 @@ Call memory tools (`read_graph`, `search_all_projects`, `search_nodes`, etc.) di
 ordinary tools in your catalog{% endif %}.
 Do NOT run a tool-discovery step first (e.g. `list_mcp_resources`,
 listing servers).{% if AGENT != "pi" %} Only if your harness hides tool schemas behind an explicit `ToolSearch`/deferred-tools step (Claude Code), pre-load once with `select:SendMessage,TaskStop`,
-appending the tool names from the tool-usage startup block if present - every deferred tool the session will reliably need goes in this one call. Otherwise just call the tools.{% endif +%}
+appending the tool names from the tool-usage startup block if present. Every deferred tool the session will reliably need goes in this one call. Otherwise just call the tools.{% endif +%}
 
 MUST follow `rules/anti-yap.md` in every message this session.

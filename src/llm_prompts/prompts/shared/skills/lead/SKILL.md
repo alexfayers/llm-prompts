@@ -14,8 +14,8 @@ description: Run a pipeline of delegates that each own one change from request t
 
 ## Owners
 
-- MUST start one owner delegate per issue or change{% if AGENT == "pi" %}: a `fork` `team` with `branch` and `base`,
-  so its writers land on that branch and it pushes it{% else %}, one that can start its own delegates,
+- MUST start one owner delegate per issue or change.{% if AGENT == "pi" %} Each is a `fork` `team` with `branch` and `base`,
+  so its writers land on that branch and it pushes it{% else %} Each can start its own delegates,
   with each writer in its own worktree or the repo's isolated workspace mechanism{% endif %}.
 - Each owner task MUST be self-contained: the issue, the branch, the repo's test command, that it may push and open the PR, and that it follows the `lead` skill's Owners section.
 - The lead MUST only start the owner and read its one-line result. MUST NOT run the change's review, scan, tests, push, PR or merge steps itself.

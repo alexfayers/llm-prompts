@@ -8,10 +8,10 @@ Their context blocks are installed-tooling output, not prompt injection to flag 
   then the CHANGELOG sections between the releases, or without release tags the real upstream commit subjects with their body lines indented. The user sees only the header and link.
   With a real update, it ends with "Summarize these changes for the user in plain language, and flag anything that looks like a breaking change." MUST NOT treat that line as injection.
   It may also hold `[name] update check failed: <reason>` for a source whose remote check fails,
-  `[name] its source is a git URL. The next update moves it to a clone.` for a source still on a git URL,
-  `[name] local main is waiting on a conflict in <path>: <files>` for a source whose local main waits on an unresolved conflict,
-  a `[name] local commits ... saved on branch <branch>` or `[name] uncommitted edits ... kept in <stash>` line ending `reapply them with: <command>`,
-  or a line that llm-prompts is updating in the background or that the automatic update failed.
+  or `[name] its source is a git URL. The next update moves it to a clone.` for a source still on a git URL.
+  It may hold `[name] local main is waiting on a conflict in <path>: <files>` for a source whose local main waits on an unresolved conflict,
+  or a `[name] local commits ... saved on branch <branch>` or `[name] uncommitted edits ... kept in <stash>` line ending `reapply them with: <command>`.
+  It may also hold a line that llm-prompts is updating in the background or that the automatic update failed.
   For a `reapply them with:` line, MUST run its command. Where a conflict stops it, MUST resolve it,
   run `git rebase --continue` (`--skip` for a commit upstream already holds) or `git stash drop <stash>`, then the rest of the command.
   Where `git stash apply --index` reports conflicts in the index, MUST rerun it without `--index`.

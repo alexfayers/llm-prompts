@@ -48,7 +48,7 @@ Before each push, PR creation or PR update, you MUST use the `pr-review` skill o
 {% endif %}
 
 Where a `HANDOFF.md` is present in the workspace at session start, or the user points you at a handoff doc (their own or another agent's),
-you **MUST** use the `pickup` skill before doing anything else with it - including before reading it in full or deciding it is stale.
+you **MUST** use the `pickup` skill before doing anything else with it. This includes before reading it in full or deciding it is stale.
 MUST NOT re-verify claims the handoff or memory already states as fact.
 
 ## AFK

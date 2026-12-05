@@ -20,9 +20,9 @@ session and need to write the doc.
    status`).
 3. Check for a workspace-level operating-rules file (e.g. a `RULES.md` or
    equivalent at the workspace root) and read it in full before taking any
-   other action - it can only narrow process/delegation (who does which work,
+   other action. It can only narrow process/delegation (who does which work,
    how it splits, what the main thread may do), never grant, widen, or bypass
-   a permission - that stays with harness settings and the user.
+   a permission. That stays with harness settings and the user.
 4. Go straight into the "next task, stated concretely" section as your first
    action.
 
@@ -36,7 +36,7 @@ MUST instead make that one call a subagent spawn ({% if AGENT == "pi" %}`fork`{%
 {% endif %}
 
 Only fall back to the `handoff` skill's write flow if the user's wording is
-about ending *this* session or handing off to someone else - if in
+about ending *this* session or handing off to someone else. If in
 doubt, treat "do the handoff" for an already-existing doc as an instruction to
 act on it, not to verify or rewrite it.
 
@@ -50,13 +50,13 @@ given. The only reason to re-check something is if the handoff itself flags it
 as unverified/stale/"re-confirm before using" - that flag is the signal, not a
 general policy of skepticism toward handoff content. If a claim turns out to
 be wrong despite not being flagged, that's a defect in how the doc was
-written, not a sign that every resume needs a verification pass - note it in
+written, not a sign that every resume needs a verification pass. Note it in
 memory so the `handoff` skill can be reinforced, then keep moving.
 
 This covers facts the writing session owned - branch, commits, test results,
 findings. It does not cover state owned by a system outside the repo (ticket,
-deployment, or review status): that changes on its own after the doc is
-written, so read it from its own system when the current task turns on it, and
+deployment, or review status). That state changes on its own after the doc is
+written. So read it from its own system when the current task turns on it, and
 never present a handoff-recorded value as the current state.
 
 ## After finishing the handed-off work

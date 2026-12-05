@@ -514,6 +514,48 @@ class TestIterArtifactsDispatch:
                 [(("hedge", "semicolon"), (3, 5))],
             ),
             (" ".join(["word"] * MAX_SENTENCE_WORDS) + ".\n", []),
+            (
+                " ".join(["word"] * MAX_SENTENCE_WORDS)
+                + '{% if "a" %}word{% endif %}.\n',
+                [(("long-sentence",), (3,))],
+            ),
+            (
+                " ".join(["word"] * MAX_SENTENCE_WORDS)
+                + "\nand one more.\nNext sentence.\n",
+                [(("long-sentence",), (3,))],
+            ),
+            ("Short one.\n" + " ".join(["word"] * MAX_SENTENCE_WORDS) + ".\n", []),
+            ("- " + " ".join(["word"] * MAX_SENTENCE_WORDS) + "\n- more\n", []),
+            (" ".join(["word"] * MAX_SENTENCE_WORDS) + "\n\nmore.\n", []),
+            (" ".join(["word"] * MAX_SENTENCE_WORDS) + "\n# Heading\n", []),
+            (
+                " ".join(["word"] * (MAX_SENTENCE_WORDS // 2 + 1))
+                + ' "Stop. Now"\n'
+                + " ".join(["word"] * (MAX_SENTENCE_WORDS // 2 + 1))
+                + ".\n",
+                [(("long-sentence",), (3,))],
+            ),
+            *(
+                (
+                    " ".join(["word"] * (MAX_SENTENCE_WORDS // 2 + 1))
+                    + gap
+                    + " ".join(["word"] * (MAX_SENTENCE_WORDS // 2 + 1))
+                    + ".\n",
+                    [(("long-sentence",), (3,))],
+                )
+                for gap in (' {% if "a. b" %}x{% endif %} ', " e.g.\n", " E.g. ")
+            ),
+            *(
+                (
+                    opener
+                    + " ".join(["word"] * (MAX_SENTENCE_WORDS // 2 + 1))
+                    + closer
+                    + " ".join(["word"] * (MAX_SENTENCE_WORDS // 2 + 1))
+                    + ".\n",
+                    [],
+                )
+                for opener, closer in (("**", ".** "), ("[", ".](https://x.test) "))
+            ),
             ("Use the `a; b` form.\n", []),
             ('Never say "maybe" here.\n', []),
             ("```\na; b\n```\n", []),
@@ -538,6 +580,67 @@ class TestIterArtifactsDispatch:
         assert [
             (v.names, v.lines) for v in result.violations if v.metric == PROMPT_LINT
         ] == expected
+
+    def test_sentence_repeated_in_another_file_is_flagged(self, tmp_path: Path) -> None:
+        _make_prompts_tree(tmp_path)
+        sentence = "Run the full suite before every commit and push it."
+        _write(
+            tmp_path / "shared" / "rules" / "other.md",
+            f"# Other\n\n{sentence}\n",
+        )
+        source = tmp_path / "shared" / "rules" / "shared-rule.md"
+
+        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+            result = check_source(
+                source,
+                f"# Shared rule\n\nFirst.\n{sentence.replace(' push', chr(10) + 'push')}\n",
+                targets=("claude-code",),
+            )
+
+        assert [
+            (v.names, v.lines) for v in result.violations if v.metric == PROMPT_LINT
+        ] == [(("repeated-sentence",), (4,))]
+
+    @pytest.mark.parametrize(
+        ("other", "text"),
+        [
+            ("other.md", "Run the suite."),
+            ("other.md", "Run the `just` suite before every `git` commit."),
+        ],
+    )
+    def test_short_or_per_agent_repeat_is_allowed(
+        self, tmp_path: Path, other: str, text: str
+    ) -> None:
+        _make_prompts_tree(tmp_path)
+        rules = tmp_path / "shared" / "rules"
+        _write(rules / other, f"# Other\n\n{text}\n")
+
+        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+            result = check_source(
+                rules / "shared-rule.md",
+                f"# Shared rule\n\n{text}\n",
+                targets=("claude-code",),
+            )
+
+        assert [v for v in result.violations if v.metric == PROMPT_LINT] == []
+
+    def test_full_walk_flags_repeats_outside_copy_groups(self, tmp_path: Path) -> None:
+        _make_prompts_tree(tmp_path)
+        sentence = "Run the full suite before every commit and push it.\n"
+        _write(tmp_path / "shared" / "rules" / "a.md", "# A\n\n" + sentence)
+        _write(tmp_path / "shared" / "workflows" / "b.md", "# B\n\n" + sentence)
+        for agent in ("one", "two"):
+            _write(
+                tmp_path / "shared" / "agents" / f"{agent}.md",
+                "Report the change to the lead and stop there now.\n",
+            )
+
+        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+            violations = evaluate(iter_artifacts([tmp_path], targets=("claude-code",)))
+
+        assert sorted(
+            (v.dest_name, v.lines) for v in violations if v.metric == PROMPT_LINT
+        ) == [("shared/rules/a.md", (3,)), ("shared/workflows/b.md", (3,))]
 
     def test_prompt_lint_report_names_the_checks(self) -> None:
         report = format_report(
@@ -1547,7 +1650,7 @@ class TestCheckSource:
         self, tmp_path: Path
     ) -> None:
         _write(tmp_path / "claude-code" / "vars.json", json.dumps({}))
-        content = "# Big\n\n" + ("x" * 100 + "\n") * (FINALS[RULE_BYTES] // 50)
+        content = "# Big\n\n" + ("x" * 99 + ".\n") * (FINALS[RULE_BYTES] // 50)
         expected_bytes = len(content.encode())
         _write(
             tmp_path / ALLOWANCES_FILENAME,

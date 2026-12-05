@@ -36,7 +36,7 @@ Read the source that governs it and quote its rule before responding. Where you 
 ## Disambiguate a destructive reading
 
 Where an instruction admits readings that differ sharply in blast radius (e.g. "remove X": delete the code producing X, or mutate the data X produced),
-MUST NOT default to the more consequential reading because it parses more literally, especially where one touches live state and another is local and reversible.
+MUST NOT default to the more consequential reading because it parses more literally. This holds especially where one touches live state and another is local and reversible.
 Ask which is meant before planning or acting.
 
 ## A question is not a work order
