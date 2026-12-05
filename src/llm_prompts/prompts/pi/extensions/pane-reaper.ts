@@ -19,6 +19,7 @@ const MS_PER_SECOND = 1000;
 const MS_PER_HOUR = 60 * 60 * MS_PER_SECOND;
 const FRESH_HOURS = 24;
 const HERDR_TIMEOUT_MS = 5000;
+const GH_TIMEOUT_MS = 60 * MS_PER_SECOND;
 const DEFAULT_INTERVAL_SECONDS = 60;
 const MIN_INTERVAL_SECONDS = 10;
 const PS_TIMEOUT_MS = 5000;
@@ -50,10 +51,12 @@ const MAIN_REFS = MAIN_NAMES.flatMap((name) => [`${BRANCH_PREFIX}${name}`, `${OR
 const LANDED_BASES = [ORIGIN_PREFIX, BRANCH_PREFIX].flatMap((prefix) => MAIN_NAMES.map((name) => `${prefix}${name}`));
 const GITHUB_HOST = "github.com";
 const SCP_REMOTE = /^(?:[^@/:]+@)?([^:/]+):(?!\/\/)/;
-const MERGED_PR_LIMIT = 200;
+const MERGED_PR_LIMIT = 5000;
+const PR_NUMBER_SUFFIX = / \(#\d+\)$/;
 const HELD_COMMITS = 30;
 const CONTRIBUTE_HEAD = /^[^/]+\/contribute\//;
 const mergedBranches = new Set<string>();
+const subjectOnlyBranches = new Set<string>();
 const notMergedCheckedAt = new Map<string, number>();
 const mergedListings = new Map<string, Promise<MergedHead[] | undefined>>();
 const githubOrigins = new Map<string, Promise<boolean>>();
@@ -154,7 +157,7 @@ function hasGitHubOrigin(main: Checkout): Promise<boolean> {
 
 async function listMergedHeads(main: Checkout): Promise<MergedHead[] | undefined> {
 	try {
-		const { stdout } = await execFileAsync("gh", ["pr", "list", "--state", "merged", "--author", "@me", "--limit", String(MERGED_PR_LIMIT), "--json", "headRefName,headRefOid"], { cwd: main.path, timeout: HERDR_TIMEOUT_MS });
+		const { stdout } = await execFileAsync("gh", ["pr", "list", "--state", "merged", "--limit", String(MERGED_PR_LIMIT), "--json", "headRefName,headRefOid"], { cwd: main.path, timeout: GH_TIMEOUT_MS, maxBuffer: EXEC_MAX_BUFFER_BYTES });
 		return JSON.parse(stdout) as MergedHead[];
 	} catch {
 		return undefined;
@@ -163,7 +166,7 @@ async function listMergedHeads(main: Checkout): Promise<MergedHead[] | undefined
 
 const mergedKey = (checkout: { branch: string; head: string }) => `${checkout.branch}@${checkout.head}`;
 
-/** Whether main holds the branch's content: every commit by patch-id, every file the branch changes as the branch has it, as after a squash merge, or a main commit that once held it. */
+/** Whether main holds the branch's content: every commit by patch-id, every file the branch changes as the branch has it, as after a squash merge, a main commit that once held it, or, for a branch never pushed, a later main commit with each commit's subject. */
 async function hasLandedContent(main: Checkout, checkout: Checkout): Promise<boolean> {
 	const present = (await mainTips(main)).split("\n").map((line) => line.split(" ")[0]);
 	const base = LANDED_BASES.find((ref) => present.includes(ref));
@@ -174,7 +177,18 @@ async function hasLandedContent(main: Checkout, checkout: Checkout): Promise<boo
 	const changed = (await git(main.path, ["diff", "--name-only", "--no-renames", floor, checkout.head])).split("\n").filter(Boolean);
 	if (!changed.length) return true;
 	if (await git(main.path, ["diff", "--quiet", checkout.head, base, "--", ...changed]).then(() => true, () => false)) return true;
-	return wasHeld(main, base, floor, checkout.head, changed);
+	return (await wasHeld(main, base, floor, checkout.head, changed)) || hasLandedSubjects(main, base, floor, checkout);
+}
+
+const subjectRows = async (main: Checkout, range: string) => (await git(main.path, ["log", "--no-merges", "--format=%ct %s", range])).split("\n").filter(Boolean).map((row) => ({ seconds: Number(row.slice(0, row.indexOf(" "))), subject: row.slice(row.indexOf(" ") + 1).replace(PR_NUMBER_SUFFIX, "") }));
+
+/** Whether a branch with no upstream has each of its commits' subjects, less any " (#N)" suffix, in a main commit made after it, as after a rebased squash or a landing through a parent branch. Such a branch is kept when its worktree is removed. */
+async function hasLandedSubjects(main: Checkout, base: string, floor: string, checkout: Checkout): Promise<boolean> {
+	if ((await git(main.path, ["for-each-ref", "--format=%(upstream)", `${BRANCH_PREFIX}${checkout.branch}`])).trim()) return false;
+	const landed = await subjectRows(main, `${floor}..${base}`);
+	const matched = (await subjectRows(main, `${floor}..${checkout.head}`)).every((own) => landed.some((row) => row.subject === own.subject && row.seconds >= own.seconds));
+	if (matched) subjectOnlyBranches.add(mergedKey(checkout));
+	return matched;
 }
 
 /** Whether one of the first HELD_COMMITS main commits after the fork point that change the branch's files already held its tip: merging the tip into it changes nothing. */
@@ -187,12 +201,16 @@ async function wasHeld(main: Checkout, base: string, floor: string, head: string
 	return false;
 }
 
-/** Whether a merged pull request of mine has the branch's tip as its head, or undefined when gh cannot tell. */
+/** Whether a merged pull request has the branch's name and its tip at or after the branch's tip, or undefined when gh cannot tell. */
 async function hasMergedPullRequest(main: Checkout, checkout: Checkout): Promise<boolean | undefined> {
 	if (!(await hasGitHubOrigin(main))) return false;
 	if (!mergedListings.has(main.path)) mergedListings.set(main.path, listMergedHeads(main));
 	const merged = await mergedListings.get(main.path);
-	return merged?.some((pullRequest) => pullRequest.headRefOid === checkout.head && pullRequest.headRefName.replace(CONTRIBUTE_HEAD, "") === checkout.branch);
+	if (!merged) return undefined;
+	for (const { headRefOid } of merged.filter((pullRequest) => pullRequest.headRefName.replace(CONTRIBUTE_HEAD, "") === checkout.branch)) {
+		if (headRefOid === checkout.head || (await git(main.path, ["merge-base", "--is-ancestor", checkout.head, headRefOid]).then(() => true, () => false))) return true;
+	}
+	return false;
 }
 
 async function hasLanded(main: Checkout, checkout: Checkout): Promise<boolean> {
@@ -307,7 +325,7 @@ async function removeWorktree(worktree: Worktree): Promise<{ message: string; le
 	const removed = `pane-reaper removed worktree ${describeWorktree(worktree)}`;
 	try {
 		// git branch -d refuses a branch merged into main but not into the checkout's branch or upstream, so delete a proven-merged branch only while it still points at the merged head.
-		if (mergedBranches.has(mergedKey(worktree))) await git(worktree.repo, ["update-ref", "-d", `${BRANCH_PREFIX}${worktree.branch}`, worktree.head]);
+		if (mergedBranches.has(mergedKey(worktree)) && !subjectOnlyBranches.has(mergedKey(worktree))) await git(worktree.repo, ["update-ref", "-d", `${BRANCH_PREFIX}${worktree.branch}`, worktree.head]);
 		else await git(worktree.repo, ["branch", "-d", worktree.branch]);
 		return { message: removed, level: "info" };
 	} catch (error) {

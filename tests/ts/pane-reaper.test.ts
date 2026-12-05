@@ -10,12 +10,12 @@ const AGED_SECONDS = 1_577_836_800;
 const WORKSPACE = "w1";
 const HOUR_MS = 60 * 60 * 1000;
 const NODE_DEFAULT_MAX_BUFFER = 1024 * 1024;
-const GH_LIST = "pr list --state merged --author @me --limit 200 --json headRefName,headRefOid";
+const GH_LIST = "pr list --state merged --limit 5000 --json headRefName,headRefOid";
 const mergedFor = (...branches: string[]) => JSON.stringify(branches.map((headRefName) => ({ headRefName, headRefOid: `head-${headRefName.split("/").at(-1)}` })));
 
 type Json = Record<string, any>;
-type Worktree = { path: string; branch: string; head: string; dirty: boolean; reflog: number; merged: boolean; landed?: boolean; held?: boolean; conflict?: boolean; cherry?: boolean; tip: number };
-type World = { panes: Json[]; workspaces: Json[]; worktrees: Worktree[]; mainLine: string; remote?: string; gh?: string; ps?: string; herdr: string[]; ghCalls: string[]; gitCalls: string[]; cwds: string[]; refused?: string; sources?: string; others: Record<string, Worktree[]>; removedIn: string[]; linkedTo?: string; originTip?: string; failing?: string };
+type Worktree = { path: string; branch: string; head: string; dirty: boolean; reflog: number; merged: boolean; landed?: boolean; held?: boolean; conflict?: boolean; cherry?: boolean; behind?: boolean; subjects?: string; upstream?: string; tip: number };
+type World = { panes: Json[]; workspaces: Json[]; worktrees: Worktree[]; mainLine: string; remote?: string; gh?: string; ps?: string; herdr: string[]; ghCalls: string[]; gitCalls: string[]; cwds: string[]; refused?: string; sources?: string; others: Record<string, Worktree[]>; removedIn: string[]; linkedTo?: string; originTip?: string; failing?: string; mainSubjects: string };
 
 const REGISTRY = Symbol.for("pi-context.registry");
 const liveForks = (...runs: Json[]) => ((globalThis as any)[REGISTRY] = { live: () => runs });
@@ -65,6 +65,7 @@ function run(command: string, args: string[], cwd?: string): string {
 			if (args.includes("--git-common-dir")) return `${repoOf(cwd!)}/.git\n`;
 			return args[1] === "--show-toplevel" ? (cwd === join(root, "linked") ? cwd : repoOf(cwd!)) : "ok";
 		case "merge-base":
+			if (args[1] === "--is-ancestor" && !at(args[2]).behind) throw new Error("not an ancestor");
 			return "floor";
 		case "diff":
 			if (args[1] === "--name-only") return "changed.txt\n";
@@ -84,11 +85,13 @@ function run(command: string, args: string[], cwd?: string): string {
 		case "reflog":
 			return Array(all().find((w) => `refs/heads/${w.branch}` === args.at(-1))!.reflog).fill("a").join("\n");
 		case "for-each-ref":
+			if (args[1] === "--format=%(upstream)") return all().find((w) => `refs/heads/${w.branch}` === args[2])!.upstream ?? "";
 			if (args[1] !== "--contains") return `refs/heads/main aaa\nrefs/remotes/origin/main ${world.originTip ?? "aaa"}\n`;
 			return at(args[2]).merged ? "refs/heads/main\n" : "";
 		case "log":
 			if (args[1] === "--right-only") return at(args.at(-1)!.split("...")[1]).cherry ? "=\n=\n" : "+\n";
 			if (args[1] === "--reverse") return "main-later main-tree\n";
+			if (args[1] === "--no-merges") return args.at(-1)!.endsWith("main") ? world.mainSubjects : (at(args.at(-1)!.split("..")[1]).subjects ?? "100 feat: own work\n");
 			return String(at(cwd!).tip);
 	}
 	throw new Error(`unexpected ${command} ${line}`);
@@ -147,7 +150,7 @@ async function command(ext: Awaited<ReturnType<typeof load>>, ...args: string[])
 
 useEnv({ PI_SUBAGENT_CHILD: undefined, HERDR_ENV: undefined });
 beforeEach(() => {
-	world = { panes: [], workspaces: [], worktrees: [], mainLine: "branch refs/heads/main", herdr: [], ghCalls: [], gitCalls: [], cwds: [], others: {}, removedIn: [] };
+	world = { panes: [], workspaces: [], worktrees: [], mainLine: "branch refs/heads/main", herdr: [], ghCalls: [], gitCalls: [], cwds: [], others: {}, removedIn: [], mainSubjects: "" };
 	delete (globalThis as any)[REGISTRY];
 	statusLocks = [];
 	gitCommands = [];
@@ -264,6 +267,14 @@ describe("sweepWorktrees confirms squash merges on GitHub only", () => {
 		const result = await sweepWorktrees();
 		assert.deepEqual(result.candidates, []);
 		assert.deepEqual(result.kept.map((w: Json) => w.reason), ["branch is not merged into main"]);
+	});
+
+	test("a branch behind its merged pull request's head is a candidate", async () => {
+		world.remote = "https://github.com/owner/repo";
+		world.gh = mergedFor("feat/squashed");
+		const branch = addWorktree("squashed", { merged: false, behind: true, head: "head-earlier" });
+		const result = await sweepWorktrees();
+		assert.deepEqual(result.candidates.map((w: Json) => w.path), [branch.path]);
 	});
 
 	for (const remote of [undefined, "https://example.com/github.com/owner/repo", "https://notgithub.com/owner/repo"]) {
@@ -413,6 +424,27 @@ describe("sweepWorktrees confirms squash merges on GitHub only", () => {
 		assert.deepEqual(world.ghCalls, []);
 	});
 
+	test("a branch whose every commit subject a later main commit has, with no upstream, is a candidate without gh", async () => {
+		world.mainSubjects = "200 feat: own work (#12)\n";
+		const branch = addWorktree("rebased", { merged: false, head: "head-later" });
+		const result = await sweepWorktrees();
+		assert.deepEqual(result.candidates.map((w: Json) => w.path), [branch.path]);
+		assert.deepEqual(world.ghCalls, []);
+	});
+
+	for (const [label, mainSubjects, options] of [
+		["a subject main lacks", "200 feat: other work\n", {}],
+		["a main commit older than the branch's", "50 feat: own work\n", {}],
+		["an upstream", "200 feat: own work\n", { upstream: "refs/remotes/origin/feat/rebased" }],
+	] as const) {
+		test(`a branch with matching subjects is kept with ${label}`, async () => {
+			world.mainSubjects = mainSubjects;
+			addWorktree("rebased", { merged: false, head: "head-later", ...options });
+			const result = await sweepWorktrees();
+			assert.deepEqual(result.kept.map((w: Json) => w.reason), ["branch is not merged into main"]);
+		});
+	}
+
 	for (const [label, gh] of [["no merged pull request", "[]"], ["gh fails", undefined]] as const) {
 		test(`GitHub branch is kept: ${label}`, async () => {
 			world.remote = "https://github.com/owner/repo";
@@ -494,6 +526,13 @@ describe("/pane-reaper", () => {
 		assert.deepEqual(result.map(([, level]) => level), ["info", "info"]);
 		assert.equal(result[0][0], `pane-reaper removed worktree ${done.path} (feat/done): merged into main and clean`);
 		assert.match(result[1][0], new RegExp(`${wip.path}.*not merged`));
+	});
+
+	test("check now keeps the branch of a worktree landed only by its commit subjects", async () => {
+		world.mainSubjects = "200 feat: own work\n";
+		const rebased = addWorktree("rebased", { merged: false, head: "head-later" });
+		await command(await load(), "");
+		assert.deepEqual(world.gitCalls, [`worktree remove ${rebased.path}`, "branch -d feat/rebased"]);
 	});
 
 	test("check now reports a worktree git refuses to remove", async () => {
