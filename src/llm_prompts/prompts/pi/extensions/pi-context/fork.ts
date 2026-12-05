@@ -704,13 +704,12 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 			const { next } = current;
 			const proceeds = end.state === "done" || end.state === "found-it";
 			const merge = merged.landing && tree ? `[merge: ${describeLanding(merged.landing, tree)}]` : tree && (await dropIfClean(tree)) ? "[merge: worktree removed: clean]" : undefined;
-			const tooLarge = (end.context ?? 0) > WARM_FORK_MAX_TOKENS;
-			const kept = next !== undefined && (!proceeds ? `[queued task kept: ${next}]` : tooLarge ? `[queued task kept: ${next}: fork holds ~${thousands(end.context ?? 0)} tokens, over ${thousands(WARM_FORK_MAX_TOKENS)}]` : undefined);
+			const kept = next !== undefined && !proceeds && `[queued task kept: ${next}]`;
 			const note = [merged.waited, merge, kept].filter(Boolean).join(" ") || undefined;
 			background.finish(ctx, runId, end, turn.error ?? turn.reply ?? text, note);
 			const ended = registry.get(runId);
 			if (!(ended?.stub && ended.state === "done")) pi.appendEntry("result-cap", { ref: end.ref, text: merged.landing?.state === "escalated" && tree ? `${text}\n[merge: ${describeLanding(merged.landing, tree, true)}]` : text });
-			if (next !== undefined && proceeds && !tooLarge) await continueRun(ctx, name, next, `next-${newRunId()}`, false, current.nextWork);
+			if (next !== undefined && proceeds) await continueRun(ctx, name, next, `next-${newRunId()}`, false, current.nextWork);
 		};
 		const onFail = async (error: unknown) => {
 			if (registry.get(runId)?.state === "cancelled") fs.rmSync(path.join(run.files, QUEUED_ENTRIES), { force: true });
@@ -913,9 +912,10 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 		const run = finishedRun(registry.all(), name);
 		if (upgrade && run.role !== "reader") throw new Error(`only a reader can become a writer: fork ${run.name} is a ${run.role}`);
 		const context = run.context ?? 0;
-		if (context > WARM_FORK_MAX_TOKENS) throw new Error(`fork ${run.name} holds ~${thousands(context)} tokens, over ${thousands(WARM_FORK_MAX_TOKENS)}: start a fresh fork instead`);
+		const cold = context > WARM_FORK_MAX_TOKENS;
 		const role = upgrade ? ROLES.writer : ROLES[run.role as keyof typeof ROLES];
 		assertMayStart(role);
+		const summary = cold && (await summaryOf(ctx, (readText(sessionFileOf(run.files, Boolean(run.model)) ?? "") ?? "").split("\n").filter(Boolean).slice(1).map((line) => JSON.parse(line) as SessionEntry), (usage) => fs.writeFileSync(path.join(run.files, SUMMARY_USAGE_FILE), JSON.stringify(usage), { mode: 0o600 })));
 		registry.update(run.id, { state: "running", queuedAt: undefined });
 		const root = path.join(getAgentDir(), "pi-context", WORKTREES);
 		const dir = upgrade ? path.resolve(homeOf(ctx), run.target ?? run.cwd ?? ".") : undefined;
@@ -933,9 +933,9 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 		});
 		registry.update(run.id, { state: "running", role: role.name, ...(upgrade && { agent: undefined }), task, work, tree, worktree: tree?.path, branch: tree?.branch, ...(home && { target: sameDir(home, ctx.cwd) ? undefined : home }), startedAt: Date.now(), endedAt: undefined, endedBy: undefined, outcome: undefined, notify: undefined, next: undefined, nextWork: undefined });
 		const rewind = context > RESUME_REWIND_TOKENS ? `Your context is ~${thousands(context)} tokens. Before this task, checkpoint rewind the finished work of earlier tasks into a summary.\n` : "";
-		const message = `${upgrade ? "You are now a writer, so you may edit, commit and make the writes your task needs.\n" : ""}${worktreeLine(tree, home)}${rewind}Task: ${withNamedRefs(branchOf(ctx.sessionManager), task)}`;
-		startRun(ctx, { id: run.id, name: run.name, ref: `rc-fork-${run.name}-${toolCallId}`, role, tree, target: run.target ?? run.cwd, model: run.model, files: run.files, mode: "resume" }, { message, resume: true });
-		return { content: [{ type: "text" as const, text: `continued fork ${run.name} (background)${upgrade ? " as a writer" : ""}` }], details: { name: run.name, runId: run.id } };
+		const message = `${upgrade ? "You are now a writer, so you may edit, commit and make the writes your task needs.\n" : ""}${worktreeLine(tree, home)}${summary === false ? rewind : `Summary of your session so far:\n${summary}\n\n`}Task: ${withNamedRefs(branchOf(ctx.sessionManager), task)}`;
+		startRun(ctx, { id: run.id, name: run.name, ref: `rc-fork-${run.name}-${toolCallId}`, role, tree, target: run.target ?? run.cwd, model: cold ? (run.model ?? (ctx.model && `${ctx.model.provider}/${ctx.model.id}:${pi.getThinkingLevel()}`)) : run.model, files: run.files, mode: cold ? "cold" : "resume" }, { message, resume: !cold });
+		return { content: [{ type: "text" as const, text: `continued fork ${run.name}${cold ? ` cold with a summary: it holds ~${thousands(context)} tokens, over ${thousands(WARM_FORK_MAX_TOKENS)}` : ""} (background)${upgrade ? " as a writer" : ""}` }], details: { name: run.name, runId: run.id } };
 	}
 
 	pi.registerTool({
@@ -962,7 +962,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 		name: "fork_resume",
 		label: "Fork resume",
 		description:
-			"Without task, restart a background fork that a reload, a crash or the end of the session stopped, on its own session and worktree. With task, give a finished fork (done, found-it, blocked, failed or cancelled), warm or cold, a new task on its own session, model and role: a reader works in its old directory, a writer in a new worktree from the current branch of its checkout, or its kept one. With task and role writer, a finished reader continues as a writer in a new worktree from the current branch of its checkout. Both run in the background. With task on a fork that is still running, queue one task, which the fork starts after it replies done or found-it. fork_cancel drops the queued task.",
+			"Without task, restart a background fork that a reload, a crash or the end of the session stopped, on its own session and worktree. With task, give a finished fork (done, found-it, blocked, failed or cancelled), warm or cold, a new task on its own session, model and role, or cold on a summary of that session when it holds over 150000 tokens: a reader works in its old directory, a writer in a new worktree from the current branch of its checkout, or its kept one. With task and role writer, a finished reader continues as a writer in a new worktree from the current branch of its checkout. Both run in the background. With task on a fork that is still running, queue one task, which the fork starts after it replies done or found-it. fork_cancel drops the queued task.",
 		promptSnippet: "Resume a lost background fork, give a finished fork a new task, or queue a task for a running fork",
 		promptGuidelines: [
 			"Use fork_resume with task instead of fork when a finished fork of the same role and directory already holds the context the task needs, and its prompt cache is still warm: the fork tool's result names such a fork.",
