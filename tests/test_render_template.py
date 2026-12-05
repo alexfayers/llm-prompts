@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterator
 from pathlib import Path
 from typing import ClassVar
 from unittest.mock import patch
@@ -336,3 +337,50 @@ class TestStartUpStepsAreHookDriven:
             return substitute_variables(text, {"AGENT": agent})
 
         assert ("first tool call" in render("rules/002-skill-usage.md")) is kept
+
+
+class TestPromptRootLoader:
+    @pytest.fixture
+    def roots(self, tmp_path: Path) -> Iterator[tuple[Path, Path]]:
+        core, overlay = tmp_path / "core", tmp_path / "overlay"
+        for root in (core, overlay):
+            (root / "shared").mkdir(parents=True)
+        (core / "shared" / "base.md").write_text(
+            "head\n{% block body %}core body\n{% endblock %}tail\n"
+        )
+        (core / "shared" / "part.md").write_text("core part\n")
+        with (
+            patch("llm_prompts.install.prompts_dir", return_value=core),
+            patch(
+                "llm_prompts.install._discover_overlay_paths", return_value=[overlay]
+            ),
+        ):
+            yield core, overlay
+
+    def test_include_resolves_in_core(self, roots: tuple[Path, Path]) -> None:
+        assert substitute_variables('{% include "shared/part.md" %}', {}) == (
+            "core part\n"
+        )
+
+    def test_overlay_overrides_core_include(self, roots: tuple[Path, Path]) -> None:
+        (roots[1] / "shared" / "part.md").write_text("overlay part\n")
+        assert substitute_variables('{% include "shared/part.md" %}', {}) == (
+            "overlay part\n"
+        )
+
+    def test_overlay_extends_core_file_of_same_name(
+        self, roots: tuple[Path, Path]
+    ) -> None:
+        source = (
+            '{% extends "core:shared/base.md" %}\n'
+            "{% block body %}overlay body\n{% endblock %}\n"
+        )
+        (roots[1] / "shared" / "base.md").write_text(source)
+        assert substitute_variables(source, {}) == "head\noverlay body\ntail\n"
+
+    def test_macro_import_resolves(self, roots: tuple[Path, Path]) -> None:
+        (roots[0] / "shared" / "macros.md").write_text(
+            "{% macro twice(x) %}{{ x }}{{ x }}{% endmacro %}"
+        )
+        source = '{% from "shared/macros.md" import twice %}{{ twice("a") }}'
+        assert substitute_variables(source, {}) == "aa"
