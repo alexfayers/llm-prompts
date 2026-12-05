@@ -90,9 +90,22 @@ const holderRuns = (file: string): boolean => {
 	}
 };
 
-/** Lets at most `limit()` jobs run at once across every process that shares the slot files in `dir`, the root session and its delegates: the rest wait in order and start as a running one ends, first giving the freed slot to other processes' waiters, which each leave a `wait-` file in `dir`, for SLOT_GRACE_MS. A team's slot file ends in TEAM_MARK, and teams hold at most `limit() - 1` slots, so teams that wait on their members cannot fill every slot. */
+/** The text of slot or wait file `file`, empty once its process removed it. */
+const textOf = (file: string): string => {
+	try {
+		return fs.readFileSync(file, "utf8");
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return "";
+		throw error;
+	}
+};
+
+/** When a waiter's prompt cache expires, or infinity once it has, so waiters with a live cache start first. */
+const liveDeadline = (deadline: number): number => (deadline > Date.now() ? deadline : Number.POSITIVE_INFINITY);
+
+/** Lets at most `limit()` jobs run at once across every process that shares the slot files in `dir`, the root session and its delegates: the rest wait in order and start as a running one ends, first giving the freed slot to other processes' waiters, which each leave a `wait-` file in `dir` holding their pid and earliest deadline, for SLOT_GRACE_MS, unless a waiter here has an earlier deadline. A team's slot file ends in TEAM_MARK, and teams hold at most `limit() - 1` slots, so teams that wait on their members cannot fill every slot. */
 export class Slots {
-	private waiting: (((slot: string) => void) & { team: boolean; fail: (error: Error) => void })[] = [];
+	private waiting: (((slot: string) => void) & { team: boolean; deadline: number; fail: (error: Error) => void })[] = [];
 	private poll: ReturnType<typeof setInterval> | undefined;
 	private graceUntil = 0;
 
@@ -126,21 +139,14 @@ export class Slots {
 		return this.teams() >= this.limit() - 1;
 	}
 
-	/** Runs `job` once a slot is free, and a `team` job also once teams hold fewer than `limit() - 1` slots. A `signal` that aborts while the job waits rejects it without starting it. */
-	async run<T>(job: (slot: string) => Promise<T>, signal?: AbortSignal, team = false): Promise<T> {
+	/** Runs `job` once a slot is free, and a `team` job also once teams hold fewer than `limit() - 1` slots. Waiting jobs start in order of `deadline`, when the prompt cache they start from expires, and jobs without one start last. A `signal` that aborts while the job waits rejects it without starting it. */
+	async run<T>(job: (slot: string) => Promise<T>, signal?: AbortSignal, team = false, deadline = Number.POSITIVE_INFINITY): Promise<T> {
 		const slot =
 			(!this.ahead() && this.claim(team)) ||
 			(await new Promise<string>((resolve, reject) => {
-				const start = Object.assign((claimed: string) => {
-					signal?.removeEventListener("abort", leave);
-					resolve(claimed);
-				}, { team, fail: (error: Error) => (signal?.removeEventListener("abort", leave), reject(error)) });
-				const leave = () => {
-					this.waiting.splice(this.waiting.indexOf(start), 1);
-					this.drain();
-					reject(signal?.reason);
-				};
-				this.waiting.push(start);
+				const start = Object.assign((claimed: string) => (signal?.removeEventListener("abort", leave), resolve(claimed)), { team, deadline, fail: (error: Error) => (signal?.removeEventListener("abort", leave), reject(error)) });
+				const leave = () => (this.waiting.splice(this.waiting.indexOf(start), 1), this.drain(), reject(signal?.reason));
+				this.waiting.splice(this.waiting.filter((waiter) => liveDeadline(waiter.deadline) <= liveDeadline(deadline)).length, 0, start);
 				signal?.addEventListener("abort", leave, { once: true });
 				this.markWaiting();
 				this.poll ??= setInterval(() => this.drain(), SLOT_POLL_MS);
@@ -149,7 +155,7 @@ export class Slots {
 			return await job(slot);
 		} finally {
 			fs.rmSync(slot, { force: true });
-			if (this.othersWaiting()) {
+			if (this.othersDeadline() <= liveDeadline(this.waiting[0]?.deadline ?? Number.POSITIVE_INFINITY)) {
 				this.graceUntil = Date.now() + SLOT_GRACE_MS;
 				setTimeout(() => this.drain(), SLOT_GRACE_MS).unref();
 			} else this.drain();
@@ -177,12 +183,12 @@ export class Slots {
 	private markWaiting(): void {
 		if (this.waiting.every((start) => start.team) && this.teamsCapped()) return fs.rmSync(this.waitFile, { force: true });
 		fs.mkdirSync(this.dir, { recursive: true });
-		fs.writeFileSync(this.waitFile, String(process.pid));
+		fs.writeFileSync(this.waitFile, `${process.pid} ${liveDeadline(this.waiting[0].deadline)}`);
 	}
 
-	/** Whether a job of another Slots sharing `dir` waits for a slot. */
-	private othersWaiting(): boolean {
-		return fs.readdirSync(this.dir).some((name) => name.startsWith("wait-") && path.join(this.dir, name) !== this.waitFile && holderRuns(path.join(this.dir, name)));
+	/** The earliest deadline of a job another Slots sharing `dir` has waiting, infinity for a job without one, or NaN when none waits. */
+	private othersDeadline(): number {
+		return fs.readdirSync(this.dir).map((name) => path.join(this.dir, name)).filter((file) => path.basename(file).startsWith("wait-") && file !== this.waitFile && holderRuns(file)).map((file) => liveDeadline(Number(textOf(file).split(" ")[1]) || Number.POSITIVE_INFINITY)).sort((a, b) => a - b)[0] ?? Number.NaN;
 	}
 
 	/** The slot files a running process holds. */
@@ -192,18 +198,12 @@ export class Slots {
 
 	/** The slots running teams hold. */
 	private teams(): number {
-		return this.held().filter((file) => {
-			try {
-				return fs.readFileSync(file, "utf8").endsWith(TEAM_MARK);
-			} catch (error) {
-				if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
-				throw error;
-			}
-		}).length;
+		return this.held().filter((file) => textOf(file).endsWith(TEAM_MARK)).length;
 	}
 
-	/** Starts the waiting jobs in order while slots are free, skipping teams while the team cap is reached, polling for slots other processes free until none waits. */
+	/** Starts the waiting jobs in order of their live deadline while slots are free, skipping teams while the team cap is reached, polling for slots other processes free until none waits. */
 	private drain(): void {
+		this.waiting.sort((a, b) => liveDeadline(a.deadline) - liveDeadline(b.deadline) || 0);
 		for (let at = 0; at < this.waiting.length; ) {
 			if (this.waiting[at].team && this.limit() < 2) {
 				this.waiting.splice(at, 1)[0].fail(new Error(TEAM_LIMIT_ERROR));
