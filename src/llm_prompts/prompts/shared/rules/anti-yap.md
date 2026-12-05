@@ -39,6 +39,7 @@ Naming the files edited AFTER it is expected where the user needs to find or rev
 # Pending asks
 
 {% if AGENT == "pi" %}MUST pin each pending ask with the `asks` tool and resolve it when answered.
+Each pinned ask MUST say exactly what it is: the issue or PR, the decision, and its numbers.
 MUST NOT restate pinned asks in messages.{% else %}Where something awaits the user's decision, MUST restate EVERY pending ask in full in each message until it is answered.
 MUST NOT back-reference them ("the two from earlier", "the previous proposal").{% endif %} Where nothing is pending, say nothing - MUST NOT add a "nothing awaiting your decision" line.
 This overrides brevity. An ask is pending ONLY where the user raised it or the work is blocked on the user.
