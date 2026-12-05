@@ -1,4 +1,4 @@
-"""Flags changed code that is too long, duplicated or buried in tests."""
+"""Flags changed code that is too long, duplicated, buried in tests or crowding its folder."""
 
 from __future__ import annotations
 
@@ -11,6 +11,8 @@ import tarfile
 import tempfile
 from collections import Counter
 from pathlib import Path, PurePosixPath
+
+from cline_hooks.plugins.file_structure import MAX_FILES_PER_FOLDER
 
 from ..main_sync import run_git
 from ..settings import configured
@@ -57,6 +59,45 @@ def long_files(repo: Path, files: list[str], base: str) -> list[str]:
         for name, source in sources.items()
         if (length := len(source.splitlines())) > limit
         and _size(name, source) > _base_size(repo, old.get(name, name), base)
+    ]
+
+
+def _base_file_count(repo: Path, folder: str, base: str) -> int:
+    """Return the files directly in ``folder`` at ``base``, 0 when it or ``base`` is missing."""
+    listed = run_git(repo, "ls-tree", base, f"{folder}/").stdout.splitlines()
+    return sum(line.split()[1] != "tree" for line in listed)
+
+
+def _file_count(repo: Path, folder: str) -> int:
+    """Return the tracked and unignored untracked files directly in ``folder``."""
+    listed = run_git(
+        repo,
+        "ls-files",
+        "--cached",
+        "--others",
+        "--exclude-standard",
+        "--",
+        f"{folder}/",
+    ).stdout.splitlines()
+    return sum(PurePosixPath(name).parent.as_posix() == folder for name in set(listed))
+
+
+def _crowded_folders(repo: Path, files: list[str], base: str) -> list[str]:
+    """Flag each non-root folder that a file the change adds takes to the folder limit or past it."""
+    renamed = renamed_from(repo, base)
+    added = {
+        PurePosixPath(name).parent.as_posix()
+        for name in files
+        if name not in renamed
+        and run_git(repo, "cat-file", "-e", f"{base}:{name}").returncode
+    }
+    counts = {folder: _file_count(repo, folder) for folder in sorted(added - {"."})}
+    return [
+        f"{folder}: folder has {count} files, at or over the limit of {MAX_FILES_PER_FOLDER}. "
+        "Put new files in a short-named area subfolder, and do not move existing files."
+        for folder, count in counts.items()
+        if count >= MAX_FILES_PER_FOLDER
+        and count > _base_file_count(repo, folder, base)
     ]
 
 
@@ -176,7 +217,7 @@ def _duplicates(repo: Path, files: list[str], base: str) -> list[str]:
 def limit_findings(
     cwd: str | Path, only: str | Path | None = None, base: str = "HEAD"
 ) -> list[str]:
-    """Return one line per size, duplication or test-ratio finding in the changed code of the repo at ``cwd``, or in ``only``.
+    """Return one line per size, folder, duplication or test-ratio finding in the changed code of the repo at ``cwd``, or in ``only``.
 
     Empty when the repo is not opted in or nothing changed.
     """
@@ -185,6 +226,7 @@ def limit_findings(
         return []
     return [
         *long_files(repo, files, base),
+        *_crowded_folders(repo, files, base),
         *_test_heavy(repo, files, base),
         *_duplicates(repo, files, base),
     ]
