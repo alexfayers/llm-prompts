@@ -131,6 +131,17 @@ test("fork children skip queued runs and add a live team's members, as the fork 
 	assert.deepEqual([...scan.children.values()].map((child: any) => child.label), ["team", "member"]);
 });
 
+test("a team's members count as finished once the team is no longer live, and an ended team is read once", async () => {
+	const team = join(dir, "team");
+	writeFileSync(join(team, "members.json"), JSON.stringify([{ id: "m1", name: "member", role: "writer", state: "running", files: join(dir, "m"), startedAt: 0 }]));
+	const run = { id: "t1", name: "team", role: "team", state: "running", files: team, startedAt: 0 };
+	ext.module.addForkChildren(scan, new Map(), [run]);
+	ext.module.addForkChildren(scan, new Map(), [{ ...run, state: "cancelled" }]);
+	writeFileSync(join(team, "members.json"), JSON.stringify([{ id: "m2", name: "late", role: "writer", state: "running", startedAt: 0 }]));
+	ext.module.addForkChildren(scan, new Map(), [{ ...run, state: "cancelled" }]);
+	assert.deepEqual([...scan.children.values()].map((child: any) => [child.label, child.done]), [["team", true], ["member", true]]);
+});
+
 test("a live cold worker's tokens come from its session directory", async () => {
 	writeFileSync(join(dir, "c", "session", "s.jsonl"), assistant(7000));
 	const run = { id: "r1", name: "cold", role: "reader", state: "running", model: "prov/mod", files: join(dir, "c"), startedAt: 0 };
