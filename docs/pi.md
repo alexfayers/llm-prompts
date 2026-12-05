@@ -24,7 +24,7 @@ Each extension file starts with a header that says what it does and lists its co
 
 ## Forks
 
-- A reader can only read. A writer works in its own git worktree under `pi-context/worktrees`, and its commits land on the current branch. A team coordinates readers and writers, and can own one change from the request to a merged PR.
+- A reader can only read. A writer works in its own git worktree under `pi-context/worktrees`, and its commits land on the current branch. A taken worktree directory gives `<name>-2`. A team coordinates readers and writers, and can own one change from the request to a merged PR.
 - A writer or team may call every tool main can except ask_user and asks, and only a team may fork. A reader may call read-only MCP tools, and never one with `write` in its name unless `forks.readMcp` names it.
 - A fork's permission asks go to the top-level session, named by the fork's `PI_SUBAGENT_PARENT_SESSION`, while that session is running. Its auto-approve applies to them.
 - A fork's task or message gets the text of each of main's result refs (`rc-` or `fold-`) it names, cut to a capped length.
