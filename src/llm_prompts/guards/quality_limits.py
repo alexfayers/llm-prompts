@@ -55,10 +55,12 @@ def long_files(repo: Path, files: list[str], base: str) -> list[str]:
     old = renamed_from(repo, base)
     sources = {name: (repo / name).read_text(encoding="utf-8") for name in files}
     return [
-        f"{name}: file has {length} lines, over the limit of {limit}"
+        f"{name}: file has {length} lines, over the limit of {limit}, and the change grew it"
+        f" from {was} to {now} {'non-import statements' if name.endswith('.py') else 'lines'}"
         for name, source in sources.items()
         if (length := len(source.splitlines())) > limit
-        and _size(name, source) > _base_size(repo, old.get(name, name), base)
+        and (now := _size(name, source))
+        > (was := _base_size(repo, old.get(name, name), base))
     ]
 
 
