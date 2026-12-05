@@ -34,6 +34,7 @@ llm-prompts-shell-rules = "llm_prompts.guards.shell_rules:ShellRules"
 llm-prompts-review-limit = "llm_prompts.guards.review_limit:ReviewLimitGuard"
 llm-prompts-artifact-text = "llm_prompts.guards.artifact_text:ArtifactText"
 llm-prompts-quality-notes = "llm_prompts.guards.quality_notes:QualityNotes"
+llm-prompts-full-read = "llm_prompts.guards.full_read:FullReadGuard"
 
 [tool.ruff.lint]
 extend-select = ["ARG", "E702", "ERA"]
