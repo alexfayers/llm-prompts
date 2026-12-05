@@ -6,18 +6,9 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from ..main_sync import run_git
-from .quality_scope import quality_on
+from .quality_files import changed_files
 
 _CONFIG_FILES = ("ruff.toml", ".ruff.toml")
-
-
-def _changed_python(repo: Path) -> list[str]:
-    """Return changed and untracked Python files, relative to ``repo``."""
-    changed = run_git(repo, "diff", "--name-only", "--diff-filter=d", "HEAD")
-    untracked = run_git(repo, "ls-files", "--others", "--exclude-standard")
-    names = f"{changed.stdout}\n{untracked.stdout}".split()
-    return sorted({name for name in names if name.endswith(".py")})
 
 
 def _has_ruff_config(repo: Path) -> bool:
@@ -32,13 +23,9 @@ def ruff_findings(cwd: str | Path) -> list[str]:
 
     Empty when the repo is not opted in, has no ruff config, ruff is missing or nothing changed.
     """
-    top = run_git(Path(cwd), "rev-parse", "--show-toplevel")
+    repo, files = changed_files(cwd, (".py",))
     ruff = shutil.which("ruff")
-    if top.returncode or not ruff or not quality_on(cwd):
-        return []
-    repo = Path(top.stdout.strip())
-    files = _changed_python(repo)
-    if not files or not _has_ruff_config(repo):
+    if not files or not ruff or not _has_ruff_config(repo):
         return []
     ran = subprocess.run(
         [ruff, "check", "--output-format=concise", "--no-fix", *files],
