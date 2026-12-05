@@ -193,6 +193,7 @@
 | tests/test\_mcp.py                                                       |       27 |        2 |     93% |     43-44 |
 | tests/test\_network.py                                                   |       36 |        0 |    100% |           |
 | tests/test\_overlay\_merge.py                                            |       19 |        0 |    100% |           |
+| tests/test\_packaging.py                                                 |       16 |        0 |    100% |           |
 | tests/test\_pi\_context\_rules.py                                        |       19 |        0 |    100% |           |
 | tests/test\_pi\_extension\_factories.py                                  |        8 |        0 |    100% |           |
 | tests/test\_pi\_permission\_seed.py                                      |       22 |        0 |    100% |           |
@@ -232,7 +233,7 @@
 | tests/watch/test\_runner.py                                              |      120 |        0 |    100% |           |
 | tests/watch/test\_watch\_cli.py                                          |       57 |        0 |    100% |           |
 | tests/worker\_share.py                                                   |       54 |        1 |     98% |        21 |
-| **TOTAL**                                                                | **45113** |  **805** | **98%** |           |
+| **TOTAL**                                                                | **45129** |  **805** | **98%** |           |
 
 
 ## Setup coverage badge
