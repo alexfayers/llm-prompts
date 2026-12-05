@@ -10,7 +10,9 @@ const AGED_SECONDS = 1_577_836_800;
 const WORKSPACE = "w1";
 const HOUR_MS = 60 * 60 * 1000;
 const NODE_DEFAULT_MAX_BUFFER = 1024 * 1024;
-const GH_LIST = "pr list --state merged --limit 5000 --json headRefName,headRefOid";
+const GH_LIST = "pr list --state merged --base main --limit 5000 --json headRefName,headRefOid";
+const LISTING_MS = 10 * 60 * 1000;
+const SUBJECT_REASON = "its commit subjects are on main but its changes differ, so check it and remove it by hand";
 const mergedFor = (...branches: string[]) => JSON.stringify(branches.map((headRefName) => ({ headRefName, headRefOid: `head-${headRefName.split("/").at(-1)}` })));
 
 type Json = Record<string, any>;
@@ -89,7 +91,10 @@ function run(command: string, args: string[], cwd?: string): string {
 			if (args[1] !== "--contains") return `refs/heads/main aaa\nrefs/remotes/origin/main ${world.originTip ?? "aaa"}\n`;
 			return at(args[2]).merged ? "refs/heads/main\n" : "";
 		case "log":
-			if (args[1] === "--right-only") return at(args.at(-1)!.split("...")[1]).cherry ? "=\n=\n" : "+\n";
+			if (args[1] === "--right-only") {
+				const own = at(args.at(-1)!.split("...")[1]);
+				return own.subjects === "" ? "" : own.cherry ? "=\n=\n" : "+\n";
+			}
 			if (args[1] === "--reverse") return "main-later main-tree\n";
 			if (args[1] === "--no-merges") return args.at(-1)!.endsWith("main") ? world.mainSubjects : (at(args.at(-1)!.split("..")[1]).subjects ?? "100 feat: own work\n");
 			return String(at(cwd!).tip);
@@ -380,17 +385,39 @@ describe("sweepWorktrees confirms squash merges on GitHub only", () => {
 		assert.deepEqual((await ext.module.sweepWorktrees()).candidates.map((w: Json) => w.path), [branch.path]);
 	});
 
-	test("a gh error is not remembered as not merged and is not retried within the sweep", async () => {
+	test("a gh error is not remembered as not merged and is retried only after ten minutes", async () => {
 		world.remote = "https://github.com/owner/repo";
 		world.gh = undefined;
 		addWorktree("a", { merged: false });
 		addWorktree("b", { merged: false });
+		const now = mock.method(Date, "now", () => NOW);
 		const ext = await load();
 		await ext.module.sweepWorktrees();
 		assert.equal(world.ghCalls.length, 1);
 		world.gh = mergedFor("feat/a");
+		now.mock.mockImplementation(() => NOW + LISTING_MS - 1);
+		assert.deepEqual((await ext.module.sweepWorktrees()).candidates, []);
+		assert.equal(world.ghCalls.length, 1);
+		now.mock.mockImplementation(() => NOW + LISTING_MS);
 		const result = await ext.module.sweepWorktrees();
 		assert.deepEqual(result.candidates.map((w: Json) => w.branch), ["feat/a"]);
+		assert.equal(world.ghCalls.length, 2);
+	});
+
+	test("the merged pull request listing serves a new branch for ten minutes", async () => {
+		world.remote = "https://github.com/owner/repo";
+		world.gh = "[]";
+		addWorktree("a", { merged: false });
+		const now = mock.method(Date, "now", () => NOW);
+		const ext = await load();
+		await ext.module.sweepWorktrees();
+		addWorktree("b", { merged: false });
+		now.mock.mockImplementation(() => NOW + LISTING_MS - 1);
+		await ext.module.sweepWorktrees();
+		assert.equal(world.ghCalls.length, 1);
+		addWorktree("c", { merged: false });
+		now.mock.mockImplementation(() => NOW + LISTING_MS);
+		await ext.module.sweepWorktrees();
 		assert.equal(world.ghCalls.length, 2);
 	});
 
@@ -424,12 +451,44 @@ describe("sweepWorktrees confirms squash merges on GitHub only", () => {
 		assert.deepEqual(world.ghCalls, []);
 	});
 
-	test("a branch whose every commit subject a later main commit has, with no upstream, is a candidate without gh", async () => {
+	test("a branch whose every commit subject a later main commit has, with no upstream, is kept and reported without gh", async () => {
 		world.mainSubjects = "200 feat: own work (#12)\n";
 		const branch = addWorktree("rebased", { merged: false, head: "head-later" });
 		const result = await sweepWorktrees();
-		assert.deepEqual(result.candidates.map((w: Json) => w.path), [branch.path]);
+		assert.deepEqual(result.candidates, []);
+		assert.deepEqual(result.kept.map((w: Json) => [w.path, w.reason]), [[branch.path, SUBJECT_REASON]]);
 		assert.deepEqual(world.ghCalls, []);
+	});
+
+	test("a subject-only branch with a merged pull request at its tip is a candidate", async () => {
+		world.remote = "https://github.com/owner/repo";
+		world.gh = mergedFor("feat/rebased");
+		world.mainSubjects = "200 feat: own work (#12)\n";
+		const branch = addWorktree("rebased", { merged: false, head: "head-rebased" });
+		const result = await sweepWorktrees();
+		assert.deepEqual(result.candidates.map((w: Json) => w.path), [branch.path]);
+	});
+
+	test("a subject-only branch is rechecked after an hour and then counts a merged pull request", async () => {
+		world.remote = "https://github.com/owner/repo";
+		world.gh = "[]";
+		world.mainSubjects = "200 feat: own work (#12)\n";
+		const branch = addWorktree("rebased", { merged: false, head: "head-rebased" });
+		const now = mock.method(Date, "now", () => NOW);
+		const ext = await load();
+		assert.deepEqual((await ext.module.sweepWorktrees()).kept.map((w: Json) => w.reason), [SUBJECT_REASON]);
+		world.gh = mergedFor("feat/rebased");
+		now.mock.mockImplementation(() => NOW + HOUR_MS - 1);
+		assert.deepEqual((await ext.module.sweepWorktrees()).kept.map((w: Json) => w.reason), [SUBJECT_REASON]);
+		now.mock.mockImplementation(() => NOW + HOUR_MS);
+		assert.deepEqual((await ext.module.sweepWorktrees()).candidates.map((w: Json) => w.path), [branch.path]);
+	});
+
+	test("a branch whose own range holds only merge commits is kept", async () => {
+		world.mainSubjects = "200 feat: own work\n";
+		addWorktree("merges", { merged: false, head: "head-later", subjects: "" });
+		const result = await sweepWorktrees();
+		assert.deepEqual(result.kept.map((w: Json) => w.reason), ["branch is not merged into main"]);
 	});
 
 	for (const [label, mainSubjects, options] of [
@@ -528,11 +587,11 @@ describe("/pane-reaper", () => {
 		assert.match(result[1][0], new RegExp(`${wip.path}.*not merged`));
 	});
 
-	test("check now keeps the branch of a worktree landed only by its commit subjects", async () => {
+	test("check now keeps the worktree of a branch landed only by its commit subjects", async () => {
 		world.mainSubjects = "200 feat: own work\n";
-		const rebased = addWorktree("rebased", { merged: false, head: "head-later" });
+		addWorktree("rebased", { merged: false, head: "head-later" });
 		await command(await load(), "");
-		assert.deepEqual(world.gitCalls, [`worktree remove ${rebased.path}`, "branch -d feat/rebased"]);
+		assert.deepEqual(world.gitCalls, []);
 	});
 
 	test("check now reports a worktree git refuses to remove", async () => {
