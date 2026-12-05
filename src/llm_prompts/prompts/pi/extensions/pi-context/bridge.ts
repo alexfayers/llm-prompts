@@ -163,8 +163,8 @@ const prefixOf = ({ system, tools, toolConfig, prompt_cache_key }: Prefix): Pref
 });
 type Tool = { name?: string; input_schema?: unknown; toolSpec?: { name?: string; inputSchema?: unknown } };
 const toolsOf = ({ tools, toolConfig }: Prefix): Tool[] => (tools ?? toolConfig?.tools ?? []) as Tool[];
-const toolSignatures = (prefix: Prefix): string =>
-	JSON.stringify(toolsOf(prefix).map((tool) => JSON.stringify([tool.name ?? tool.toolSpec?.name, tool.input_schema ?? tool.toolSpec?.inputSchema])).sort());
+const signaturesOf = (prefix: Prefix): string[] => toolsOf(prefix).map((tool) => JSON.stringify([tool.name ?? tool.toolSpec?.name, tool.input_schema ?? tool.toolSpec?.inputSchema]));
+const toolSignatures = (prefix: Prefix): string => JSON.stringify(signaturesOf(prefix).sort());
 
 let lastPrefix: Prefix | undefined;
 /** Remembers the system prompt and tools of main's latest provider request that declares tools, which a compaction summary does not. */
@@ -185,17 +185,18 @@ export function writeLeadPrefix(dir: string): void {
 export function useCacheKey(pi: ExtensionAPI, cacheKey: string): void {
 	pi.on("before_provider_request", ({ payload }) => ((payload as Prefix).prompt_cache_key === undefined ? undefined : { ...(payload as object), prompt_cache_key: cacheKey }));
 }
-/** In a warm fork: sends main's system prompt, tools and prompt cache key in place of its own when it declares the same tools, so its requests read main's prompt cache. */
+/** In a warm fork: sends main's system prompt (cwd included), tools and prompt cache key verbatim in place of its own when main declares each of its tools, so its requests read main's prompt cache. The fork's own task carries any worktree line. A call to a tool of main's that the fork lacks or its role blocks fails at execution. */
 export function useLeadPrefix(pi: ExtensionAPI, handshakeFile: string): void {
-	let lead: Prefix | undefined;
+	let lead: Prefix;
 	try {
 		lead = JSON.parse(fs.readFileSync(path.join(path.dirname(handshakeFile), LEAD_PREFIX_FILE), "utf8")) as Prefix;
 	} catch {
 		return;
 	}
+	const leads = new Set(signaturesOf(lead));
 	pi.on("before_provider_request", ({ payload }) => {
 		const own = payload as Prefix;
-		if (toolSignatures(own) !== toolSignatures(lead)) return undefined;
+		if (!toolsOf(own).length || !signaturesOf(own).every((signature) => leads.has(signature))) return undefined;
 		const { system: _system, tools: _tools, toolConfig: _toolConfig, ...rest } = own as Record<string, unknown>;
 		const { prompt_cache_key, ...prefix } = lead;
 		return { ...rest, ...prefix, ...(own.prompt_cache_key !== undefined && prompt_cache_key !== undefined && { prompt_cache_key }) };

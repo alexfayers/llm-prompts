@@ -188,14 +188,23 @@ describe("a warm fork's first request", () => {
 		assert.equal("prompt_cache_key" in (await forkRequest(reinstalled)), false);
 	});
 
-	test("keeps its own prefix when its tools are not main's", async () => {
-		const own = { system: "s", tools: [{ name: "read" }], messages: [] };
+	test("sends main's prefix when it lacks some of main's tools, such as the work tool a delegate does not register", async () => {
+		const sent = await forkRequest({ system: "s", tools: [{ name: "read" }], messages: [1, 2] });
+		assert.deepEqual([sent.system, sent.tools, sent.messages], [lead.system, lead.tools, [1, 2]]);
+	});
+
+	test("keeps its own prefix when it declares a tool main lacks", async () => {
+		const own = { system: "s", tools: [{ name: "read" }, { name: "reply" }], messages: [] };
 		assert.equal(await forkRequest(own), undefined);
 	});
 
 	test("keeps its own prefix when a tool of the same name takes other parameters", async () => {
 		const own = { ...reinstalled, tools: [{ name: "bash", input_schema: { type: "object", properties: { cmd: {} } } }, { name: "read" }] };
 		assert.equal(await forkRequest(own), undefined);
+	});
+
+	test("keeps its own prefix on a request without tools, such as its compaction summary", async () => {
+		assert.equal(await forkRequest({ system: "Summarize the conversation", messages: [] }), undefined);
 	});
 
 	test("ignores main's requests without tools, such as a compaction summary", async () => {
