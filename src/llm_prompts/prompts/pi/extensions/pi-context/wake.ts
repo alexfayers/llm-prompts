@@ -91,3 +91,6 @@ export function digestLine(run: Run, reply: string | Reply, note?: string): stri
 	if (cut) kept.push(`\u2026 (cut${run.ref ? `, result_fetch ${run.ref}` : ""})`);
 	return [entryHeader(run), kept.join("\n"), note, run.ref && `ref ${run.ref}`].filter(Boolean).join(" ");
 }
+
+/** The lines of `unread` after the `sent` lines it starts with, or all of `unread` when it does not start with them. */
+export const afterSent = (unread: string, sent: string | undefined): string => (sent && unread === sent ? "" : sent && unread.startsWith(`${sent}\n`) ? unread.slice(sent.length + 1) : unread);

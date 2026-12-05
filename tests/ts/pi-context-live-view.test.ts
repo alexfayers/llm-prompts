@@ -100,6 +100,21 @@ test("a fork leaves the widget once its result reaches main, whatever its outcom
 	assert.equal(view.lines(), undefined);
 });
 
+test("a result reaches main once, also when its fork finishes again before or after main settles", () => {
+	const registry = new Registry();
+	const background = new Background({ sendMessage: () => undefined, appendEntry: () => undefined } as any, registry);
+	const ctx = { isIdle: () => false } as any;
+	registry.start(run());
+	for (const note of ["first", "second", "third"]) {
+		registry.update("r1", { state: "running" });
+		background.finish(ctx, "r1", { state: "done", ref: "rc" }, "OUTCOME done ref:rc", note);
+		if (note === "third") background.settle(false);
+		assert.equal(background.digestMessage()?.content, `[fork scout done] ${note} ref rc\n0 forks still running.`);
+	}
+	background.settle(false);
+	assert.equal(background.digestMessage()?.content, undefined);
+});
+
 test("forks whose source is gone show as plain rows", () => {
 	const registry = new Registry();
 	const view = new LiveView(registry);
