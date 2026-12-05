@@ -11,26 +11,25 @@ function statusRows(usage, now) {
   return rows
 }
 
-export function register(on) {
-  on('session.start', async ($, e, next) => {
-    await $.tool.register({
-      name: 'asks',
-      description:
-        'Pin an action or decision only the user can take (add, which returns its id), or remove it by that id once answered (resolve). Pinned asks show under the prompt.',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          action: { type: 'string', enum: ['add', 'resolve'] },
-          text: { type: 'string', description: 'The ask. Only with add' },
-          id: { type: 'string', description: 'The ask to resolve. Only with resolve' },
-        },
-        required: ['action'],
+export async function registerTools($) {
+  await $.tool.register({
+    name: 'asks',
+    description:
+      'Pin an action or decision only the user can take (add, which returns its id), or remove it by that id once answered (resolve). Pinned asks show under the prompt.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['add', 'resolve'] },
+        text: { type: 'string', description: 'The ask. Only with add' },
+        id: { type: 'string', description: 'The ask to resolve. Only with resolve' },
       },
-    })
-    await $.command.register({ name: 'asks', description: 'List the pending asks' })
-    return next(e)
+      required: ['action'],
+    },
   })
+  await $.command.register({ name: 'asks', description: 'List the pending asks' })
+}
 
+export function register(on) {
   on('command.run', { command: 'asks' }, async () => ({ text: listAsks(events) }))
 
   on('tool.call', { tool: 'mcp__fai__asks' }, async ($, e) => {

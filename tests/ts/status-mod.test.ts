@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { loadMod } from "./mod-helpers.ts";
 
 test("the asks command lists the pinned asks", async () => {
-	const mod = await loadMod("status.js");
+	const mod = await loadMod("index.js");
 	const registered: string[] = [];
 	const $ = { tool: { register: async () => {} }, command: { register: async ({ name }: { name: string }) => registered.push(name) }, ui: { invalidate: () => {} } };
 	await Promise.all(mod.fire("session.start", $, {}));

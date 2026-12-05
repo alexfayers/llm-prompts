@@ -1,4 +1,4 @@
 {
-  "description": "Shows context use, prompt cache and pending asks under the prompt, and keeps the no-yap mode.",
+  "description": "Shows context use, prompt cache and pending asks under the prompt, keeps the no-yap mode, and adds the consult tool.",
   "modules": ["./index.js"]
 }
