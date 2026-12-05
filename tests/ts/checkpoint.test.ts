@@ -225,7 +225,7 @@ describe("rewinding to a built-in target", () => {
 		fold("f1", "hook context"),
 		entry("u1", { role: "user", content: "next" }),
 		call("a3", ["c3", "codemode", { code: "fork twice" }]),
-		result("r3", "c3", "codemode", "started fork w1 (background)\nstarted cold worker w2 on opus (no shared context) (background)"),
+		result("r3", "c3", "codemode", "started fork w1 (background)\nwaiting cold worker w2 on opus (no shared context) (background)"),
 		call("a4", ["c4", "bash", { command: "pwd" }]),
 		result("r4", "c4", "bash", "first bash"),
 		call("a5", ["c5", "fork", { name: "w1", task: "again" }]),

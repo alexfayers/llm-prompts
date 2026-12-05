@@ -7,6 +7,7 @@ import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { forkRegistry, isLive, sessionFileOf, type Run } from "./pi-context/registry.ts";
 import { entriesOf } from "./pi-context/branch.ts";
+import { membersOf } from "./pi-context/live-view.ts";
 
 const BYTES_PER_TOKEN = 4;
 const MESSAGE_LINE_START = '{"type":"message"';
@@ -249,9 +250,10 @@ function forkSessionFile({ files = "", model }: Run): string {
 	return (model && coldSessionFile(files)) || path.join(files, "seed.jsonl");
 }
 
-/** Records each fork run as a child of the root, a finished one with its last sampled context. */
+/** Records each fork run that is not queued, and each member of a live team, as a child of the root, a finished one with its last sampled context. */
 export function addForkChildren(root: Scan, scans: Map<string, Scan>, runs: Run[]): void {
-	for (const run of runs) {
+	const members = runs.flatMap((run) => (run.role === "team" && run.files && isLive(run) ? membersOf(run.files) : []));
+	for (const run of [...runs, ...members].filter((candidate) => !candidate.queued)) {
 		const done = !isLive(run);
 		const scan = scans.get(run.id);
 		root.children.set(run.id, {

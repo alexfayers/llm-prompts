@@ -24,7 +24,7 @@ type Call = { name: string; callId: string; args: unknown };
 const RECENT_CALLS = 5;
 const KEEP_USING_CHECKPOINTS = "Keep using checkpoints: rewind after each detour.";
 const RESERVED_NAMES = ["user", "turn"];
-const STARTED_FORK = /(?:^|[\s"'[,])(?:started|queued) (?:fork|cold worker) ([a-z0-9-]{1,24})(?=[\s("']|$)/g;
+const STARTED_FORK = /(?:^|[\s"'[,])(?:started|queued|waiting) (?:fork|cold worker) ([a-z0-9-]{1,24})(?=[\s("']|$)/g;
 const FOLD_HEADER = /^\[checkpoint (?:summary|raw) to "[^"]*"\]/;
 const FOLD_TYPE = "checkpoint-fold";
 

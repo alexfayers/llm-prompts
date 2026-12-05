@@ -411,6 +411,17 @@ describe("fork tool", () => {
 		for (const reply of [first, other]) assert.match(JSON.parse(reply.content[0].text.split("\n")[0].replace(/^echo: /, "")).prompt, /SHARED SUMMARY/);
 	});
 
+	test("a large fork called while every slot is held replies queued", async () => {
+		limit(1);
+		const gate = path.join(agentDir, "gate-large-queue");
+		const { launch } = await start({ task: `STUB_GATE:${gate}`, name: "hold" }, process.cwd(), undefined, undefined, WARM_FORK_MAX_TOKENS + 1);
+		await new Promise((resolve) => setTimeout(resolve, 150));
+		const queued = await launch({ task: "STUB_REPORT", name: "big" });
+		assert.match(queued.content[0].text, /^queued fork big cold on .* with a summary: context over 150000 tokens \(background\): starts when a running fork finishes/);
+		fs.writeFileSync(gate, "");
+		await eventually(() => registryOf().all().find((run) => run.name === "big")?.state === "done");
+	});
+
 	test("the fork that starts a summary call records its usage in its run files, and a fork sharing the call does not", async () => {
 		let written!: (summary: string) => void;
 		const pending = new Promise<string>((resolve) => (written = resolve));
@@ -874,6 +885,19 @@ describe("fork tool", () => {
 			assert.ok(registryOf().all().find((run) => run.name === "second")!.startedAt >= opened, "a queued fork's time starts when it gets a slot");
 		});
 
+		test("a cold worker's receipt says waiting while its stub builds, and queued with the queued suffix when no slot is free", async () => {
+			const { tool, launch } = await start({ task: "STUB_REPORT", name: "builder", model: "prov/cheap" });
+			assert.match(tool.content[0].text, /^waiting cold worker builder on prov\/cheap \(no shared context\) \(background\)\nbuilder starts when stub-\w+ finishes$/);
+			await eventually(() => registryOf().all().find((run) => run.name === "builder")?.state === "done");
+			limit(1);
+			const gate = path.join(agentDir, "gate-cold-queue");
+			await launch({ task: `STUB_GATE:${gate}`, name: "holder" });
+			const queued = await launch({ task: "STUB_REPORT", name: "later", model: "prov/cheap" });
+			assert.match(queued.content[0].text, /^queued cold worker later on prov\/cheap \(no shared context\) \(background\): starts when a running fork finishes/);
+			fs.writeFileSync(gate, "");
+			await eventually(() => registryOf().all().find((run) => run.name === "later")?.state === "done");
+		});
+
 		test("a queued team that fails when maxLive drops below 2 is not kept as queued", async () => {
 			limit(3);
 			const gate = path.join(agentDir, "gate-team-limit");
@@ -1241,7 +1265,7 @@ describe("fork tool", () => {
 		test("a tier fork records its resolved model, and fork_resume reuses it", async () => {
 			fs.writeFileSync(path.join(agentDir, "pi-context", "models.json"), JSON.stringify({ cheap: "prov/cheap" }));
 			const { tool, tools, appended, ctx } = await start({ task: "STUB_REPORT", name: "tier", model: "cheap:low" });
-			assert.match(tool.content[0].text, /^started cold worker tier on cheap:low = prov\/cheap:low \(no shared context\) \(background\)\ntier starts when stub-\w+ finishes$/);
+			assert.match(tool.content[0].text, /^waiting cold worker tier on cheap:low = prov\/cheap:low \(no shared context\) \(background\)\ntier starts when stub-\w+ finishes$/);
 			await eventually(() => registryOf().all().find((run) => run.name === "tier")?.state === "done");
 			assert.equal(registryOf().all().find((run) => run.name === "tier")!.model, "prov/cheap:low");
 			const before = appended.length;
@@ -1405,7 +1429,7 @@ describe("fork tool", () => {
 		test("the warm-fork hint prices a cold start at the selected model's rates", async () => {
 			await fork({ task: "STUB_REPORT", name: "lead" });
 			const cheap = await start({ task: "STUB_REPORT", name: "cheapcold", model: "prov/cheap" });
-			assert.match(cheap.tool.content[0].text, /^started cold worker cheapcold on prov\/cheap \(no shared context\) \(background\)\ncheapcold starts when stub-\w+ finishes$/);
+			assert.match(cheap.tool.content[0].text, /^waiting cold worker cheapcold on prov\/cheap \(no shared context\) \(background\)\ncheapcold starts when stub-\w+ finishes$/);
 			const dear = await start({ task: "STUB_REPORT", name: "dearcold", model: "prov/dear" });
 			assert.match(dear.tool.content[0].text, /\nfork lead: 216 ctx, cache \d+m left\n/);
 		});

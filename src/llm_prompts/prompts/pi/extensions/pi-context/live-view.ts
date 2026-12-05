@@ -204,12 +204,13 @@ export class LiveView {
 		const fit = (line: string) => (Number.isFinite(width) ? truncateToWidth(line, width) : line);
 		this.tooTall = shown.size > MAX_ROWS;
 		if (this.collapsed ?? this.tooTall) {
-			const running = [...shown].filter(isLive);
+			const running = [...shown].filter((run) => isLive(run) && !run.queued);
+			const queued = [...shown].filter((run) => isLive(run) && run.queued).length;
 			const roles = [...new Set(running.map(kindOf))].map((role) => {
 				const count = running.filter((run) => kindOf(run) === role).length;
 				return `${count} ${role}${count === 1 ? "" : "s"}`;
 			});
-			const parts = [running.length ? `${running.length} fork${running.length === 1 ? "" : "s"} running: ${roles.join(", ")}` : "", unread.length ? summaryRow(unread, now, paint) : "", paint.fg("dim", `${COLLAPSE_SHORTCUT} expands`)];
+			const parts = [running.length ? `${running.length} fork${running.length === 1 ? "" : "s"} running: ${roles.join(", ")}` : "", queued ? `${queued} queued` : "", unread.length ? summaryRow(unread, now, paint) : "", paint.fg("dim", `${COLLAPSE_SHORTCUT} expands`)];
 			return [fit(parts.filter(Boolean).join(paint.fg("dim", " \u00b7 ")))];
 		}
 		const frame = SPINNER[Math.floor(now / CLOCK_MS) % SPINNER.length];
