@@ -21,4 +21,4 @@ def test_fork_limits_hold_only_the_values_that_are_set(
 ) -> None:
     (isolated_config_dir / "config.toml").write_text(config, encoding="utf-8")
 
-    assert json.loads(fork_limits_json()) == expected
+    assert json.loads(fork_limits_json()) == expected | {"afkFactor": 1.0}

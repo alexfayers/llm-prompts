@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 
+from .afk import afk_factor
 from .setup import read_config
 
 
@@ -13,6 +14,7 @@ def fork_limits_json() -> str:
 
     limit = read_config().get("forks", {}).get("max_live")
     values = {
+        "afkFactor": afk_factor(),
         "maxLive": limit,
         "maxWork": configured("work.max_in_flight"),
         "maintenance": configured("maintenance.enabled") or None,

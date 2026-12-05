@@ -18,7 +18,7 @@ class Setting(NamedTuple):
 
     table: str
     key: str
-    default: bool | int
+    default: bool | int | float
     description: str
     rendered: bool = False
 
@@ -89,6 +89,13 @@ SETTINGS = (
         rendered=True,
     ),
     Setting(
+        "afk",
+        "limit_factor",
+        1.0,
+        "Number to multiply the fork and review limits by while a pi session is AFK, rounded down to at least 1. Above 1 raises the limits and below 1 lowers them.",
+        rendered=True,
+    ),
+    Setting(
         "maintenance",
         "enabled",
         False,
@@ -111,7 +118,7 @@ SETTINGS = (
 )
 
 
-def configured(name: str) -> bool | int:
+def configured(name: str) -> bool | int | float:
     """Return a setting's value from the config file, or its default when the file leaves it out.
 
     Args:
@@ -127,6 +134,20 @@ def configured(name: str) -> bool | int:
         if isinstance(table, dict)
         else setting.default
     )
+
+
+def parse_value(setting: Setting, text: str) -> int | float:
+    """Return ``text`` as the number ``setting`` takes.
+
+    Raises:
+        ValueError: When the text is not that kind of number.
+    """
+    whole = type(setting.default) is int
+    try:
+        return int(text) if whole else float(text)
+    except ValueError:
+        kind = "whole number" if whole else "number"
+        raise ValueError(f"{setting.table}.{setting.key} must be a {kind}") from None
 
 
 def _toml_value(value: Any) -> str:
@@ -195,9 +216,19 @@ def _count_errors(config: dict[str, Any]) -> list[str]:
     return errors
 
 
+def _afk_factor_errors(config: dict[str, Any]) -> list[str]:
+    table = config.get("afk")
+    if not isinstance(table, dict) or "limit_factor" not in table:
+        return []
+    factor = table["limit_factor"]
+    if isinstance(factor, bool) or not isinstance(factor, (int, float)) or factor <= 0:
+        return [f"afk.limit_factor must be a number above 0, got {factor}"]
+    return []
+
+
 def config_problems(config: dict[str, Any]) -> list[str]:
     """Return every problem in a parsed config that the settings command reports."""
-    return config_errors(config) + _count_errors(config)
+    return config_errors(config) + _count_errors(config) + _afk_factor_errors(config)
 
 
 def _has_terminal() -> bool:
