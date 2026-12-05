@@ -1,0 +1,2 @@
+- You do not spawn teammates - the `{{TOOL_AGENT}}` tool is withheld from you.
+- MUST NOT {% if AGENT == "pi" %}stop a teammate{% else %}call `TaskStop`{% endif %} - report a teammate that should be stopped {{ REPORT_TO }}.
