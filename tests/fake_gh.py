@@ -92,8 +92,13 @@ def main(argv: list[str]) -> int:
         print(f"https://github.com/o/r/pull/{number}")
     elif argv[:2] == ["pr", "edit"]:
         pr = state["prs"][argv[2]]
-        pr["title"] = option(argv, "--title")
-        pr["body"] = option(argv, "--body")
+        if "--add-label" in argv:
+            pr.setdefault("labels", []).append(option(argv, "--add-label"))
+        else:
+            pr["title"] = option(argv, "--title")
+            pr["body"] = option(argv, "--body")
+    elif argv[:2] == ["pr", "ready"]:
+        state["prs"][argv[2]]["isDraft"] = False
     elif argv[:2] == ["pr", "view"]:
         number = next(
             n for n, pr in state["prs"].items() if pr["headRefName"] == argv[2]

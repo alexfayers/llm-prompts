@@ -223,6 +223,23 @@ def edit_pr(repo: Path, number: int, title: str, body: str) -> None:
     request("PATCH", f"/repos/{owner}/{name}/pulls/{number}", payload)
 
 
+def add_label(repo: Path, number: int, label: str) -> None:
+    """Add ``label`` to PR ``number``."""
+    owner, name = _canonical_repo(repo)
+    request(
+        "POST", f"/repos/{owner}/{name}/issues/{number}/labels", {"labels": [label]}
+    )
+
+
+def mark_ready(repo: Path, number: int) -> None:
+    """Mark draft PR ``number`` ready for review."""
+    mutation = (
+        "mutation($id: ID!) { markPullRequestReadyForReview(input: "
+        "{pullRequestId: $id}) { pullRequest { number } } }"
+    )
+    graphql(mutation, {"id": pr_view(repo, number, ["id"])["id"]})
+
+
 def update_pr_branch(repo: Path, number: int) -> None:
     """Rebase PR ``number``'s branch onto its base."""
     mutation = (
