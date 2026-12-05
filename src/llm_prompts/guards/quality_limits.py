@@ -20,7 +20,14 @@ _PYLINT_MESSAGE = re.compile(r"^\S+:\d+: R0801 ")
 _PYLINT_START = re.compile(r"^\S+:\d+: ")
 
 
-def _long_files(repo: Path, files: list[str]) -> list[str]:
+def _base_length(repo: Path, name: str, base: str) -> int:
+    """Return the line count of ``name`` at ``base``, 0 when it is new."""
+    shown = run_git(repo, "show", f"{base}:{name}")
+    return 0 if shown.returncode else len(shown.stdout.splitlines())
+
+
+def _long_files(repo: Path, files: list[str], base: str) -> list[str]:
+    """Flag each file over the limit that the change made longer."""
     limit = int(configured("quality.max_file_lines"))
     lengths = {
         name: len((repo / name).read_text(encoding="utf-8").splitlines())
@@ -29,7 +36,7 @@ def _long_files(repo: Path, files: list[str]) -> list[str]:
     return [
         f"{name}: file has {length} lines, over the limit of {limit}"
         for name, length in lengths.items()
-        if length > limit
+        if length > limit and length > _base_length(repo, name, base)
     ]
 
 
@@ -92,7 +99,7 @@ def limit_findings(
     if not files:
         return []
     return [
-        *_long_files(repo, files),
+        *_long_files(repo, files, base),
         *_test_heavy(repo, files, base),
         *_duplicates(repo, files),
     ]
