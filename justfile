@@ -21,6 +21,7 @@ lint: _uv
 lint-check: _uv
     uv run ruff check src/ tests/
 
+# Report unused imports and arguments and unreachable code. Vulture rates other dead code below min_confidence.
 dead-code: _uv
     uv run vulture
 
@@ -29,7 +30,7 @@ duplicates: _uv
 
 # Fail on any non-ascii character in code. Write one as an escape such as \u00b7.
 ascii-code:
-    ! git grep -nP '[^\x00-\x7f]' -- '*.py' '*.ts' '*.js' '*.mjs'
+    git grep -nP '[^\x00-\x7f]' -- '*.py' '*.ts' '*.js' '*.mjs'; test $? -eq 1
 
 type-check: _uv
     {{low}} uv run mypy src/ tests/

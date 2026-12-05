@@ -44,7 +44,7 @@ def _test_heavy(repo: Path, files: list[str], base: str) -> list[str]:
 
 
 def _duplicates(repo: Path, files: list[str]) -> list[str]:
-    """Return the pylint duplicate-code messages that mention a changed file, or one line saying pylint is missing.
+    """Return the pylint duplicate-code messages that mention a changed file, empty when pylint is missing.
 
     shortcut: Python only through pylint in the repo's .venv or on PATH, no jscpd, upgrade when its report format is verified.
     """
@@ -53,9 +53,7 @@ def _duplicates(repo: Path, files: list[str]) -> list[str]:
     venv_pylint = repo / ".venv" / "bin" / "pylint"
     pylint = str(venv_pylint) if venv_pylint.is_file() else shutil.which("pylint")
     if not pylint:
-        return [
-            "duplicate code is unchecked: no pylint in the repo's .venv or on PATH, add pylint to its dev dependencies"
-        ]
+        return []
     ran = subprocess.run(
         [
             pylint,

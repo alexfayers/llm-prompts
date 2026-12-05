@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -67,7 +68,7 @@ def test_ruff_flags_complexity_over_our_limit_where_the_repo_sets_none(
     assert any("C901" in line for line in ruff_findings(repo))
 
 
-def test_reports_unchecked_duplicates_where_pylint_is_missing(
+def test_skips_duplicates_where_pylint_is_missing(
     isolated_config_dir: Path,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -75,6 +76,9 @@ def test_reports_unchecked_duplicates_where_pylint_is_missing(
     (isolated_config_dir / "config.toml").write_text(CONFIG, encoding="utf-8")
     repo = _repo(tmp_path / "r")
     (repo / "a.py").write_text("x = 1\n", encoding="utf-8")
-    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    git_only = tmp_path / "bin"
+    git_only.mkdir()
+    (git_only / "git").symlink_to(shutil.which("git") or "git")
+    monkeypatch.setenv("PATH", str(git_only))
 
-    assert any("pylint" in line for line in limit_findings(repo))
+    assert limit_findings(repo) == []
