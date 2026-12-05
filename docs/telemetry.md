@@ -25,6 +25,7 @@ Paths, usernames, hostnames, repo names, PR numbers, branches, titles, review te
 - A `session_end` name that no public source ships counts as `other`. Agent names also pass as fixed codes: a pi fork's role and mode, such as `fork:reader:cold` or `fork_resume:writer`, never its name, `spawn_agent` for an agent call with no subagent type, and Claude Code's built-in subagent types.
 - `pi_session` is sent only if an llm-prompts command recorded the opt-out choice in the last 24 hours.
 - Overlay versions come from an anonymous GitHub API call.
+- Telemetry stays anonymous. PostHog links each event to a person keyed by the random install id. llm-prompts sets no person properties, so the person holds no name unless you name it yourself in PostHog, such as with a `known_as` property.
 
 `src/llm_prompts/telemetry.py` and the pi extension `session-telemetry.ts` build the events.
 
@@ -32,6 +33,6 @@ Each event waits in a `telemetry-spool` folder in the llm-prompts state folder u
 
 ## Local file
 
-Each command run with agents installed and without `--root` writes `telemetry.json` to `~/.local/state/llm-prompts`. It holds your opt-out choice, its time, the install id and the overlays found public. mcp-memory reads it, so it follows the same opt-out and install id. The file is never sent. `llm-prompts settings --check` prints the install id, which PostHog shows as the person's distinct ID.
+Each command run with agents installed and without `--root` writes `telemetry.json` to `~/.local/state/llm-prompts`. It holds your opt-out choice, its time, the install id and the overlays found public. mcp-memory reads it, so it follows the same opt-out and install id. The file is never sent. `llm-prompts settings --check` prints the install id, which PostHog shows as the person's distinct ID. That person also holds the coarse location PostHog derives.
 
 [Public totals](https://eu.posthog.com/shared/qdUBSB6XFctcGy5jzZ4TCqeNN3UXcQ)

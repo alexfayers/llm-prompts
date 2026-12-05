@@ -441,7 +441,7 @@ def test_a_finished_review_loop_sends_its_rounds_end_and_deferred_count(
     assert set(properties) == {
         *expected,
         *("llm_prompts", "cline_hooks", "mcp_memory"),
-        *("os", "python", "schema", "$process_person_profile"),
+        *("os", "python", "schema"),
     }
     sent = json.dumps(event)
     for private in ("feat/x", "/wt", "a.py", "origin/main", '"t"'):

@@ -562,7 +562,6 @@ def context(schema: int) -> dict[str, Any]:
         "os": platform.system(),
         "python": f"{sys.version_info.major}.{sys.version_info.minor}",
         "schema": schema,
-        "$process_person_profile": False,
     }
 
 
@@ -660,7 +659,6 @@ def exception_event(
         "properties": {
             "$exception_list": exception_items(exc, config),
             **properties,
-            "$process_person_profile": False,
         },
     }
 
