@@ -24,12 +24,16 @@ excludeAgent: "cloud-agent"
 - Comment only on a finding backed by a file, a caller, a test or a CI result. Cite it.
 - Verify claims about sibling repos by reading `fayers-ai/<repo>` with the GitHub MCP tools.
 - Before calling a file loaded or unused, read its loader. Before calling arguments out of order, read the command's usage. Cite it.
+- Before claiming how a dependency or external tool behaves, such as pi, Renovate, GitHub Actions, uv or an agent CLI's hook payload, read its source or docs at the version the repo pins. Cite it. Otherwise do not comment.
 
 ## Severity
 
 - Comment only on a defect that breaks normal use, leaks data or fails CI.
 - MUST NOT report low-severity or nit findings.
-- Skip races between API calls, rare corner cases, visual polish and dry-run or preview output, unless they lose data.
+- Rate each finding's likelihood in normal use. Comment only on a finding that is likely in normal use, or that loses data or exposes a secret in a normal setup.
+- Skip rare edge cases unless they lose data: a hostile setup, an input form no normal caller sends, a crash at one exact step, or an ordering of two events or API calls that needs exact timing.
+- Skip visual polish and dry-run or preview output, unless they lose data.
+- A best-effort matcher, such as a word list, an AI-tell list or a command regex, that misses a form is not a defect. Flag only a miss of a form the PR's title, body or tests name.
 - Guards and hooks only catch agent mistakes. Skip a bypass that needs unusual git or shell syntax (attached options, `--git-dir`, `~` or `$VAR` paths, redirects, symlinks, submodules, file modes) unless a normal agent command hits it.
 - Flag only a defect in a line the PR adds or edits. Skip a problem in code the PR leaves unchanged, even where a changed line calls it or sits next to it. This applies to inline comments and the review summary.
 - Count code the PR only moves or renames, with no logic change, as unchanged.
@@ -44,6 +48,8 @@ excludeAgent: "cloud-agent"
 - Code only moved or ported unchanged needs no restored or new tests. One test through the new entry point covers it.
 - Before claiming a count includes failures, read the code path that records it.
 - Before claiming a `KeyError`, check for a variable that shadows the key or mapping.
+- Flag async work that shares state when a timer and a command, or two events, can start it at once and nothing serializes it.
+- Flag a temp dir, child process or lock that a normal exit, SIGINT or SIGTERM leaves behind.
 
 ## Shrinking
 
