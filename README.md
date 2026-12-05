@@ -54,11 +54,11 @@
 | src/llm\_prompts/config\_edit.py                                         |       65 |        3 |     95% | 50-51, 82 |
 | src/llm\_prompts/config\_file.py                                         |       12 |        0 |    100% |           |
 | src/llm\_prompts/console.py                                              |       18 |        1 |     94% |        48 |
-| src/llm\_prompts/contribute.py                                           |     1666 |       74 |     96% |135, 239, 279-280, 307-308, 508-509, 541-542, 736, 886-887, 920, 1140, 1143, 1200, 1211, 1321-1322, 1378, 1482, 1528-1529, 1542, 1971-1974, 1982, 1984, 1994-1995, 2037-2038, 2237-2238, 2259, 2275-2276, 2285-2286, 2305, 2316-2317, 2388, 2606-2611, 2615, 2653-2659, 2782, 2828-2829, 2863, 2905, 2910-2911, 2977, 3036-3058, 3171, 3316 |
+| src/llm\_prompts/contribute.py                                           |     1675 |       76 |     95% |135, 239, 279-280, 307-308, 508-509, 541-542, 736, 886-887, 907-908, 931, 1151, 1154, 1211, 1222, 1332-1333, 1389, 1493, 1539-1540, 1553, 1982-1985, 1993, 1995, 2005-2006, 2048-2049, 2248-2249, 2270, 2286-2287, 2296-2297, 2316, 2327-2328, 2399, 2617-2622, 2626, 2664-2670, 2793, 2839-2840, 2874, 2917, 2922-2923, 2989, 3048-3070, 3183, 3328 |
 | src/llm\_prompts/exit\_reason.py                                         |        9 |        0 |    100% |           |
 | src/llm\_prompts/extension\_factories.py                                 |       12 |        0 |    100% |           |
 | src/llm\_prompts/git\_snapshot.py                                        |      158 |        7 |     96% |123, 167, 200, 213, 217, 231, 296 |
-| src/llm\_prompts/github\_api.py                                          |      110 |        1 |     99% |        85 |
+| src/llm\_prompts/github\_api.py                                          |      116 |        5 |     96% |85, 228-229, 236-240 |
 | src/llm\_prompts/guards/\_\_init\_\_.py                                  |        0 |        0 |    100% |           |
 | src/llm\_prompts/guards/commit\_guard.py                                 |      635 |        9 |     99% |400, 575, 736, 948, 995, 1098, 1147, 1308, 1342 |
 | src/llm\_prompts/guards/gate.py                                          |        5 |        0 |    100% |           |
@@ -165,7 +165,7 @@
 | tests/test\_config\_edit.py                                              |       99 |        0 |    100% |           |
 | tests/test\_conftest.py                                                  |       94 |        4 |     96% |194-196, 209 |
 | tests/test\_contribute.py                                                |      517 |        0 |    100% |           |
-| tests/test\_contribute\_worktrees.py                                     |     2816 |        0 |    100% |           |
+| tests/test\_contribute\_worktrees.py                                     |     2819 |        0 |    100% |           |
 | tests/test\_e2e\_git.py                                                  |      449 |        0 |    100% |           |
 | tests/test\_extension\_factories.py                                      |       29 |        0 |    100% |           |
 | tests/test\_filter\_findings\_script.py                                  |       90 |        0 |    100% |           |
@@ -228,7 +228,7 @@
 | tests/watch/test\_runner.py                                              |      120 |        0 |    100% |           |
 | tests/watch/test\_watch\_cli.py                                          |       57 |        0 |    100% |           |
 | tests/worker\_share.py                                                   |       54 |        1 |     98% |        21 |
-| **TOTAL**                                                                | **44878** |  **795** | **98%** |           |
+| **TOTAL**                                                                | **44896** |  **801** | **98%** |           |
 
 
 ## Setup coverage badge
