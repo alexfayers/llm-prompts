@@ -25,6 +25,7 @@ from cline_hooks.handlers.search_scope import effective_cwd
 
 from .. import home
 from .gate import guards_active
+from .git_directory import IN_PROGRESS, git_directory, is_primary, subcommand_at
 from .options import COMMIT_OPTIONS, OptionSpec
 from .receipts import ReceiptStore, review_block, reviewed, tree_fingerprint
 
@@ -66,16 +67,7 @@ _BEFORE_RUN = "\0before run"
 _UNSTAGED_FIXES = "\0unstaged fixes"
 _START_UNSEEN = "\0start unseen"
 _MARKS_KEPT = 64
-_IN_PROGRESS = ("rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD")
-_PUSH_IN_PROGRESS = (*_IN_PROGRESS, "REVERT_HEAD", "BISECT_LOG")
-_GIT_VALUE_OPTIONS = (
-    "-C",
-    "-c",
-    "--git-dir",
-    "--work-tree",
-    "--namespace",
-    "--config-env",
-)
+_PUSH_IN_PROGRESS = (*IN_PROGRESS, "REVERT_HEAD", "BISECT_LOG")
 _PUSH_VALUE_OPTIONS = ("--repo", "-o", "--push-option", "--receive-pack", "--exec")
 _PUSH_REF_OPTIONS = ("--all", "--branches", "--mirror", "--tags")
 _WHOLE_TREE_ADD_OPTIONS = frozenset({"all", "update"})
@@ -562,14 +554,6 @@ def _git_out(toplevel: Path, *args: str) -> str | None:
     return result.stdout.strip() if result.returncode == 0 else None
 
 
-def _subcommand_at(words: list[str]) -> int:
-    """Return the index of the git subcommand in the words after `git`, past the global options and their values."""
-    index = 0
-    while index < len(words) and words[index].startswith("-"):
-        index += 2 if words[index] in _GIT_VALUE_OPTIONS else 1
-    return index
-
-
 def _push_remote(toplevel: Path) -> str:
     """Return the remote a git push that names none sends to, as git picks it for the current branch."""
     branch = _git_out(toplevel, "symbolic-ref", "-q", "--short", "HEAD")
@@ -588,7 +572,7 @@ def _push_refspecs(toplevel: Path, words: list[str]) -> tuple[str, list[str]]:
     """Return the remote and the refspecs a git push sends, with `HEAD` for a push that names none, and none for a delete or a push of refs by option."""
     positional: list[str] = []
     by_option = False
-    args = iter(words[_subcommand_at(words) + 1 :])
+    args = iter(words[subcommand_at(words) + 1 :])
     for word in args:
         if word in ("-d", "--delete"):
             return "", []
@@ -703,33 +687,8 @@ def _git_verb(cmd: ParsedCommand) -> str | None:
     """Return `commit` or `push` where the command is a git commit or push, else None."""
     if cmd.name != "git" or is_read_only_git(cmd):
         return None
-    subcommand = cmd.words[_subcommand_at(cmd.words) :][:1]
+    subcommand = cmd.words[subcommand_at(cmd.words) :][:1]
     return subcommand[0] if subcommand in (["commit"], ["push"]) else None
-
-
-def _git_directory(commands: list[ParsedCommand], index: int, roots: list[str]) -> str:
-    """Return the directory the command at ``index`` runs git in, following each ``-C``, ``--work-tree`` and ``--git-dir`` option before the subcommand, as git does."""
-    directory = effective_cwd(commands, index, roots[0] if roots else os.getcwd())
-    words = iter(commands[index].words)
-    for word in words:
-        if not word.startswith("-"):
-            break
-        option, _, attached = word.partition("=")
-        if option in _GIT_VALUE_OPTIONS and not attached:
-            attached = next(words, "")
-        if word.startswith("-C") and option != "-C":
-            option, attached = "-C", word[2:]
-        if option == "-C" or option == "--work-tree":
-            directory = os.path.join(
-                directory, os.path.expandvars(os.path.expanduser(attached))
-            )
-        elif option == "--git-dir":
-            directory = os.path.dirname(
-                os.path.join(
-                    directory, os.path.expandvars(os.path.expanduser(attached))
-                )
-            )
-    return directory
 
 
 _ADD_SHORT_OPTIONS = {
@@ -790,10 +749,10 @@ def _removed_earlier(
             break
         if cmd.name == "cd":
             continue
-        words = cmd.words[_subcommand_at(cmd.words) :]
+        words = cmd.words[subcommand_at(cmd.words) :]
         if cmd.name != "git" or words[:1] not in (["rm"], ["add"]):
             break
-        directory = _git_directory(commands, earlier, roots)
+        directory = git_directory(commands, earlier, roots)
         repo = _repo(directory)
         parsed = _RM_OPTIONS.parse(words[1:])
         if words[0] == "add" or not repo or repo[0] != toplevel or not parsed:
@@ -930,10 +889,10 @@ def _added_earlier(
             break
         if cmd.name == "cd":
             continue
-        words = cmd.words[_subcommand_at(cmd.words) :]
+        words = cmd.words[subcommand_at(cmd.words) :]
         if cmd.name != "git" or words[:1] != ["add"]:
             break
-        directory = _git_directory(commands, earlier, roots)
+        directory = git_directory(commands, earlier, roots)
         repo = _repo(directory)
         parsed = _ADD_OPTIONS.parse(words[1:])
         if not parsed or parsed[0] & _INDEX_EDITING_ADD_OPTIONS:
@@ -1088,11 +1047,11 @@ class CommitGuard(HooksPlugin):
             verb = _git_verb(cmd)
             if verb is None or commands is None:
                 continue
-            directory = _git_directory(commands, index, workspace_roots)
+            directory = git_directory(commands, index, workspace_roots)
             repo = _repo(directory)
             if not repo:
                 continue
-            in_progress = any((repo[1] / marker).exists() for marker in _IN_PROGRESS)
+            in_progress = any((repo[1] / marker).exists() for marker in IN_PROGRESS)
             pushed = verb == "push" and _push_block(repo, cmd.words, command)
             if pushed:
                 return HookResult(block=pushed)
@@ -1120,7 +1079,7 @@ class CommitGuard(HooksPlugin):
             receipts, fingerprint = ReceiptStore(), tree_fingerprint(repo[0])
             fixes = json.loads(receipts.stored(repo[0], _UNSTAGED_FIXES) or "[]")
             if fixes:
-                words = cmd.words[_subcommand_at(cmd.words) + 1 :]
+                words = cmd.words[subcommand_at(cmd.words) + 1 :]
                 unadded = (
                     set(fixes)
                     - _added_earlier(command, commands, index, workspace_roots, repo[0])
@@ -1237,35 +1196,6 @@ def _forces(words: list[str]) -> bool:
     )
 
 
-def _is_primary(directory: str) -> Path | None:
-    """Return the top level of the repo holding the directory where it is the primary checkout, else None."""
-    result = subprocess.run(
-        [
-            "git",
-            "-C",
-            directory,
-            "rev-parse",
-            "--show-toplevel",
-            "--absolute-git-dir",
-            "--git-common-dir",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    lines = result.stdout.splitlines()
-    if result.returncode != 0 or len(lines) != 3:
-        return None
-    toplevel, git_dir, common = (
-        Path(lines[0]),
-        Path(lines[1]),
-        Path(directory, lines[2]).resolve(),
-    )
-    if git_dir != common or any((git_dir / marker).exists() for marker in _IN_PROGRESS):
-        return None
-    return toplevel
-
-
 def _reapply_commands(toplevel: Path) -> set[tuple[str, ...]]:
     """Return the git calls of each command llm-prompts printed to reapply what a sync set aside in the checkout."""
     from ..main_sync import saved_conflicts  # ruff: ignore[import-outside-top-level]
@@ -1298,7 +1228,7 @@ class PrimaryCheckoutGuard(HooksPlugin):
         for index, cmd in enumerate(commands):
             if _primary_verb(cmd) is None:
                 continue
-            toplevel = _is_primary(_git_directory(commands, index, roots))
+            toplevel = is_primary(git_directory(commands, index, roots))
             if toplevel is None or (cmd.name, *cmd.words) in _reapply_commands(
                 toplevel
             ):

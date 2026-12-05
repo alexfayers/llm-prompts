@@ -13,6 +13,7 @@ from cline_hooks.handlers.commands import CommandRule, ParsedCommand, extract_co
 
 from ..render_template import load_vars
 from .gate import guards_active
+from .git_directory import git_directory, is_linked_worktree, subcommand_at
 
 _PI_VARS = Path(__file__).parents[1] / "prompts" / "pi" / "vars.json"
 _ASK_TOOL = load_vars(_PI_VARS)["TOOL_ASK_QUESTION"]
@@ -50,6 +51,13 @@ _BARE_SET_MESSAGE = (
     f"MUST remove the `set` call, or pass literal options such as `set -u`. {_ERREXIT_ADVICE}"
 )
 _ERREXIT_NOTE = f"Removed `-e` from `set`: MUST NOT use set -e. {_ERREXIT_ADVICE}"
+
+_STASH_MESSAGE = (
+    "MUST NOT use `git stash` in a linked worktree: every worktree shares one stash list, "
+    "so a pop or apply can take another session's stash. "
+    "MUST save changes with `git diff > <file>.patch` and `git apply <file>.patch`, or a temp commit."
+)
+_STASH_READS = {"list", "show", "create"}
 
 
 def _sets_errexit_option(cmd: ParsedCommand, _all: list[ParsedCommand]) -> bool:
@@ -193,6 +201,31 @@ def _parses_json_inline(command: str) -> bool:
     return any(_JSON_CALL.search(_inline_script(c.name, c.words)) for c in commands)
 
 
+def _stashes(cmd: ParsedCommand) -> bool:
+    """Report a `git stash` that changes the stash list."""
+    words = cmd.words[subcommand_at(cmd.words) :]
+    return (
+        cmd.name == "git"
+        and words[:1] == ["stash"]
+        and (words[1:2] or [""])[0] not in _STASH_READS
+    )
+
+
+def _stashes_in_linked_worktree(command: str, roots: list[str]) -> bool:
+    """Report a shell line that runs a `git stash` that changes the stash list in a linked worktree."""
+    import bashlex
+    import bashlex.errors
+
+    try:
+        commands = extract_commands(bashlex.parse(command))
+    except (bashlex.errors.ParsingError, NotImplementedError):
+        return False
+    return any(
+        _stashes(cmd) and is_linked_worktree(git_directory(commands, index, roots))
+        for index, cmd in enumerate(commands)
+    )
+
+
 def _removes_volumes(cmd: ParsedCommand, _all: list[ParsedCommand]) -> bool:
     """Report `docker compose down` with `-v` or `--volumes`, and `docker volume rm|prune`."""
     compose_down = (
@@ -204,17 +237,20 @@ def _removes_volumes(cmd: ParsedCommand, _all: list[ParsedCommand]) -> bool:
 
 
 class ShellRules(HooksPlugin):
-    """Contributes command rules for `set -o errexit`, kill by port and Docker volume removal, blocks inline JSON scripts, and drops `-e` from `set`."""
+    """Contributes command rules for `set -o errexit`, kill by port and Docker volume removal, blocks inline JSON scripts and `git stash` in a linked worktree, and drops `-e` from `set`."""
 
     def on_hook(
         self, hook_name: str, *, logger: logging.Logger, **kwargs: object
     ) -> HookResult | None:
-        """Block inline JSON scripts, else return the shell line without `-e` in its `set` calls, where the guards are active."""
+        """Block inline JSON scripts and `git stash` in a linked worktree, else return the shell line without `-e` in its `set` calls, where the guards are active."""
         if hook_name != PluginScope.PRE_SHELL or not guards_active():
             return None
         command = cast("str", kwargs.get("command") or "")
         if _parses_json_inline(command):
             return HookResult(block=_INLINE_JSON_MESSAGE)
+        roots = cast("list[str]", kwargs.get("workspace_roots") or [])
+        if _stashes_in_linked_worktree(command, roots):
+            return HookResult(block=_STASH_MESSAGE)
         try:
             fixed = _without_errexit(command)
         except _MaybeBareSet:
