@@ -55,6 +55,6 @@ export default function (pi: ExtensionAPI) {
 	}
 	registerGhostRun(pi);
 	const forks = registerFork(pi, undefined, background);
-	if (!handshake) registerForkPicker(pi, forks.steer);
+	if (!handshake) registerForkPicker(pi, forks.steer, undefined, background.view);
 	registerLiveView(pi, background.view);
 }

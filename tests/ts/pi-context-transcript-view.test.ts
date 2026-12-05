@@ -3,7 +3,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { LiveView } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/live-view.ts";
 import { MEMBERS_FILE, registryOf, type Run } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/registry.ts";
+import { registerForkPicker } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/transcript-view.ts";
 import { loadExtension } from "./helpers.ts";
 
 delete process.env.PI_CONTEXT_CHILD;
@@ -114,4 +116,28 @@ test("the fork view is read-only for a team member, a stub and an older fork of 
 	}
 	assert.match((await overlayOf(extension, /twin/, 0)).render(80)[0], /new task/);
 	assert.deepEqual(messages, []);
+});
+
+test("the fork view streams a live fork's message before its session file holds it, then shows it once", async () => {
+	const files = tempDir();
+	const prompt = message("s1", { role: "user", content: "count files" });
+	seedOf(files, [...LEAD, prompt]);
+	const extension = await loadExtension("pi-context/index", { agentDir: tempDir() });
+	const view = new LiveView(registryOf());
+	registerForkPicker(extension.pi, async () => "", registryOf(), view);
+	registryOf().start(run({ id: "tv-stream", name: "streamer", files, startedAt: 9_900 }));
+	let emit: (record: object) => void = () => {};
+	view.watch("tv-stream", { watch: (listener) => ((emit = listener), () => {}) });
+	const component = await overlayOf(extension, /streamer/);
+	const body = () => component.render(80).slice(1, -2);
+	const reply = { role: "assistant", timestamp: 5, content: [{ type: "text", text: "Counting now" }, { type: "toolCall", id: "c1", name: "bash", arguments: { command: "ls | wc -l" } }] };
+	emit({ type: "message_update", message: { ...reply, content: [{ type: "text", text: "Counting" }] } });
+	component.refresh();
+	assert.deepEqual(body(), ["> count files", "Counting"]);
+	emit({ type: "message_end", message: reply });
+	component.refresh();
+	assert.deepEqual(body(), ["> count files", "Counting now", "\u2192 bash: ls | wc -l"]);
+	seedOf(files, [...LEAD, prompt, message("s2", { ...reply })]);
+	component.refresh();
+	assert.deepEqual(body(), ["> count files", "Counting now", "\u2192 bash: ls | wc -l"]);
 });
