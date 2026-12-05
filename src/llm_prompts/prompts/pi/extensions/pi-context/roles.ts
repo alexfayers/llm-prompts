@@ -308,7 +308,7 @@ export function registerOrchestrator(pi: ExtensionAPI, agentDir = getAgentDir())
 }
 
 export const INLINE_WORK_LIMIT = 3;
-const INLINE_WORK_TOOLS = ["bash", "read", "grep", "find", "ls", "codemode", "web_search", "fetch_content", "get_search_content", "result_fetch", "mcp__*"];
+const INLINE_WORK_TOOLS = ["bash", "read", "grep", "find", "ls", "codemode", "web_search", "fetch_content", "get_search_content", "result_fetch", "result_query", "transcript", "mcp__*"];
 const INLINE_RESET_TOOLS = ["fork", "fork_resume", "fork_steer", "ask_user"];
 const INLINE_EXEMPT_COMMANDS = ["git push", "gh pr", "llm-prompts contribute"];
 const INLINE_EXEMPT_MCP = ["mcp__memory__*"];
