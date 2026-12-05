@@ -87,7 +87,7 @@ def _peak_rss_kb(root: int) -> Iterator[list[int]]:
 def interrupt_on_termination() -> Iterator[None]:
     """Turn SIGTERM and SIGHUP into KeyboardInterrupt while active, so a terminated run cleans up like an interrupted one."""
 
-    def interrupt(number: int, frame: FrameType | None) -> None:
+    def interrupt(_number: int, _frame: FrameType | None) -> None:
         raise KeyboardInterrupt
 
     numbers = (signal.SIGTERM, signal.SIGHUP)

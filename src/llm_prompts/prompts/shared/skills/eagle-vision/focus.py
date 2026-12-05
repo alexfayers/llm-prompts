@@ -1217,7 +1217,7 @@ def cmd_view(base: Path, port: int) -> None:
             server.serve_forever()
 
 
-def merged_waves(plans: list[Path], args: argparse.Namespace) -> None:
+def merged_waves(plans: list[Path], _args: argparse.Namespace) -> None:
     """Print the nodes of plan dirs grouped by wave."""
     nodes = load_children(plans)
     print(render_waves(nodes, nodes))
@@ -1251,14 +1251,14 @@ def merged_briefs(plans: list[Path], args: argparse.Namespace) -> None:
     )
 
 
-def merged_comment(plans: list[Path], args: argparse.Namespace) -> None:
+def merged_comment(plans: list[Path], _args: argparse.Namespace) -> None:
     """Print a PR comment covering plan dirs."""
     nodes = load_children(plans)
     plan = "\n".join(render_plan(plan.name, plan_without_nodes(plan)) for plan in plans)
     print(comment_text(plan, accept_text(plans[0], nodes, nodes)))
 
 
-def merged_join(plans: list[Path], args: argparse.Namespace) -> None:
+def merged_join(plans: list[Path], _args: argparse.Namespace) -> None:
     """Join each plan dir, printing the added edges."""
     lines = [
         line
@@ -1269,7 +1269,7 @@ def merged_join(plans: list[Path], args: argparse.Namespace) -> None:
     print("\n".join(lines) or "nothing to join")
 
 
-def merged_check_wave(plans: list[Path], args: argparse.Namespace) -> None:
+def merged_check_wave(plans: list[Path], _args: argparse.Namespace) -> None:
     """Run each plan dir's Checks, exiting 1 at the first failure."""
     for plan in plans:
         cmd_check_wave(plan)

@@ -185,7 +185,7 @@ def failed_test_runs(trace: Trace) -> int:
     return sum(map(_test_run_failed, _test_runs(trace)))
 
 
-def tests_passed(args: Mapping[str, CheckArg], ctx: CheckContext) -> CheckOutcome:
+def tests_passed(_args: Mapping[str, CheckArg], ctx: CheckContext) -> CheckOutcome:
     """Pass if the last test run in the session reported passing tests."""
     runs = _test_runs(ctx.trace)
     if not runs:
