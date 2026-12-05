@@ -55,6 +55,8 @@ export type Run = {
 	queued?: { message: string; resume: boolean; mode?: ForkMode };
 	/** The task `fork_resume` queued while the fork was running, which it starts after it replies. */
 	next?: string;
+	/** The PR numbers a writer's replies named. */
+	prs?: string[];
 	/** The digest lines of its results that main has not read yet, one per line. */
 	unread?: string;
 	/** Why the session that ran it ended while it was live. */

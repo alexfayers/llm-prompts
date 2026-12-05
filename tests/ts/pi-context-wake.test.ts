@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { type Run } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/registry.ts";
-import { collapseDigest, digestLine, wakeReason } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/wake.ts";
+import { collapseDigest, digestLine, wakeReason, writerNote, writerPrs } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/wake.ts";
 
 const run = (patch: Partial<Run> = {}): Run => ({ id: "a", name: "scan", role: "reader", state: "done", task: "t", outcome: "done", ref: "rc-fork-scan", startedAt: 1, ...patch });
 
@@ -18,6 +18,21 @@ describe("wakeReason", () => {
 		assert.equal(wakeReason(run({ outcome: undefined })), "invalid");
 		assert.equal(wakeReason(run({ state: "cancelled", outcome: undefined })), undefined);
 		assert.equal(wakeReason(run({ state: "landing", outcome: undefined })), undefined);
+	});
+});
+
+describe("writerNote", () => {
+	test("names the latest other writer whose reply ref named a PR the task names, else one the reply names", () => {
+		const runs = [run({ id: "w1", name: "old", role: "writer", prs: ["12"] }), run({ id: "w2", name: "new", role: "writer", prs: ["12"] }), run({ id: "w3", name: "other", role: "writer", prs: ["9"] })];
+		assert.equal(writerNote(run({ task: "Review PR #12" }), "see o/r#9", runs), "[writer: new]");
+		assert.equal(writerNote(run({ task: "Review https://github.com/o/r/pull/9" }), "", runs), "[writer: other]");
+		assert.equal(writerNote(run(), "Reviewed o/r#12", runs), "[writer: new]");
+		assert.equal(writerNote(run({ task: "Review PR #10" }), "o/r#12", runs), undefined);
+		assert.equal(writerNote(run({ id: "w2", role: "writer", task: "PR #12" }), "", runs), undefined);
+		const writer = run({ role: "writer", prs: ["9"] });
+		assert.deepEqual(writerPrs(writer, "OUTCOME done ref:https://github.com/o/r/pull/12\nbased on PR #7"), ["9", "12"]);
+		assert.deepEqual(writerPrs(writer, { outcome: "done", ref: "o/r#13", text: "PR #7" }), ["9", "13"]);
+		assert.deepEqual(writerPrs(writer, { outcome: "done", ref: "PR #14" }), ["9", "14"]);
 	});
 });
 
