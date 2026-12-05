@@ -46,6 +46,18 @@ SETTINGS = (
         rendered=True,
     ),
     Setting(
+        "quality",
+        "enabled",
+        False,
+        "Check LLM-written code against the code rules in repos created after you turn this on, and in repos listed true under [quality.repos].",
+    ),
+    Setting(
+        "quality",
+        "agent_gate",
+        False,
+        "Run the code-quality checks as a gate on the agent's work.",
+    ),
+    Setting(
         "work",
         "max_in_flight",
         3,
