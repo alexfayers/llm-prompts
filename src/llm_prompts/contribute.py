@@ -1006,11 +1006,15 @@ def run_ready(repo: Path, number: int, tier: str) -> int:
     except WatchError as error:
         print(f"#{number}: not marked ready ({error})")
         return 1
-    if blocked := blocking_labels(fields["labels"].split(",")):
-        print(f"#{number}: not marked ready (blocked by {', '.join(blocked)})")
-        return 1
-    if fields["ci"] != "pass":
-        print(f"#{number}: not marked ready (CI is {fields['ci']})")
+    blocked = blocking_labels(fields["labels"].split(","))
+    if blocked or fields["ci"] != "pass":
+        why = f"blocked by {', '.join(blocked)}" if blocked else f"CI is {fields['ci']}"
+        hint = (
+            "\nGitHub runs no CI or PR events (body edits, reruns) while the PR conflicts. Rebase it on main first."
+            if "blocked:conflicts" in blocked
+            else ""
+        )
+        print(f"#{number}: not marked ready ({why}){hint}")
         return 1
 
     def pr_command(verb: str, *flags: str) -> list[str]:

@@ -279,48 +279,43 @@ class TestRunReady:
             )
             return contribute.run_ready(tmp_path, 7, tier)
 
-    @pytest.mark.parametrize("ci", ["pending", "fail", "none", "approval"])
-    def test_unpassed_ci_changes_nothing(
+    @pytest.mark.parametrize(
+        ("ci", "pr_labels", "reason"),
+        [
+            *(
+                (ci, "docs", f"CI is {ci})")
+                for ci in ("pending", "fail", "none", "approval")
+            ),
+            (
+                "pass",
+                "blocked:checks,blocked:dependencies,blocked",
+                "blocked by blocked:checks, blocked)",
+            ),
+            ("pass", "blocked:checks", "blocked by blocked:checks)"),
+            (
+                "pass",
+                "blocked:conflicts",
+                "blocked by blocked:conflicts)\nGitHub runs no CI or PR events (body edits, reruns) while the PR conflicts. Rebase it on main first.",
+            ),
+            (
+                WatchError("GitHub request failed for octo/widgets#7."),
+                "docs",
+                "GitHub request failed for octo/widgets#7.)",
+            ),
+        ],
+    )
+    def test_unpassed_ci_blocking_labels_or_failed_ci_read_change_nothing(
         self,
         fake_subprocess: FakeSubprocess,
         tmp_path: Path,
         capsys: pytest.CaptureFixture[str],
-        ci: str,
+        ci: str | WatchError,
+        pr_labels: str,
+        reason: str,
     ) -> None:
-        assert self._run(fake_subprocess, tmp_path, ci=ci) == 1
+        assert self._run(fake_subprocess, tmp_path, ci=ci, pr_labels=pr_labels) == 1
 
-        assert f"#7: not marked ready (CI is {ci})" in capsys.readouterr().out
-        assert not any(verb.startswith("gh pr") for verb in fake_subprocess.verbs)
-
-    def test_other_blocked_labels_still_block_beside_the_dependency_label(
-        self,
-        fake_subprocess: FakeSubprocess,
-        tmp_path: Path,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        labels = "blocked:checks,blocked:dependencies,blocked"
-
-        assert self._run(fake_subprocess, tmp_path, pr_labels=labels) == 1
-
-        assert capsys.readouterr().out == (
-            "#7: not marked ready (blocked by blocked:checks, blocked)\n"
-        )
-        assert not any(verb.startswith("gh pr") for verb in fake_subprocess.verbs)
-
-    def test_failed_ci_read_changes_nothing(
-        self,
-        fake_subprocess: FakeSubprocess,
-        tmp_path: Path,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        error = WatchError("GitHub request failed for octo/widgets#7.")
-
-        assert self._run(fake_subprocess, tmp_path, ci=error) == 1
-
-        assert (
-            "#7: not marked ready (GitHub request failed for octo/widgets#7.)"
-            in capsys.readouterr().out
-        )
+        assert capsys.readouterr().out == f"#7: not marked ready ({reason}\n"
         assert not any(verb.startswith("gh pr") for verb in fake_subprocess.verbs)
 
     @pytest.mark.parametrize(
