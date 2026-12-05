@@ -60,7 +60,7 @@
 | src/llm\_prompts/git\_snapshot.py                                        |      158 |        7 |     96% |123, 167, 200, 213, 217, 231, 296 |
 | src/llm\_prompts/github\_api.py                                          |      116 |        5 |     96% |85, 228-229, 236-240 |
 | src/llm\_prompts/guards/\_\_init\_\_.py                                  |        0 |        0 |    100% |           |
-| src/llm\_prompts/guards/commit\_guard.py                                 |      635 |        9 |     99% |400, 575, 736, 948, 995, 1098, 1147, 1308, 1342 |
+| src/llm\_prompts/guards/commit\_guard.py                                 |      635 |        9 |     99% |399, 574, 735, 947, 994, 1097, 1146, 1307, 1343 |
 | src/llm\_prompts/guards/gate.py                                          |        5 |        0 |    100% |           |
 | src/llm\_prompts/guards/quality\_scope.py                                |       36 |        2 |     94% |     25-26 |
 | src/llm\_prompts/guards/receipts.py                                      |      118 |        5 |     96% |76, 84, 98, 177-178 |
@@ -162,7 +162,7 @@
 | tests/test\_cli.py                                                       |     1225 |        1 |     99% |      1489 |
 | tests/test\_cli\_uninstall.py                                            |       15 |        0 |    100% |           |
 | tests/test\_clones.py                                                    |      546 |        0 |    100% |           |
-| tests/test\_commit\_guard.py                                             |      699 |        7 |     99% |560-561, 578, 1224-1225, 1237-1238 |
+| tests/test\_commit\_guard.py                                             |      704 |        7 |     99% |560-561, 578, 1224-1225, 1237-1238 |
 | tests/test\_config\_edit.py                                              |       99 |        0 |    100% |           |
 | tests/test\_conftest.py                                                  |       94 |        4 |     96% |194-196, 209 |
 | tests/test\_contribute.py                                                |      517 |        0 |    100% |           |
@@ -230,7 +230,7 @@
 | tests/watch/test\_runner.py                                              |      120 |        0 |    100% |           |
 | tests/watch/test\_watch\_cli.py                                          |       57 |        0 |    100% |           |
 | tests/worker\_share.py                                                   |       54 |        1 |     98% |        21 |
-| **TOTAL**                                                                | **45008** |  **802** | **98%** |           |
+| **TOTAL**                                                                | **45013** |  **802** | **98%** |           |
 
 
 ## Setup coverage badge
