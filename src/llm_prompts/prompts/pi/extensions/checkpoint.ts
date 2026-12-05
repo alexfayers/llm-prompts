@@ -1,4 +1,4 @@
-// Adds the checkpoint tool: mark a point, then rewind to replace the work since a mark, an earlier tool call, the last user message, the previous exchange or a fork's start with a summary or the raw tool results. A new summary fold replaces earlier folds it removes, and a raw fold keeps their text. A fold shows collapsed to one line until expanded or clicked.
+// Adds the checkpoint tool: mark a point, then rewind to replace the work since a mark, an earlier tool call, the last user message, the previous exchange or a fork's start with a summary or the raw tool results. A new summary fold replaces earlier folds it removes, and a raw fold keeps their text. A fold shows collapsed to one line until expanded or clicked. A summary rewind fails when its summary has more tokens than the steps it folds.
 // Also appends a short checkpoint reminder to a tool result each time another threshold of tool-result tokens builds up since the last checkpoint call, across user messages. Only the first reminder after a checkpoint call carries the advice.
 // Once per run it also names the mark or tool call to rewind to, when the run's tokens cost more to carry than a rewind costs.
 // Config: settings.json llmPrompts.checkpoint.shape (set to "result" to carry the fold in the rewind tool result instead of a separate message)
@@ -140,8 +140,18 @@ function rawResults(messages: Message[]): string {
 export const DEFAULT_NUDGE_TOKENS = 10_000;
 export const DEFAULT_CEILING_TOKENS = 120_000;
 
-const textTokens = (content: { type: string; text?: string }[]) =>
-	Math.ceil(content.reduce((sum, block) => sum + (block.type === "text" ? (block.text?.length ?? 0) : 0), 0) / 4);
+const contentChars = (content: Message["content"]): number =>
+	typeof content === "string"
+		? content.length
+		: (content ?? []).reduce((sum, block) => sum + (block.type === "text" ? (block.text?.length ?? 0) : block.type === "toolCall" ? JSON.stringify(block.arguments ?? {}).length : 0), 0);
+const textTokens = (...contents: Message["content"][]) => Math.ceil(contents.reduce((sum, content) => sum + contentChars(content), 0) / 4);
+
+/** The entries a rewind to the entry at `kept` folds: the visible assistant turns, tool results and custom messages after it. */
+const foldRegion = (entries: Projected[], kept: number) =>
+	entries
+		.slice(kept + 1)
+		.filter((entry) => entry.messages.length > 0 && (entry.sourceEntry.type === "message" || entry.sourceEntry.type === "custom_message"))
+		.filter((entry) => entry.sourceEntry.type === "custom_message" || entry.sourceEntry.message?.role === "assistant" || entry.sourceEntry.message?.role === "toolResult");
 
 type Settings = { shape?: string; nudgeTokens?: number; ceilingTokens?: number };
 const readSettings = (pi: ExtensionAPI): Settings | undefined => (pi.getSettings() as { llmPrompts?: { checkpoint?: Settings } }).llmPrompts?.checkpoint;
@@ -295,7 +305,8 @@ export default function (pi: ExtensionAPI) {
 				return reply(`checkpoint "${name}" marked (marks: ${[...visible, name].join(", ")})`, { action: "mark", name });
 			}
 			const target = params.target ?? visible.at(-1);
-			if (!target || start(entries, target) === undefined) {
+			const kept = target === undefined ? undefined : start(entries, target);
+			if (!target || kept === undefined) {
 				const calls = recentCalls(entries)
 					.slice(0, RECENT_CALLS)
 					.map((call, index) => `-${index + 1} ${call.name} ${JSON.stringify(call.args)}`);
@@ -307,6 +318,13 @@ export default function (pi: ExtensionAPI) {
 			}
 			const mode = params.mode ?? "summary";
 			if (mode === "summary" && !params.summary) throw new Error("rewind in summary mode needs a summary");
+			if (mode === "summary") {
+				const region = foldRegion(entries, kept).filter((entry) => !callIds(entry.sourceEntry.message).includes(toolCallId));
+				const folded = textTokens(...region.flatMap((entry) => entry.messages.map((message) => message.content)));
+				const summary = textTokens(params.summary);
+				if (summary > folded)
+					throw new Error(`the summary has ~${summary} tokens, more than the ~${folded} tokens of the steps it folds. Shorten the summary, use mode raw, or rewind to an earlier target.`);
+			}
 			return reply(`rewinding to "${target}"`, { action: "rewind", target, mode, summary: params.summary });
 		},
 	});
@@ -320,10 +338,7 @@ export default function (pi: ExtensionAPI) {
 		const kept = targetName ? start(entries, targetName) : undefined;
 		const resultEntryId = entries.find((entry) => entry.sourceEntry.message?.toolCallId === results[index].toolCallId)?.sourceEntry.id;
 		if (kept === undefined || kept < 0 || !resultEntryId) return;
-		const region = entries
-			.slice(kept + 1)
-			.filter((entry) => entry.messages.length > 0 && (entry.sourceEntry.type === "message" || entry.sourceEntry.type === "custom_message"))
-			.filter((entry) => entry.sourceEntry.type === "custom_message" || entry.sourceEntry.message?.role === "assistant" || entry.sourceEntry.message?.role === "toolResult");
+		const region = foldRegion(entries, kept);
 		const regionIds = region.map((entry) => entry.sourceEntry.id);
 		const removed = visibleMarks(entries).filter((mark) => regionIds.includes(mark.resultEntryId)).map((mark) => mark.name);
 		const turnIds = [event.messageEntryId, ...event.toolResultEntryIds];

@@ -50,19 +50,18 @@ describe("checkpoint tool", () => {
 		const withMark = await load([call("a1", ["c1", "checkpoint", {}]), mark("r1", "c1", "m1")]);
 		assert.match((await withMark.ext.callTool("checkpoint", { action: "mark" }, withMark.ctx)).content[0].text, /"m2" marked \(marks: m1, m2\)/);
 		await assert.rejects(withMark.ext.callTool("checkpoint", { action: "mark", name: "m1" }, withMark.ctx), /exists/);
+		assert.equal(ext.tools.checkpoint.executionMode, "sequential", "marks run one at a time so parallel marks cannot share a name");
 	});
 
-	test("a rewind defaults to the latest mark and rejects unknown or folded marks", async () => {
+	test("a rewind defaults to the latest mark and rejects unknown or folded marks and a summary longer than the steps it folds", async () => {
 		const { ext, ctx } = await load(TWO_MARKS, ["r3"]);
 		assert.equal((await ext.callTool("checkpoint", { action: "rewind", summary: "s" }, ctx)).details.target, "a");
 		await assert.rejects(ext.callTool("checkpoint", { action: "rewind", target: "b", summary: "s" }, ctx), /unknown checkpoint "b".*a/);
 		await assert.rejects(load([]).then(({ ext, ctx }) => ext.callTool("checkpoint", { action: "rewind", summary: "s" }, ctx)), /no marks to rewind to\. Target a mark \(none yet\), -N/);
 		await assert.rejects(ext.callTool("checkpoint", { action: "rewind" }, ctx), /needs a summary/);
-	});
-
-	test("marks run one at a time so parallel marks cannot share a name", async () => {
-		const { ext } = await load([]);
-		assert.equal(ext.tools.checkpoint.executionMode, "sequential");
+		const rewindA = (summary: string) => ext.tools.checkpoint.execute("c5", { action: "rewind", target: "a", summary }, undefined, undefined, ctx);
+		await assert.rejects(rewindA("x".repeat(400)), /summary has ~100 tokens, more than the ~15 tokens of the steps it folds\. Shorten the summary, use mode raw, or rewind to an earlier target/);
+		assert.equal((await rewindA("x".repeat(60))).details.target, "a");
 	});
 
 	test("an error result is never folded", async () => {
