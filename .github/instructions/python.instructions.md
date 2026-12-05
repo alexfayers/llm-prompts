@@ -18,7 +18,7 @@ excludeAgent: "cloud-agent"
 
 ## Errors
 
-- llm-prompts runs only ruff's default rules. Flag a new `except Exception` there that drops the error without a log line.
+- llm-prompts' ruff config does not check blind excepts (BLE001). Flag a new `except Exception` there that drops the error without a log line.
 
 ## Imports
 
