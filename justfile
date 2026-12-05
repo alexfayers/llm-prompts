@@ -31,8 +31,11 @@ duplicates: _uv
 # Fail on a source file changed since the merge base with origin/main that is over quality.max_file_lines and longer than at that base.
 file-length: _uv
     #!/usr/bin/env bash
-    git fetch -q origin main:refs/remotes/origin/main || exit 1
-    base="$(git merge-base origin/main HEAD)" || { git fetch -q --unshallow origin && base="$(git merge-base origin/main HEAD)"; } || exit 1
+    git fetch -q origin main:refs/remotes/origin/main 2> /dev/null || {
+        git rev-parse -q --verify origin/main > /dev/null || { echo 'file-length: cannot fetch origin/main and none exists locally, skipping.' >&2; exit 0; }
+        echo 'file-length: cannot fetch origin/main, using the local copy.' >&2
+    }
+    base="$(git merge-base origin/main HEAD)" || { git fetch -q --unshallow origin 2> /dev/null && base="$(git merge-base origin/main HEAD)"; } || { echo 'file-length: cannot find the merge base with origin/main, skipping.' >&2; exit 0; }
     { git diff --name-only --diff-filter=d "$base"; git ls-files --others --exclude-standard; } | BASE="$base" uv run python -c 'import os, sys; from pathlib import Path; from llm_prompts.guards.quality_limits import SOURCE_SUFFIXES, long_files; found = long_files(Path.cwd(), [name for name in sys.stdin.read().split() if name.endswith(SOURCE_SUFFIXES)], os.environ["BASE"]); sys.exit("\n".join(found) or None)'
 
 # Lint the pi extensions.
