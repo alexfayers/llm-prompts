@@ -41,7 +41,7 @@ def _worktree_diff(repo: Path, base: str, *args: str) -> list[str]:
         index = Path(tmp) / "index"
         real = repo / run_git(repo, "rev-parse", "--git-path", "index").stdout.strip()
         if real.is_file():
-            shutil.copy(real, index)
+            shutil.copy2(real, index)
         env = {"GIT_INDEX_FILE": str(index)}
         run_git(repo, "add", "-A", env=env)
         diff = run_git(repo, "diff", "--cached", "-M", "-z", *args, base, env=env)
@@ -54,20 +54,26 @@ def renamed_from(repo: Path, base: str = "HEAD") -> dict[str, str]:
     return {fields[i + 2]: fields[i + 1] for i in range(0, len(fields) - 2, 3)}
 
 
-def added_lines(repo: Path, files: list[str], base: str = "HEAD") -> dict[str, int]:
-    """Return the lines each of ``files`` adds: its diff against ``base``, a rename against its old path, or its length when ``base`` is missing."""
-    counts: dict[str, int] = {}
+def added_lines(
+    repo: Path, files: list[str], base: str = "HEAD"
+) -> dict[str, tuple[int, int]]:
+    """Return the lines each of ``files`` adds and removes: its diff against ``base``, a rename against its old path, or its length when ``base`` is missing."""
+    if run_git(
+        repo, "rev-parse", "--verify", "--quiet", f"{base}^{{commit}}"
+    ).returncode:
+        return {
+            name: (len((repo / name).read_text(encoding="utf-8").splitlines()), 0)
+            for name in files
+        }
+    counts: dict[str, tuple[int, int]] = dict.fromkeys(files, (0, 0))
     fields = iter(_worktree_diff(repo, base, "--numstat"))
     for field in fields:
         if not field:
             continue
-        added, _, name = field.split("\t")
+        added, removed, name = field.split("\t")
         if not name:
             next(fields)
             name = next(fields)
         if name in files:
-            counts[name] = int(added) if added.isdigit() else 0
-    for name in files:
-        if name not in counts:
-            counts[name] = len((repo / name).read_text(encoding="utf-8").splitlines())
+            counts[name] = (int(added), int(removed)) if added.isdigit() else (0, 0)
     return counts
