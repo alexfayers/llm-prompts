@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import subprocess
+from pathlib import Path
 
 import bashlex  # type: ignore[import-untyped]
 import pytest
@@ -21,11 +23,27 @@ def guards_on(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CLINE_HOOKS_FRONTEND", "pi")
 
 
-def corrected(command: str) -> HookResult | None:
-    """Return the rules' PreShell result for the shell line."""
+def corrected(command: str, root: Path | None = None) -> HookResult | None:
+    """Return the rules' PreShell result for the shell line, run in `root` where given."""
     return ShellRules().on_hook(
-        "PreShell", logger=logging.getLogger("test"), command=command
+        "PreShell",
+        logger=logging.getLogger("test"),
+        command=command,
+        workspace_roots=[str(root)] if root else [],
     )
+
+
+@pytest.fixture
+def checkouts(tmp_path: Path) -> tuple[Path, Path]:
+    """Return a primary checkout and a linked worktree of it, each with a `sub` folder."""
+    primary, linked = tmp_path / "primary", tmp_path / "linked"
+    (primary / "sub").mkdir(parents=True)
+    git = ["git", "-C", str(primary), "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run([*git, "init", "-q"], check=True)
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "x"], check=True)
+    subprocess.run([*git, "worktree", "add", "-q", str(linked)], check=True)
+    (linked / "sub").mkdir()
+    return primary, linked
 
 
 def blocks(command: str) -> bool:
@@ -168,6 +186,42 @@ class TestShellRules:
     ) -> None:
         monkeypatch.delenv("CLINE_HOOKS_FRONTEND")
         assert corrected("set -e") is None
+
+
+@pytest.mark.real_io
+@pytest.mark.usefixtures("guards_on")
+class TestStashInWorktrees:
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "git stash -u",
+            "cd sub && git stash pop",
+        ],
+    )
+    def test_blocks_stash_in_a_linked_worktree(
+        self, checkouts: tuple[Path, Path], command: str
+    ) -> None:
+        result = corrected(command, checkouts[1])
+        assert result is not None and "git diff > " in str(result.block)
+
+    def test_blocks_stash_run_in_a_linked_worktree_with_dash_c(
+        self, checkouts: tuple[Path, Path]
+    ) -> None:
+        primary, linked = checkouts
+        result = corrected(f"git -C {linked} stash pop", primary)
+        assert result is not None and result.block
+
+    @pytest.mark.parametrize(
+        ("command", "linked"),
+        [
+            ("git stash list", True),
+            ("git stash pop", False),
+        ],
+    )
+    def test_allows_stash_listing_and_the_primary_checkout(
+        self, checkouts: tuple[Path, Path], command: str, linked: bool
+    ) -> None:
+        assert corrected(command, checkouts[linked]) is None
 
 
 @pytest.mark.usefixtures("guards_on")
