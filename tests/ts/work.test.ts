@@ -205,7 +205,20 @@ describe("work", () => {
 		assert.equal(ext.module.workNote(ctx), "");
 		await work({ action: "add", key: "a", text: "fix a" });
 		await work({ action: "add", key: "b", text: "fix b" });
-		assert.equal(ext.module.workNote(ctx), "[work: 1/1 | queued: b]");
+		assert.equal(ext.module.workNote(ctx), "[work: 1/1 | queued: b | stale: a (no live fork or process on it)]");
+	});
+
+	test("a fork's work key staffs that ask alone, whatever its name and task say", async () => {
+		const { ext, work, ctx } = await load(3);
+		const registry = Symbol.for("pi-context.registry");
+		const runs = [{ name: "helper", state: "running", task: "check things", work: "a" }, { name: "b", state: "running", task: "fix c", work: "a" }];
+		(globalThis as any)[registry] = { all: () => runs, live: () => runs };
+		try {
+			for (const key of ["a", "b", "c"]) await work({ action: "add", key, text: `fix ${key}` });
+			assert.equal(ext.module.workNote(ctx), "[work: 3/3 | stale: b (no live fork or process on it), c (no live fork or process on it)]");
+		} finally {
+			delete (globalThis as any)[registry];
+		}
 	});
 
 	test("a delegate tracks no asks", async () => {

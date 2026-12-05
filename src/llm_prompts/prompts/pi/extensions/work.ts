@@ -83,12 +83,12 @@ function endedWork({ cwd, sessionManager }: Session): (WorkFile & { file: string
 		.filter(({ pid, rows }) => (pid === process.pid || !alive(pid)) && rows.some((row) => row.status !== "done"));
 }
 
-type Fork = { name: string; task: string; endedAt?: number };
+type Fork = { name: string; task: string; work?: string; endedAt?: number };
 const mentions = (fork: Fork, key: string) => new RegExp(`(?<![\\w.-])${key.replace(/[.]/g, "\\.")}(?![\\w-]|\\.\\w)`).test(fork.task);
 
-/** The forks working an ask: one named after it, else one whose task names it while no ask bears the fork's name. */
+/** The forks working an ask: one whose work names it. A fork without work counts when it is named after the ask, or its task names the ask while no ask bears the fork's name. */
 export const ownForks = <T extends Fork>(row: WorkRow, rows: WorkRow[], forks: T[]): T[] =>
-	forks.filter((fork) => fork.name === row.key || (!rows.some((other) => other.key === fork.name) && mentions(fork, row.key)));
+	forks.filter((fork) => (fork.work ? fork.work === row.key : fork.name === row.key || (!rows.some((other) => other.key === fork.name) && mentions(fork, row.key))));
 
 const keysOf = (rows: WorkRow[], status: Status) => rows.filter((row) => row.status === status).map((row) => row.key);
 const active = (rows: WorkRow[]) => keysOf(rows, "doing").length;
@@ -106,7 +106,7 @@ export function workNote(ctx: Session): string {
 	const rows = sessionWork(ctx);
 	if (!rows.some((row) => row.status !== "done")) return "";
 	const queued = keysOf(rows, "queued");
-	const stale = staleNote(ctx);
+	const stale = staleNote(ctx, true);
 	return `[work: ${active(rows)}/${maxWork()}${queued.length ? ` | queued: ${queued.join(", ")}` : ""}${stale ? ` | stale: ${stale}` : ""}]`;
 }
 
