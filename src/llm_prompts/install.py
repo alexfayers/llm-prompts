@@ -4611,7 +4611,14 @@ def _enabled_claude_plugin_paths() -> dict[str, Path] | None:
 
 
 def _claude_plugin_skill_dirs() -> list[str] | None:
-    """Return the skill dirs of the enabled Claude plugins, or None if unreadable."""
+    """Return the skill dirs of the enabled Claude plugins, or None if unreadable.
+
+    Returns an empty list when the ``pi.claude_plugin_skills`` setting is off.
+    """
+    from .settings import configured
+
+    if not configured("pi.claude_plugin_skills"):
+        return []
     plugin_paths = _enabled_claude_plugin_paths()
     if plugin_paths is None:
         return None

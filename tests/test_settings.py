@@ -61,6 +61,7 @@ def test_check_prints_values_with_defaults(
         "quality.max_complexity = 10 (default)\n"
         "quality.max_test_ratio = 3 (default)\n"
         "work.max_in_flight = 3 (default)\n"
+        "pi.claude_plugin_skills = true (default)\n"
         "claude.mods = false (default)\n"
         "\n"
         "Telemetry install id: none\n"

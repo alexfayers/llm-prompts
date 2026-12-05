@@ -89,6 +89,12 @@ SETTINGS = (
         rendered=True,
     ),
     Setting(
+        "pi",
+        "claude_plugin_skills",
+        True,
+        "Add the skills of enabled Claude Code plugins to pi's skills setting. Turn it off when an extension adds them only where they apply.",
+    ),
+    Setting(
         "claude",
         "mods",
         False,
