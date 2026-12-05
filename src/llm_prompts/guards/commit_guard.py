@@ -25,6 +25,7 @@ from cline_hooks.handlers.search_scope import effective_cwd
 
 from .. import home
 from .gate import guards_active
+from .options import COMMIT_OPTIONS, OptionSpec
 from .receipts import ReceiptStore, review_block, reviewed, tree_fingerprint
 
 if TYPE_CHECKING:
@@ -703,50 +704,6 @@ def _git_directory(commands: list[ParsedCommand], index: int, roots: list[str]) 
     return directory
 
 
-@dataclass(frozen=True)
-class _OptionSpec:
-    """The options of a git command, from its `-h` list."""
-
-    short: dict[str, str]
-    long: tuple[str, ...]
-    value: frozenset[str] = frozenset()
-    attached_value: frozenset[str] = frozenset()
-
-    def parse(self, words: list[str]) -> tuple[set[str], list[str]] | None:
-        """Return the full option names and the pathspecs of the arguments, or None where an option is unknown or ambiguous."""
-        names = [*self.long, *(f"no-{name}" for name in self.long)]
-        options: set[str] = set()
-        pathspecs: list[str] = []
-        rest = iter(words)
-        for word in rest:
-            if word == "--":
-                pathspecs.extend(rest)
-            elif word.startswith("--"):
-                name, equals, _ = word[2:].partition("=")
-                matches = (
-                    [name]
-                    if name in names
-                    else [full for full in names if full.startswith(name)]
-                )
-                if len(matches) != 1:
-                    return None
-                options.add(matches[0])
-                if matches[0] in self.value and not equals:
-                    next(rest, None)
-            elif word.startswith("-") and word != "-":
-                for position, letter in enumerate(word[1:], 2):
-                    if letter not in self.short:
-                        return None
-                    options.add(self.short[letter])
-                    if self.short[letter] in self.value | self.attached_value:
-                        if self.short[letter] in self.value and position == len(word):
-                            next(rest, None)
-                        break
-            else:
-                pathspecs.append(word)
-        return options, pathspecs
-
-
 _ADD_SHORT_OPTIONS = {
     "n": "dry-run",
     "v": "verbose",
@@ -758,7 +715,7 @@ _ADD_SHORT_OPTIONS = {
     "N": "intent-to-add",
     "A": "all",
 }
-_ADD_OPTIONS = _OptionSpec(
+_ADD_OPTIONS = OptionSpec(
     _ADD_SHORT_OPTIONS,
     (
         *_ADD_SHORT_OPTIONS.values(),
@@ -768,45 +725,8 @@ _ADD_OPTIONS = _OptionSpec(
     ),
     frozenset({"chmod", "pathspec-from-file"}),
 )
-_COMMIT_SHORT_OPTIONS = {
-    "q": "quiet",
-    "v": "verbose",
-    "F": "file",
-    "m": "message",
-    "c": "reedit-message",
-    "C": "reuse-message",
-    "s": "signoff",
-    "t": "template",
-    "e": "edit",
-    "S": "gpg-sign",
-    "a": "all",
-    "i": "include",
-    "p": "patch",
-    "o": "only",
-    "n": "no-verify",
-    "z": "null",
-    "u": "untracked-files",
-}
-_COMMIT_OPTIONS = _OptionSpec(
-    _COMMIT_SHORT_OPTIONS,
-    (
-        *_COMMIT_SHORT_OPTIONS.values(),
-        *("author", "date", "fixup", "squash", "reset-author", "trailer"),
-        *("cleanup", "status", "interactive", "verify", "dry-run", "short"),
-        *("branch", "ahead-behind", "porcelain", "long", "amend"),
-        *("post-rewrite", "pathspec-from-file", "pathspec-file-nul"),
-    ),
-    frozenset(
-        {"file", "message", "reedit-message", "reuse-message", "template"}
-        | {"author", "date", "fixup", "squash", "trailer", "cleanup"}
-        | {"pathspec-from-file"}
-    ),
-    frozenset({"gpg-sign", "untracked-files"}),
-)
-
-
 _RM_SHORT_OPTIONS = {"n": "dry-run", "r": "recursive", "f": "force", "q": "quiet"}
-_RM_OPTIONS = _OptionSpec(
+_RM_OPTIONS = OptionSpec(
     _RM_SHORT_OPTIONS,
     (
         *_RM_SHORT_OPTIONS.values(),
@@ -942,7 +862,7 @@ def _chained_steps(command: str, index: int) -> list[Any] | None:
 
 def _left_out(directory: str, words: list[str], names: set[str]) -> set[str]:
     """Return the names a `git commit` with the arguments leaves out of the commit, by its pathspecs."""
-    parsed = _COMMIT_OPTIONS.parse(words)
+    parsed = COMMIT_OPTIONS.parse(words)
     if parsed is None or "pathspec-from-file" in parsed[0]:
         return names
     options, pathspecs = parsed
@@ -953,7 +873,7 @@ def _left_out(directory: str, words: list[str], names: set[str]) -> set[str]:
 
 def _staged_by_commit(directory: str, words: list[str]) -> set[str]:
     """Return the repo-relative names of the tracked, changed files that a `git commit -a` with the arguments stages."""
-    parsed = _COMMIT_OPTIONS.parse(words)
+    parsed = COMMIT_OPTIONS.parse(words)
     if parsed is None or "all" not in parsed[0] or parsed[1]:
         return set()
     return _ls_files(directory, "-m", "--", ":/")
