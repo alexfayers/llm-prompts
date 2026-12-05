@@ -1,6 +1,6 @@
 ---
 name: handoff
-description: {% if AGENT == "pi" %}Compact the context into a summary and continue. Use when context is high or the user says hand off.{% else %}Write a handoff doc for a fresh session to resume work. Use when ending mid-effort, context high, or user says hand off. Resuming uses `pickup`.{% endif %}
+description: {% if AGENT == "pi" %}Compact the context into a summary and continue. Use when context is high or the user says hand off.{% else %}Write a handoff doc for a fresh session to resume work. Use when ending mid-effort, context high, or user says hand off. Resuming uses `pickup`.{% endif +%}
 ---
 
 # handoff
