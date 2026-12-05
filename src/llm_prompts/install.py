@@ -3875,6 +3875,87 @@ def _install_pi_extensions(
     return installed
 
 
+_CLAUDE_MODS_MIN_VERSION = (2, 1, 287)
+_CLAUDE_MODS_TYPES_DIR = (".claude-plugin", "types")
+
+
+def _claude_version() -> tuple[int, ...] | None:
+    """Return the installed Claude Code version, or None where it cannot be read."""
+    binary = shutil.which("claude")
+    if binary is None:
+        return None
+    result = subprocess.run(
+        [binary, "--version"], check=False, capture_output=True, text=True
+    )
+    found = re.match(r"(\d+)\.(\d+)\.(\d+)", result.stdout)
+    return tuple(map(int, found.groups())) if found else None
+
+
+def _plugin_files(plugin: Path) -> dict[Path, bytes]:
+    """Map each file of a plugin directory to its bytes, leaving out the types Claude Code generates."""
+    return {
+        path.relative_to(plugin): path.read_bytes()
+        for path in plugin.rglob("*")
+        if path.is_file()
+        and path.relative_to(plugin).parts[:2] != _CLAUDE_MODS_TYPES_DIR
+    }
+
+
+def _install_claude_mods(
+    source_dirs: list[Path], skills_dir: Path, previous_files: Collection[str]
+) -> set[str]:
+    """Copy every mods plugin of the source directories into Claude Code's skills directory.
+
+    A plugin is a subdirectory holding ``.claude-plugin/plugin.json``, which Claude Code
+    loads from the skills directory with no install step. Nothing is installed unless
+    the ``claude.mods`` setting is on and Claude Code is new enough to load mods.
+    A destination that exists but was not installed by llm-prompts is left alone.
+
+    Args:
+        source_dirs: Candidate ``claude-code/mods`` directories, core first, then overlays.
+        skills_dir: Claude Code's skills directory.
+        previous_files: File paths llm-prompts installed for Claude Code last time.
+
+    Returns:
+        Names of the installed plugins; a later source wins on a name collision.
+    """
+    from .settings import configured
+
+    if not configured("claude.mods"):
+        return set()
+    version = _claude_version()
+    if version is None or version < _CLAUDE_MODS_MIN_VERSION:
+        needed = ".".join(map(str, _CLAUDE_MODS_MIN_VERSION))
+        found = ".".join(map(str, version)) if version else "none"
+        log(
+            "warn",
+            f"[claude-code] Skipped mods: Claude Code {needed} or newer is required, found {found}.",
+        )
+        return set()
+    sources = {
+        plugin.name: plugin
+        for source_dir in source_dirs
+        if source_dir.is_dir()
+        for plugin in sorted(source_dir.iterdir())
+        if (plugin / ".claude-plugin" / "plugin.json").is_file()
+    }
+    installed: set[str] = set()
+    for name, source in sources.items():
+        dest = skills_dir / name
+        if dest.exists() and str(dest) not in previous_files:
+            log(
+                "warn",
+                f"[claude-code] Skipped mods plugin {name}: {dest} is not managed by llm-prompts.",
+            )
+            continue
+        if not dest.is_dir() or _plugin_files(dest) != _plugin_files(source):
+            shutil.rmtree(dest, ignore_errors=True)
+            shutil.copytree(source, dest)
+            _record_change("Installed", "mods", name)
+        installed.add(name)
+    return installed
+
+
 def _descends(value: Any) -> bool:
     """Tell whether a seed value is a dict holding other dicts."""
     return isinstance(value, dict) and any(
@@ -5723,6 +5804,15 @@ def main(
                 plugin_skill_pairs, skills_parent, skill_agent, managed
             )
         managed |= plugin_managed
+        if skill_agent == "claude-code":
+            managed |= _install_claude_mods(
+                [
+                    root_dir / "claude-code" / "mods",
+                    *(d / "claude-code" / "mods" for d in overlay_dirs),
+                ],
+                skills_parent / "skills",
+                set(previous_manifest.get("claude-code", {}).get("files", [])),
+            )
         _check_unmanaged(
             skills_parent / "skills", managed, f"{skill_agent} skills", is_dir=True
         )
