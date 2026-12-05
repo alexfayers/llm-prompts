@@ -897,15 +897,17 @@ def edit_pr(repo: Path, number: int, title: str, body: str) -> None:
         with_retries(partial(github_api.edit_pr, repo, number, title, body))
 
 
-def mark_ready_labelled(repo: Path, number: int, tier: str) -> None:
-    """Add PR ``number``'s ``review:<tier>`` label, then mark it ready, so the label is on it when it becomes ready."""
+def mark_ready_labelled(repo: Path, number: int, tier: str, is_draft: bool) -> None:
+    """Add PR ``number``'s ``review:<tier>`` label, then mark it ready if it is a draft, so the label is on it when it becomes ready."""
     label = f"{REVIEW_LABEL_PREFIX}{tier}"
     if _gh_installed():
         _run_with_retries(["gh", "pr", "edit", str(number), "--add-label", label], repo)
-        _run_with_retries(["gh", "pr", "ready", str(number)], repo)
+        if is_draft:
+            _run_with_retries(["gh", "pr", "ready", str(number)], repo)
     else:
         with_retries(partial(github_api.add_label, repo, number, label))
-        with_retries(partial(github_api.mark_ready, repo, number))
+        if is_draft:
+            with_retries(partial(github_api.mark_ready, repo, number))
 
 
 def update_pr_branch(repo: Path, number: int) -> None:
@@ -2572,7 +2574,12 @@ class _RepoSync:
             _print_warning(stale)
         for entry in list(filter(self.chosen, self.entries)):
             if entry.ready and entry.pr is None:
-                self.adopt(entry)
+                adopted = self.adopt(entry)
+                if self.apply and adopted.reviewed and adopted.pr is not None:
+                    pr = pr_states(self.repo, [adopted.pr]).get(adopted.pr)
+                    mark_ready_labelled(
+                        self.repo, adopted.pr, "agent", pr is None or pr.is_draft
+                    )
         self.observe()
         self.landed = self.landed_copies()
         recorded = {e.branch for e in self.entries}
@@ -2907,14 +2914,16 @@ class _RepoSync:
                     pr_state="OPEN",
                     synced_title="" if adopted else title,
                 )
-                if self.opens_ready(entry) and not adopted:
-                    mark_ready_labelled(self.repo, number, "agent")
                 opened = f"PR #{number} ready for review"
                 if not self.opens_ready(entry):
                     opened = f"draft PR #{number}"
                 self.say(entry, f"pushed, opened {opened}")
                 if adopted:
                     pr = pr_states(self.repo, [number]).get(number)
+                if self.opens_ready(entry):
+                    mark_ready_labelled(
+                        self.repo, number, "agent", pr is None or pr.is_draft
+                    )
             elif action:
                 self.say(entry, "pushed")
             if pr is not None:

@@ -2379,6 +2379,24 @@ def test_a_reviewed_sync_opens_its_pr_ready_for_review(
     )
 
 
+@pytest.mark.parametrize("is_draft", [True, False])
+def test_a_reviewed_sync_labels_an_adopted_pr_and_readies_only_a_draft(
+    project: Project, is_draft: bool
+) -> None:
+    project.worktree("feat/a", "feat: a")
+    git(project.repo, "push", "-q", "origin", f"feat/a:{_remote('feat/a')}")
+    project.add_pr(7, _remote("feat/a"), isDraft=is_draft)
+    project.run(branch="feat/a")
+    project.run(ready="feat/a")
+
+    assert project.run(reviewed=("feat/a",)) == 0
+    assert project.run(apply=True) == 0
+
+    calls = project.load_state()["calls"]
+    assert ["pr", "edit", "7", "--add-label", "review:agent"] in calls
+    assert (["pr", "ready", "7"] in calls) == is_draft
+
+
 def _ready_worktree(project: Project, justfile: str | None = None) -> Path:
     """Record a ready worktree on feat/a, committing ``justfile`` when given."""
     path = project.worktree("feat/a", "feat: a")
