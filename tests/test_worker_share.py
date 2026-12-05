@@ -14,6 +14,7 @@ from worker_share import (
     available_cores,
     register_run,
     release_run,
+    run_with_share,
     start_workers,
     worker_limit,
 )
@@ -24,8 +25,8 @@ CORES = 32
 @pytest.fixture(autouse=True)
 def _no_share_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     """Drop the share settings the calling test run was started with."""
-    monkeypatch.delenv("TEST_RUNS_ALONGSIDE", raising=False)
     monkeypatch.delenv("PYTEST_XDIST_AUTO_NUM_WORKERS", raising=False)
+    monkeypatch.delenv("TEST_CORES", raising=False)
 
 
 _HOLD_LOCK = """
@@ -45,14 +46,6 @@ def test_a_single_run_uses_every_core(tmp_path: Path) -> None:
 def test_the_cores_are_split_by_the_active_runs(tmp_path: Path) -> None:
     register_run(tmp_path, os.getpid())
     register_run(tmp_path, os.getppid())
-    assert worker_limit(tmp_path, CORES) == CORES // 2
-
-
-def test_a_run_started_alongside_other_test_runners_counts_them(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("TEST_RUNS_ALONGSIDE", "1")
-    register_run(tmp_path, os.getpid())
     assert worker_limit(tmp_path, CORES) == CORES // 2
 
 
@@ -115,6 +108,19 @@ def test_the_cores_are_those_the_process_may_run_on() -> None:
     assert available_cores() == expected
 
 
+@pytest.mark.real_io
+def test_a_command_runs_with_its_share_of_test_cores(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("TEST_CORES", "8")
+    monkeypatch.setattr("worker_share.available_cores", lambda: 8)
+    register_run(tmp_path, os.getppid())
+    command = [sys.executable, "-c", "import sys; print(sys.argv[1])", "{share}"]
+    assert run_with_share(command, tmp_path) == 0
+    assert capfd.readouterr().out == "4\n"
+    assert [p.name for p in tmp_path.iterdir()] == [str(os.getppid())]
+
+
 def test_releasing_frees_the_share(tmp_path: Path) -> None:
     register_run(tmp_path, os.getpid())
     release_run(tmp_path, os.getpid())
@@ -139,3 +145,12 @@ def test_only_as_many_workers_get_tests_as_the_share_allows(tmp_path: Path) -> N
         False,
         False,
     ]
+
+
+def test_a_minimum_run_count_splits_the_cores_before_other_runs_register(
+    tmp_path: Path,
+) -> None:
+    register_run(tmp_path, os.getpid())
+    assert worker_limit(tmp_path, CORES, min_runs=2) == CORES // 2
+    register_run(tmp_path, os.getppid())
+    assert worker_limit(tmp_path, CORES, min_runs=2) == CORES // 2
