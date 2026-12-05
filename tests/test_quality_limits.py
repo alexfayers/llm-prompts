@@ -74,6 +74,52 @@ def test_flags_a_long_committed_file_only_when_the_change_grows_it(
     assert any("a.py: file has" in line for line in findings) is flagged
 
 
+def _commit(repo: Path) -> None:
+    subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+    subprocess.run(
+        ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t"]
+        + ["commit", "-qm", "base"],
+        check=True,
+    )
+
+
+def _move(repo: Path, old: str, new: str, staged: bool) -> None:
+    if staged:
+        subprocess.run(["git", "-C", str(repo), "mv", old, new], check=True)
+    else:
+        (repo / old).rename(repo / new)
+
+
+@pytest.mark.parametrize("staged", [True, False])
+def test_skips_a_long_committed_file_that_was_only_renamed(
+    isolated_config_dir: Path, tmp_path: Path, staged: bool
+) -> None:
+    (isolated_config_dir / "config.toml").write_text(CONFIG, encoding="utf-8")
+    repo = _repo(tmp_path / "r")
+    (repo / "a.py").write_text("x = 1\n" * 8, encoding="utf-8")
+    _commit(repo)
+    _move(repo, "a.py", "b.py", staged)
+
+    assert not any("b.py: file has" in line for line in limit_findings(repo))
+
+
+@pytest.mark.parametrize("staged", [True, False])
+def test_counts_only_the_lines_a_renamed_test_file_adds(
+    isolated_config_dir: Path, tmp_path: Path, staged: bool
+) -> None:
+    (isolated_config_dir / "config.toml").write_text(
+        "[quality]\nenabled = true\nmax_test_ratio = 1\n", encoding="utf-8"
+    )
+    repo = _repo(tmp_path / "r")
+    (repo / "tests").mkdir()
+    (repo / "tests" / "test_a.py").write_text("y = 1\n" * 10, encoding="utf-8")
+    _commit(repo)
+    _move(repo, "tests/test_a.py", "tests/test_b.py", staged)
+    (repo / "a.py").write_text("x = 1\n", encoding="utf-8")
+
+    assert not any("test lines" in line for line in limit_findings(repo))
+
+
 def test_ruff_flags_complexity_over_our_limit_where_the_repo_sets_none(
     isolated_config_dir: Path, tmp_path: Path
 ) -> None:

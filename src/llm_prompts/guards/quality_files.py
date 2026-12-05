@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import shutil
+import tempfile
 from pathlib import Path
 
 from ..main_sync import run_git
@@ -33,14 +35,38 @@ def changed_files(
     return repo, sorted(wanted)
 
 
+def _worktree_diff(repo: Path, base: str, *args: str) -> list[str]:
+    """Return the NUL-split ``git diff`` of the working tree against ``base``, untracked files included and renames detected."""
+    with tempfile.TemporaryDirectory() as tmp:
+        index = Path(tmp) / "index"
+        real = repo / run_git(repo, "rev-parse", "--git-path", "index").stdout.strip()
+        if real.is_file():
+            shutil.copy(real, index)
+        env = {"GIT_INDEX_FILE": str(index)}
+        run_git(repo, "add", "-A", env=env)
+        diff = run_git(repo, "diff", "--cached", "-M", "-z", *args, base, env=env)
+    return diff.stdout.split("\0")
+
+
+def renamed_from(repo: Path, base: str = "HEAD") -> dict[str, str]:
+    """Map each path renamed since ``base``, staged or not, to its old path."""
+    fields = _worktree_diff(repo, base, "--name-status", "--diff-filter=R")
+    return {fields[i + 2]: fields[i + 1] for i in range(0, len(fields) - 2, 3)}
+
+
 def added_lines(repo: Path, files: list[str], base: str = "HEAD") -> dict[str, int]:
-    """Return the lines each of ``files`` adds: its diff against ``base``, or its length when untracked."""
+    """Return the lines each of ``files`` adds: its diff against ``base``, a rename against its old path, or its length when ``base`` is missing."""
     counts: dict[str, int] = {}
-    for line in run_git(
-        repo, "diff", "--numstat", base, "--", *files
-    ).stdout.splitlines():
-        added, _, name = line.split("\t")
-        counts[name] = int(added) if added.isdigit() else 0
+    fields = iter(_worktree_diff(repo, base, "--numstat"))
+    for field in fields:
+        if not field:
+            continue
+        added, _, name = field.split("\t")
+        if not name:
+            next(fields)
+            name = next(fields)
+        if name in files:
+            counts[name] = int(added) if added.isdigit() else 0
     for name in files:
         if name not in counts:
             counts[name] = len((repo / name).read_text(encoding="utf-8").splitlines())

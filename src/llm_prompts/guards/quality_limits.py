@@ -10,7 +10,7 @@ from pathlib import Path
 from ..main_sync import run_git
 from ..settings import configured
 from .quality_eslint import SUFFIXES as JS_SUFFIXES
-from .quality_files import added_lines, changed_files
+from .quality_files import added_lines, changed_files, renamed_from
 
 _SOURCE_SUFFIXES = (".py", *JS_SUFFIXES)
 _TEST_PATH = re.compile(
@@ -20,15 +20,16 @@ _PYLINT_MESSAGE = re.compile(r"^\S+:\d+: R0801 ")
 _PYLINT_START = re.compile(r"^\S+:\d+: ")
 
 
-def _base_length(repo: Path, name: str, base: str) -> int:
-    """Return the line count of ``name`` at ``base``, 0 when it is new."""
-    shown = run_git(repo, "show", f"{base}:{name}")
+def _base_length(repo: Path, path: str, base: str) -> int:
+    """Return the line count of ``path`` at ``base``, 0 when it is new."""
+    shown = run_git(repo, "show", f"{base}:{path}")
     return 0 if shown.returncode else len(shown.stdout.splitlines())
 
 
 def _long_files(repo: Path, files: list[str], base: str) -> list[str]:
     """Flag each file over the limit that the change made longer."""
     limit = int(configured("quality.max_file_lines"))
+    old = renamed_from(repo, base)
     lengths = {
         name: len((repo / name).read_text(encoding="utf-8").splitlines())
         for name in files
@@ -36,7 +37,7 @@ def _long_files(repo: Path, files: list[str], base: str) -> list[str]:
     return [
         f"{name}: file has {length} lines, over the limit of {limit}"
         for name, length in lengths.items()
-        if length > limit and length > _base_length(repo, name, base)
+        if length > limit and length > _base_length(repo, old.get(name, name), base)
     ]
 
 
