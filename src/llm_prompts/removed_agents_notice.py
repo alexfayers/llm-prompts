@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from cline_hooks.core.plugin import HookResult, HooksPlugin, UserFacingNote
 
-from .install import REMOVED_AGENTS
 from .manifest import read_manifest
 
 
@@ -24,6 +23,8 @@ class RemovedAgentsNotice(HooksPlugin):
         """
         if hook_name != "TaskStart" or kwargs.get("agent_type"):
             return None
+        from .install import REMOVED_AGENTS
+
         manifest = read_manifest()
         commands = [
             f"llm-prompts uninstall {n}" for n in REMOVED_AGENTS if n in manifest
