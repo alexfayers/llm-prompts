@@ -1,24 +1,33 @@
-"""Share CPU cores between pytest runs that are active at the same time."""
+"""Share CPU cores between test runs that are active at the same time."""
 
 from __future__ import annotations
 
 import fcntl
 import os
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
 from typing import IO, Any
 
 from xdist.scheduler import WorkStealingScheduling  # type: ignore[import-untyped]
 
 MIN_WORKERS = 2
+# node --test runs one file per core but one, so 3 on a 4-core host.
+MIN_NODE_FILES = 3
+RUN_DIR = Path(tempfile.gettempdir()) / f"llm-prompts-pytest-runs-{os.getuid()}"
 
 _held: dict[Path, IO[str]] = {}
 
 
 def available_cores() -> int:
-    """The cores this process may run on."""
-    if hasattr(os, "sched_getaffinity"):
-        return len(os.sched_getaffinity(0))
-    return os.cpu_count() or 1
+    """The cores this process may run on, at most ``TEST_CORES`` when set."""
+    cores = (
+        len(os.sched_getaffinity(0))
+        if hasattr(os, "sched_getaffinity")
+        else os.cpu_count() or 1
+    )
+    return min(cores, int(os.environ.get("TEST_CORES", cores)))
 
 
 def _is_running(run_file: Path) -> bool:
@@ -52,17 +61,14 @@ def release_run(run_dir: Path, pid: int) -> None:
         handle.close()
 
 
-def worker_limit(run_dir: Path, cores: int) -> int:
-    """The workers one run may keep busy: `cores` split between the active runs.
-
-    ``TEST_RUNS_ALONGSIDE`` counts other test runners started with this run, such as node --test.
-    """
-    active = int(os.environ.get("TEST_RUNS_ALONGSIDE", "0")) + sum(
+def worker_limit(run_dir: Path, cores: int, min_runs: int = 1) -> int:
+    """The workers one run may keep busy: `cores` split between the active runs, counted as at least `min_runs`."""
+    active = sum(
         _is_running(run_file)
         for run_file in list(run_dir.iterdir())
         if run_file.name.isdigit()
     )
-    return max(MIN_WORKERS, cores // max(active, 1))
+    return max(MIN_WORKERS, cores // max(active, min_runs))
 
 
 class SharedScheduling(WorkStealingScheduling):  # type: ignore[misc]
@@ -91,3 +97,26 @@ def start_workers(run_dir: Path, cores: int) -> int:
     if wanted := os.environ.get("PYTEST_XDIST_AUTO_NUM_WORKERS"):
         return int(wanted)
     return worker_limit(run_dir, cores)
+
+
+def run_with_share(command: list[str], run_dir: Path = RUN_DIR) -> int:
+    """Run `command` as an active run, with each ``{share}`` in it replaced by the run's share, at least `MIN_NODE_FILES`. ``MIN_ACTIVE_RUNS`` sets the least runs to split the cores between."""
+    register_run(run_dir, os.getpid())
+    try:
+        share = str(
+            max(
+                MIN_NODE_FILES,
+                worker_limit(
+                    run_dir,
+                    available_cores(),
+                    int(os.environ.get("MIN_ACTIVE_RUNS", "1")),
+                ),
+            )
+        )
+        return subprocess.call([arg.replace("{share}", share) for arg in command])
+    finally:
+        release_run(run_dir, os.getpid())
+
+
+if __name__ == "__main__":
+    sys.exit(run_with_share(sys.argv[1:]))

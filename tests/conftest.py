@@ -8,7 +8,6 @@ import os
 import shutil
 import subprocess
 import sys
-import tempfile
 import threading
 import urllib.error
 import urllib.request
@@ -21,6 +20,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from worker_share import (
+    RUN_DIR,
     SharedScheduling,
     available_cores,
     register_run,
@@ -1147,12 +1147,9 @@ def fake_mcp_server(tools: list[dict[str, Any]]) -> Any:
     return patch("llm_prompts.mcp.urlopen", urlopen)
 
 
-_RUN_DIR = Path(tempfile.gettempdir()) / f"llm-prompts-pytest-runs-{os.getuid()}"
-
-
 def pytest_xdist_auto_num_workers(config: pytest.Config) -> int:
     """Start this run's share of the cores as workers for ``-n auto``."""
-    return start_workers(_RUN_DIR, available_cores())
+    return start_workers(RUN_DIR, available_cores())
 
 
 def pytest_xdist_make_scheduler(
@@ -1161,11 +1158,11 @@ def pytest_xdist_make_scheduler(
     """Split the cores between pytest runs active at once."""
     if config.getvalue("dist") != "worksteal":
         return None
-    register_run(_RUN_DIR, os.getpid())
+    register_run(RUN_DIR, os.getpid())
     scheduler = SharedScheduling(config, log)
-    scheduler.run_dir, scheduler.cores = _RUN_DIR, available_cores()
+    scheduler.run_dir, scheduler.cores = RUN_DIR, available_cores()
     return scheduler
 
 
 def pytest_unconfigure(config: pytest.Config) -> None:
-    release_run(_RUN_DIR, os.getpid())
+    release_run(RUN_DIR, os.getpid())

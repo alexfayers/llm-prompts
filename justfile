@@ -2,6 +2,8 @@ ts_test_heap_mb := "4096"
 export LLM_PROMPTS_DEV_RUN := "1"
 ts_test_timeout_seconds := "900"
 low := `command -v nice > /dev/null && echo "nice -n 10"`
+# Half the host's cores, at least 4.
+test_cores := `n="$(getconf _NPROCESSORS_ONLN)"; echo $(( n / 2 > 4 ? n / 2 : 4 ))`
 
 @_default: lint _checks
 
@@ -9,7 +11,7 @@ low := `command -v nice > /dev/null && echo "nice -n 10"`
 ci: lint-check _checks
 
 [parallel]
-_checks: type-check type-check-ts (test "1") test-ts test-scripts check validate-mods dead-code duplicates ascii-code file-length ts-lint
+_checks: type-check type-check-ts test (test-ts '2') test-scripts check validate-mods dead-code duplicates ascii-code file-length ts-lint
 
 @_uv:
     uv -V 2> /dev/null || { echo 'Please install uv: https://docs.astral.sh/uv/getting-started/installation/'; exit 1;}
@@ -26,7 +28,7 @@ dead-code: _uv
     uv run vulture
 
 duplicates: _uv
-    uv run pylint --disable=all --enable=duplicate-code src/
+    {{low}} uv run pylint --disable=all --enable=duplicate-code src/
 
 # Fail on a source file changed since the merge base with origin/main that is over quality.max_file_lines and longer than at that base.
 file-length: _uv
@@ -56,11 +58,11 @@ type-check: _uv
 type-check-ts: _pnpm
     {{low}} pnpm type-check
 
-test alongside="0": _uv
-    TEST_RUNS_ALONGSIDE={{alongside}} {{low}} uv run pytest -q --nf -n auto --dist worksteal --cov=. --cov-report=xml
+test: _uv
+    TEST_CORES={{test_cores}} {{low}} uv run pytest -q --nf -n auto --dist worksteal --cov=. --cov-report=xml
 
-test-ts: _pnpm
-    NODE_OPTIONS=--max-old-space-size={{ts_test_heap_mb}} {{low}} node tests/ts/temp-root.mjs node tests/ts/run-with-timeout.mjs {{ts_test_timeout_seconds}} node --test --experimental-test-module-mocks --import ./tests/ts/clean-env.ts tests/ts/*.test.ts
+test-ts min_runs='1': _pnpm _uv
+    MIN_ACTIVE_RUNS={{min_runs}} NODE_OPTIONS=--max-old-space-size={{ts_test_heap_mb}} TEST_CORES={{test_cores}} {{low}} uv run python tests/worker_share.py node tests/ts/temp-root.mjs node tests/ts/run-with-timeout.mjs {{ts_test_timeout_seconds}} node --test --test-concurrency={share} --experimental-test-module-mocks --import ./tests/ts/clean-env.ts tests/ts/*.test.ts
 
 test-scripts:
     {{low}} node tests/ts/temp-root.mjs node --test .github/scripts/*.test.js
