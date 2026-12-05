@@ -1411,15 +1411,15 @@ describe("fork tool", () => {
 			assert.equal(registryOf().get(run.id)?.state, run.state);
 		});
 
-		test("fork_resume with a task on a running fork queues it, lists it, and starts it after the fork replies", async () => {
+		test("fork_resume with a task on a running fork queues it, lists it, and starts it after the fork replies, on its work ask", async () => {
 			const gate = path.join(agentDir, `gate-queue-${randomUUID()}`);
-			const { tools, appended, ctx } = await start({ task: `STUB_GATE:${gate}`, name: "busy", model: "prov/cheap" });
-			await eventually(() => registryOf().all().some((run) => run.name === "busy" && isLive(run)));
-			const queued = await tools.fork_resume.execute("r", { name: "busy", task: "STUB_INSPECT" }, undefined, undefined, ctx);
+			const { tools, appended, ctx } = await start({ task: `STUB_GATE:${gate}`, name: "busy", model: "prov/cheap", work: "first-ask" });
+			await eventually(() => registryOf().all().some((run) => run.name === "busy" && isLive(run) && run.work === "first-ask"));
+			const queued = await tools.fork_resume.execute("r", { name: "busy", task: "STUB_INSPECT", work: "next-ask" }, undefined, undefined, ctx);
 			assert.equal(queued.content[0].text, "queued for fork busy (background): STUB_INSPECT starts after it replies");
 			assert.equal(registryOf().all().find((run) => run.name === "busy")?.next, "STUB_INSPECT");
 			fs.writeFileSync(gate, "");
-			await eventually(() => registryOf().all().find((run) => run.name === "busy")?.task === "STUB_INSPECT");
+			await eventually(() => registryOf().all().some((run) => run.name === "busy" && run.task === "STUB_INSPECT" && run.work === "next-ask"));
 			await eventually(() => appended.some(([, entry]) => /"prompt":"Task: STUB_INSPECT"/.test((entry as { text?: string }).text ?? "")));
 			assert.equal(registryOf().all().find((run) => run.name === "busy")?.next, undefined);
 			assert.ok(appended.some(([, entry]) => /"prompt":"Task: STUB_INSPECT"/.test((entry as { text?: string }).text ?? "")));

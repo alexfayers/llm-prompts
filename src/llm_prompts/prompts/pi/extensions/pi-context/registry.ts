@@ -20,6 +20,8 @@ export type Run = {
 	agent?: string;
 	state: RunState;
 	task: string;
+	/** The key of the work ask the run staffs. */
+	work?: string;
 	outcome?: string;
 	notify?: boolean;
 	ref?: string;
@@ -55,6 +57,8 @@ export type Run = {
 	queued?: { message: string; resume: boolean; mode?: ForkMode };
 	/** The task `fork_resume` queued while the fork was running, which it starts after it replies. */
 	next?: string;
+	/** The work ask key of that queued task. */
+	nextWork?: string;
 	/** The PR numbers a writer's replies named. */
 	prs?: string[];
 	/** The digest lines of its results that main has not read yet, one per line. */
