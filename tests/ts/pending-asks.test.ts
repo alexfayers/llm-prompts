@@ -1,16 +1,16 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { loadExtension } from "./helpers.ts";
+import { loadExtension, renderWidget } from "./helpers.ts";
 
 async function load() {
 	const ext = await loadExtension("pending-asks");
-	const widgets: [string, string[] | undefined][] = [];
+	const widgets: [string, unknown][] = [];
 	const entries = () => ext.pi.appended.map(([customType, data]) => ({ type: "custom", customType, data }));
 	const ctx = ext.makeCtx({
-		ui: { notify: (message: string, level?: string) => ctx.notices.push([message, level]), setWidget: (key: string, lines?: string[]) => widgets.push([key, lines]) },
+		ui: { notify: (message: string, level?: string) => ctx.notices.push([message, level]), setWidget: (key: string, content?: unknown) => widgets.push([key, content]) },
 		sessionManager: { getBranch: entries } as any,
 	});
-	return { ext, ctx, widgets, lastWidget: () => widgets.at(-1)?.[1] };
+	return { ext, ctx, widgets, lastWidget: (width?: number) => renderWidget(widgets.at(-1)?.[1], width) };
 }
 
 describe("pending asks", () => {
@@ -51,7 +51,13 @@ describe("pending asks", () => {
 		await ext.fire("tool_call", { toolCallId: "u3", toolName: "ask_user", input: {} }, ctx);
 		await ext.callTool("asks", { action: "add", text: "later" }, ctx);
 		await ext.fire("tool_result", { toolCallId: "u3", toolName: "ask_user", content: [{ type: "text", text: "A" }], details: { cancelled: false }, isError: false }, ctx);
-		assert.deepEqual(lastWidget(), ["Pending asks - /answer or ctrl+shift+a", "a2: later"]);
+		assert.deepEqual(lastWidget(), ["Pending asks \u00b7 /answer or ctrl+shift+a", " a2  later"]);
+	});
+
+	test("a long ask wraps under its text, not under its id", async () => {
+		const { ext, ctx, lastWidget } = await load();
+		await ext.callTool("asks", { action: "add", text: "relaunch this session with the hook server on" }, ctx);
+		assert.deepEqual(lastWidget(24), ["Pending asks \u00b7 /answe...", " a1  relaunch this", "     session with the", "     hook server on"]);
 	});
 
 	test("without a UI nothing is drawn", async () => {
@@ -114,5 +120,13 @@ describe("pending asks", () => {
 		assert.deepEqual(ext.pi.sent.map(([text]) => text), ["Answer to a1: Nova", "Answer to a2: Orion"]);
 		assert.deepEqual(ext.module.openAsks(ext.pi.appended.map(([customType, data]) => ({ type: "custom", customType, data }))).map((ask: any) => ask.id), ["a3"]);
 		await assert.rejects(ext.callTool("asks", { action: "resolve", id: "a3", options }, ctx), /options are only for add/);
+	});
+
+	test("the widget stays within pi's ten line cap", async () => {
+		const { ext, ctx, lastWidget } = await load();
+		for (let n = 1; n <= 12; n++) await ext.callTool("asks", { action: "add", text: `question ${n}?` }, ctx);
+		const lines = lastWidget()!;
+		assert.equal(lines.length, 10);
+		assert.match(lines.at(-1)!, /^\.\.\. \(\d+ more\)$/);
 	});
 });

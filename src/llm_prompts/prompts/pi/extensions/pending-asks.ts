@@ -4,6 +4,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { Type } from "typebox";
 import { askEvent, askLines, listAsks as listAskEvents, openAsks as openAskEvents, type Ask, type AskEvent, type AskOption as Option } from "./core/asks.js";
 import { branchOf } from "./pi-context/branch.ts";
+import { DOT, panel } from "./pi-context/panel.ts";
 
 const ENTRY_TYPE = "pending-asks";
 const WIDGET_KEY = "pending-asks";
@@ -31,7 +32,15 @@ const branchEntries = (ctx: Pick<ExtensionContext, "sessionManager">) => branchO
 const refresh = (ctx: AskContext) => {
 	if (!ctx.hasUI) return;
 	const asks = openAsks(branchEntries(ctx));
-	ctx.ui.setWidget(WIDGET_KEY, asks.length ? [`Pending asks - /answer or ${ANSWER_SHORTCUT}`, ...askLines(asks)] : undefined);
+	ctx.ui.setWidget(
+		WIDGET_KEY,
+		asks.length
+			? panel((theme) => ({
+					header: theme.bold("Pending asks") + theme.fg("dim", `${DOT}/answer or ${ANSWER_SHORTCUT}`),
+					rows: asks.map((ask) => ({ label: theme.fg("accent", ask.id), text: ask.text })),
+				}))
+			: undefined,
+	);
 };
 
 const resolveAsk = (pi: Pick<ExtensionAPI, "appendEntry">, ctx: AskContext, id: string) => {

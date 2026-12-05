@@ -9,6 +9,7 @@ import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { maxWork } from "./pi-context/fork.ts";
+import { DOT, panel } from "./pi-context/panel.ts";
 
 const WIDGET_KEY = "work";
 const PICKUP_TYPE = "work-pickup";
@@ -84,12 +85,10 @@ function endedWork({ cwd, sessionManager }: Session): (WorkFile & { file: string
 const keysOf = (rows: WorkRow[], status: Status) => rows.filter((row) => row.status === status).map((row) => row.key);
 const active = (rows: WorkRow[]) => keysOf(rows, "doing").length;
 
-/** The asks grouped by status, as `doing: a, b | queued: c`, leaving out empty groups. */
-export const workGroups = (rows: WorkRow[]) =>
-	STATUSES.map((status) => [status, keysOf(rows, status)] as const)
-		.filter(([, keys]) => keys.length)
-		.map(([status, keys]) => `${status}: ${keys.join(", ")}`)
-		.join(" | ");
+/** The asks grouped by status, leaving out empty groups. */
+const workGroups = (rows: WorkRow[]) => STATUSES.map((status) => [status, keysOf(rows, status)] as const).filter(([, keys]) => keys.length);
+
+const STATUS_COLOR = { doing: "accent", queued: "muted", waiting: "warning" } as const;
 
 const capLine = (rows: WorkRow[], key: string) =>
 	`We're already working on ${active(rows)} things: ${keysOf(rows, "doing").join(", ")}. I've queued ${key} and will start it when one finishes.`;
@@ -106,7 +105,15 @@ function refresh(ctx: Session & Pick<ExtensionContext, "hasUI" | "ui">): void {
 	if (!ctx.hasUI) return;
 	const rows = sessionWork(ctx);
 	const groups = workGroups(rows);
-	ctx.ui.setWidget(WIDGET_KEY, groups ? [`Work ${active(rows)}/${maxWork()} - ${groups}`] : undefined);
+	ctx.ui.setWidget(
+		WIDGET_KEY,
+		groups.length
+			? panel((theme) => ({
+					header: theme.bold("Work") + theme.fg("dim", ` ${active(rows)}/${maxWork()}`),
+					rows: groups.map(([status, keys]) => ({ label: theme.fg(STATUS_COLOR[status], status), text: keys.join(DOT) })),
+				}))
+			: undefined,
+	);
 }
 
 function pickup(ctx: Session): string | undefined {
