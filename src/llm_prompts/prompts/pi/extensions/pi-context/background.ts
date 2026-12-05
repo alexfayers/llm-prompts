@@ -26,7 +26,7 @@ export const renderResults: MessageRenderer<DigestDetails> = (message, { expande
 	if (expanded) forgetClick(message);
 	if (expanded || !details) return undefined;
 	const collapsed = new Box(outputPad, 0, (text) => theme.bg("customMessageBg", text));
-	collapsed.addChild(new Text(`${collapseDigest(details, (color, text) => theme.fg(color, text))}${theme.fg("dim", " · ")}${keyHint("app.tools.expand", "to expand")}`, 0, 0));
+	collapsed.addChild(new Text(`${collapseDigest(details, (color, text) => theme.fg(color, text))}${theme.fg("dim", " \u00b7 ")}${keyHint("app.tools.expand", "to expand")}`, 0, 0));
 	return clickToOpen(message, collapsed, outputPad);
 };
 
@@ -348,7 +348,7 @@ export class Background {
 		const queued = live.filter((run) => run.queued).length;
 		const running = live.length - queued;
 		const footer = `${running} fork${running === 1 ? "" : "s"} still running${queued ? `, ${queued} queued` : ""}.${this.slotsNote(running)}${this.workNote()}`;
-		const details = { forks: unread.map(digestFork), footer: `${running} running${queued ? ` · ${queued} queued` : ""}` };
+		const details = { forks: unread.map(digestFork), footer: `${running} running${queued ? ` \u00b7 ${queued} queued` : ""}` };
 		return { customType: RESULTS_TYPE, content: [...unread.map((run) => run.unread!), footer].join("\n"), display: true, details };
 	}
 

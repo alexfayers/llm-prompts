@@ -16,7 +16,7 @@ import { describeMain, LEAD_PREFIX_FILE, narrowBridge, readBridgeConfig, serveBr
 import { createWorktree, dropIfClean, gitOut, land, restoreWorktree, resumeWorktree, type Event, type Landing, type Worktree } from "./merge.ts";
 import { checkReadMcp, COLD_CARD, declaredRole, delegateRulesFile, expandHome, forwardCall, isTeam, readHandshake, readOnlyMcp, ROLES, withReadMcp, WRITER_RULES, type ReadMcp, type Role } from "./roles.ts";
 import { findModel, tokens } from "./live-view.ts";
-import { autoResumes, cacheLeftMs, cacheRetentionOf, cacheText, canResume, FINISHED, isLive, isOwnRun, mainToolsContext, MEMBERS_FILE, recordMainTools, registryOf, runsElsewhere, sessionFileOf, type ForkMode, type Registry, type Run, type RunState } from "./registry.ts";
+import { autoResumes, cacheLeftMs, cacheRetentionOf, cacheText, canResume, FINISHED, isLive, mainToolsContext, MEMBERS_FILE, recordMainTools, registryOf, runsElsewhere, sessionFileOf, type ForkMode, type Registry, type Run, type RunState } from "./registry.ts";
 import type { ForkLimits } from "./cap.ts";
 import { RpcChild, type Turn, type UiAnswer, type UiRequest } from "./runner.ts";
 import { retainSession } from "./usage-sessions.ts";
@@ -614,9 +614,6 @@ function describeLanding(landing: Landing, tree: Worktree, full = false): string
 	return [landing.sha ? `landed ${landing.sha.slice(0, 9)}` : "nothing to land", landing.note].filter(Boolean).join("; ");
 }
 
-/** Removes a clean worktree of a fork that ended without landing, and says what happened to it. */
-const treeNote = async (tree?: Worktree) => (!tree ? "" : (await dropIfClean(tree)) ? " (worktree removed: clean)" : ` (worktree ${tree.path} kept)`);
-
 /** Tells a writer where its commits land and that it must not name its own checkout or other worktrees, or that it writes in place in `dir`, which is not a git checkout. Empty for a reader. */
 const worktreeLine = (tree?: Worktree, dir?: string) =>
 	tree ? `Your worktree: ${tree.path}. ${tree.own ? `Your branch is ${tree.branch}, from ${tree.base}.` : `Your commits land on ${tree.branch} in ${tree.repo} when you finish.`} Do not name ${tree.repo} or other worktrees in commands.\n` : dir ? `${dir} is not a git checkout, so you have no worktree: write in place there. Nothing lands.\n` : "";
@@ -751,7 +748,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 			"Run a delegate on a copy of this session, so it knows everything you know and reuses the prompt cache. Give it one self-contained task. A reader (the default) only reads. A writer works in its own git worktree and its commits are rebased, tested and fast-forwarded onto the current branch. A writer can only work in its own worktree, so give each branch its own writer. With branch, and optionally base (a ref, default the current branch), the writer starts on that new branch from the base. A pushed branch lands by that push, unpushed commits escalate, and nothing lands on the current branch. Use it for one PR per writer. target points either role at another directory. A writer whose directory is not a git checkout writes in place, and nothing lands. It returns at once and the result arrives as a message when the delegate calls reply and the work has landed. from runs on a copy of a finished fork's session instead. A session over 150000 tokens of context starts the fork cold on the same model with a summary instead of a copy. A cold worker (model, no from) starts on a copy of a stub kept for its model, effort and role, which the first one builds.",
 		promptSnippet: "Run a read-only or worktree-writing delegate on a copy of this session in the background",
 		parameters: forkParams,
-		async execute(toolCallId, params, signal, onUpdate, ctx): Promise<AgentToolResult<unknown>> {
+		async execute(toolCallId, params, signal, _onUpdate, ctx): Promise<AgentToolResult<unknown>> {
 			recordMainTools(ctx, toolCallId);
 			assertMayFork();
 			if (!ctx.model) throw new Error("Cannot fork without a model.");

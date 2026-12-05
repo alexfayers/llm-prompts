@@ -34,15 +34,15 @@ test("parseOutcome reads the code, the notify flag and the ref from the OUTCOME 
 });
 
 test("a long run of emoji with no OUTCOME line matches nothing", { timeout: 5000 }, () => {
-	assert.equal(parseOutcome("✅".repeat(50)), undefined);
-	assert.equal(projectResult("✅".repeat(50)), "✅".repeat(50));
+	assert.equal(parseOutcome("\u2705".repeat(50)), undefined);
+	assert.equal(projectResult("\u2705".repeat(50)), "\u2705".repeat(50));
 });
 
 test("an OUTCOME line may open with an emoji", () => {
-	assert.deepEqual(parseOutcome("🦩 OUTCOME done ref:"), { code: "done", notify: false, ref: "" });
-	assert.equal(projectResult("🦩 OUTCOME done ref:r1\nbody"), "🦩 OUTCOME done ref:r1\nbody");
+	assert.deepEqual(parseOutcome("\u{1f9a9} OUTCOME done ref:"), { code: "done", notify: false, ref: "" });
+	assert.equal(projectResult("\u{1f9a9} OUTCOME done ref:r1\nbody"), "\u{1f9a9} OUTCOME done ref:r1\nbody");
 	assert.equal(parseOutcome("see OUTCOME done ref:r1"), undefined);
-	for (const emoji of ["ℹ️", "1️⃣"]) {
+	for (const emoji of ["\u2139\ufe0f", "1\ufe0f\u20e3"]) {
 		assert.deepEqual(parseOutcome(`${emoji} OUTCOME done ref:r1`), { code: "done", notify: false, ref: "r1" });
 		assert.equal(projectResult(`${emoji} OUTCOME done ref:r1\nbody`), `${emoji} OUTCOME done ref:r1\nbody`);
 	}

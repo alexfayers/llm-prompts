@@ -9,7 +9,7 @@ low := `command -v nice > /dev/null && echo "nice -n 10"`
 ci: lint-check _checks
 
 [parallel]
-_checks: type-check type-check-ts (test "1") test-ts test-scripts check validate-mods
+_checks: type-check type-check-ts (test "1") test-ts test-scripts check validate-mods dead-code duplicates ascii-code
 
 @_uv:
     uv -V 2> /dev/null || { echo 'Please install uv: https://docs.astral.sh/uv/getting-started/installation/'; exit 1;}
@@ -20,6 +20,16 @@ lint: _uv
 
 lint-check: _uv
     uv run ruff check src/ tests/
+
+dead-code: _uv
+    uv run vulture
+
+duplicates: _uv
+    uv run pylint --disable=all --enable=duplicate-code src/
+
+# Fail on any non-ascii character in code. Write one as an escape such as \u00b7.
+ascii-code:
+    ! git grep -nP '[^\x00-\x7f]' -- '*.py' '*.ts' '*.js' '*.mjs'
 
 type-check: _uv
     {{low}} uv run mypy src/ tests/

@@ -32,9 +32,9 @@ test("the widget follows a background fork's events and clears when it ends", ()
 	background.view.window = 1_000_000;
 	assert.equal(background.view.lines(66_000, paint)?.[1], "<accent>\u25d1 <accent>*scout* <warning>[reader] <dim>1m05s \u00b7 1 turn \u00b7 feature-branch<dim> \u00b7 ctx 43k/1M  <muted>bash: git diff --stat");
 	listeners.forEach((listener) => listener({ type: "message_end", message: { role: "assistant", content: [], usage: { input: 30_000, cacheRead: 10_000 } } }));
-	assert.match(background.view.lines(66_000, paint)?.[1] ?? "", /<error> · cache 25%/);
+	assert.match(background.view.lines(66_000, paint)?.[1] ?? "", /<error> \u00b7 cache 25%/);
 	listeners.forEach((listener) => listener({ type: "message_end", message: { role: "assistant", content: [], usage: { input: 100_000, cacheRead: 500_000 } } }));
-	assert.match(background.view.lines(66_000, paint)?.[1] ?? "", /<warning> · ctx 600k\/1M/);
+	assert.match(background.view.lines(66_000, paint)?.[1] ?? "", /<warning> \u00b7 ctx 600k\/1M/);
 	assert.ok(background.view.lines(66_000, paint, 20)?.every((line) => line.length < 40));
 	registry.start(run({ id: "r2", name: "cold-one", model: "prov/anthropic.claude-opus-5-5:medium" }));
 	assert.match(background.view.lines(66_000, paint)?.[2] ?? "", /<mdLink>\[reader \u00b7 opus\]/);

@@ -2,6 +2,8 @@
   "compilerOptions": {
     "noEmit": true,
     "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "Bundler",

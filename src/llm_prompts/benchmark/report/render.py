@@ -144,7 +144,7 @@ def _pair(
 def _terminal_name(delta: ScenarioDelta) -> str:
     if delta.follow_up_of is None:
         return delta.scenario
-    return f"  ↳ {delta.scenario}" + (" (fresh)" if delta.fresh else "")
+    return f"  \u21b3 {delta.scenario}" + (" (fresh)" if delta.fresh else "")
 
 
 def _terminal_pass(summary: Summary) -> str:

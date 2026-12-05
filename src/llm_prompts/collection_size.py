@@ -25,16 +25,14 @@ from .install import (
     _collect_content_srcs,
     _expand_agent_variants,
     _linked_content,
-    _passes_gate,
     _pi_agent_dialect,
     _pi_definitions,
     _PiRuleBundle,
     _rendered_content,
-    _resolve_priority_sources,
+    _resolve_skill_dirs,
     _RuleSources,
     _skill_layers,
     _skill_part_files,
-    _targets_agent,
     content_subdirs,
 )
 from .render_template import (
@@ -53,7 +51,8 @@ from .size_guard import (
     _agent_for,
     _declared_allowances,
     _own_vars_path,
-    ceiling_for,
+    ceiling_violation,
+    measured_skill_gate,
 )
 from .size_limits import (
     ALWAYS_AGENT_FRONTMATTER_BYTES,
@@ -165,26 +164,14 @@ def _counted_files(
         "SKILL_DIR": MEASURED_SKILL_DIR,
     }
 
-    def gate(skill_dir: Path) -> bool:
-        skill_md = skill_dir / "SKILL.md"
-        if not skill_md.is_file():
-            return False
-        if not _passes_gate(skill_md):
-            return False
-        return _targets_agent(skill_md, target)
-
     candidate_dirs = [
         *(d / "shared" / "skills" for d in overlays),
         root / "shared" / "skills",
         root / target / "skills",
         *(d / target / "skills" for d in overlays),
     ]
-    resolved = _resolve_priority_sources(
-        candidate_dirs,
-        lambda d: [p for p in sorted(d.iterdir()) if p.is_dir()],
-        lambda p: p.name,
-        gate,
-    )
+    gate = measured_skill_gate(target)
+    resolved = _resolve_skill_dirs(candidate_dirs, gate)
     for name, skill_dir in resolved:
         try:
             substituted = strip_gating_keys(
@@ -571,17 +558,6 @@ def evaluate_collection(artifacts: Iterable[Artifact]) -> list[Violation]:
     for artifact in artifacts:
         if artifact.metric != COLLECTION_BYTES:
             continue
-        ceiling = ceiling_for(artifact)
-        assert ceiling is not None
-        if artifact.value > ceiling:
-            violations.append(
-                Violation(
-                    artifact.metric,
-                    artifact.target,
-                    artifact.dest_name,
-                    artifact.value,
-                    ceiling,
-                    artifact.source,
-                )
-            )
+        if violation := ceiling_violation(artifact):
+            violations.append(violation)
     return violations

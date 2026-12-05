@@ -44,7 +44,7 @@ describe("Background", () => {
 		background.capacity = { limit: () => 2 };
 		background.finish(ctx(), "a", done(), "OUTCOME done ref:rc");
 		assert.equal(sent[0][0].content, "[fork a done] ref rc\n1 fork still running, 1 queued. [slots: 1 free]");
-		assert.equal((sent[0][0] as any).details.footer, "1 running · 1 queued");
+		assert.equal((sent[0][0] as any).details.footer, "1 running \u00b7 1 queued");
 	});
 
 	test("the asks of a finished run are left in its digest line and not pinned, as they are for main", () => {
@@ -546,7 +546,7 @@ describe("renderResults", () => {
 	const shown = (msg: any, expanded: boolean) => renderResults(msg, options(expanded), theme)?.render(60).map((line) => line.trimEnd());
 
 	test("collapsed, a digest of done forks is one row with the footer and the expand hint", () => {
-		assert.deepEqual(shown(message(details), false), ["a done · 1 running · ctrl+o to expand"]);
+		assert.deepEqual(shown(message(details), false), ["a done \u00b7 1 running \u00b7 ctrl+o to expand"]);
 	});
 
 	test("a click opens a collapsed digest to its full text, and a second click closes it", () => {
@@ -556,7 +556,7 @@ describe("renderResults", () => {
 		const opened = shown(msg, false)!;
 		assert.ok(opened.some((line) => line.includes("[pi-context-results]")) && opened.some((line) => line.includes("long body")));
 		click();
-		assert.deepEqual(shown(msg, false), ["a done · 1 running · ctrl+o to expand"]);
+		assert.deepEqual(shown(msg, false), ["a done \u00b7 1 running \u00b7 ctrl+o to expand"]);
 	});
 
 	test("expanded, or without details, a digest falls back to pi's full-text view", () => {

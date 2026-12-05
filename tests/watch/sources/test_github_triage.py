@@ -125,8 +125,8 @@ def test_gh_triage_prints_the_full_list_when_a_ready_pr_appears(
     assert capsys.readouterr().out == (
         "gh-triage o/r: changed:list\n"
         "**o/r**\n"
-        "- ✅ addressed: [#1](https://github.com/o/r/pull/1) title 1\n"
-        "- 👀 to review: [#4](https://github.com/o/r/pull/4) title 4\n"
+        "- \u2705 addressed: [#1](https://github.com/o/r/pull/1) title 1\n"
+        "- \U0001f440 to review: [#4](https://github.com/o/r/pull/4) title 4\n"
     )
 
 
@@ -138,8 +138,8 @@ def test_gh_triage_marks_a_pr_addressed_when_the_viewer_opened_a_thread(
 
     assert GithubTriageSource("o/r").poll()["list"] == (
         "**o/r**\n"
-        "- ✅ addressed: [#1](https://github.com/o/r/pull/1) title 1\n"
-        "- 👀 to review: [#2](https://github.com/o/r/pull/2) title 2"
+        "- \u2705 addressed: [#1](https://github.com/o/r/pull/1) title 1\n"
+        "- \U0001f440 to review: [#2](https://github.com/o/r/pull/2) title 2"
     )
 
 

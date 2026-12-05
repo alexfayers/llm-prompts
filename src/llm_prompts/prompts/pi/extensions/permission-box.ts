@@ -1,6 +1,6 @@
 // Draws the permission prompt and its preview as a centred box.
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { matchesKey, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { matchesKey, truncateToWidth } from "@earendil-works/pi-tui";
 
 const PATCH = Symbol.for("llm-prompts.permission-box");
 const BOXED = Symbol.for("llm-prompts.permission-box.boxed");

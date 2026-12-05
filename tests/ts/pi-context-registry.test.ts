@@ -46,8 +46,8 @@ describe("Registry", () => {
 		const current = holder[key];
 		class OldRegistry {
 			readonly version = 1;
-			private runs = new Map([["a", run("a")]]);
-			private listeners = new Set();
+			readonly runs = new Map([["a", run("a")]]);
+			readonly listeners = new Set();
 		}
 		const old = new OldRegistry();
 		holder[key] = old;

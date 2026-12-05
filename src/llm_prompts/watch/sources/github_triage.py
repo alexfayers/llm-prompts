@@ -33,8 +33,8 @@ query($owner: String!, $name: String!) {
 THREAD_COMMENTS = "reviewThreads(first: 50) { nodes { comments(first: 1) { nodes { author { login } body } } } }"
 MAX_AGE = 900.0
 LLM_PREFIX = "[LLM]"
-ADDRESSED = "✅ addressed:"
-TO_REVIEW = "👀 to review:"
+ADDRESSED = "\u2705 addressed:"
+TO_REVIEW = "\U0001f440 to review:"
 DECISIVE_STATES = {"APPROVED", "CHANGES_REQUESTED"}
 COPILOT_LOGIN = "Copilot"
 
