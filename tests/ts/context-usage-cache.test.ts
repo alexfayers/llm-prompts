@@ -49,3 +49,17 @@ test("a new entry, leaf, session, model or routed context window recomputes the 
 		assert.equal(ext.ctx.getContextUsage()?.tokens, index + 2);
 	}
 });
+
+test("the session name is read once per entry count", async () => {
+	const { state, ctx } = fakeSession();
+	let reads = 0;
+	(ctx.sessionManager as any).getSessionName = () => `n${++reads}`;
+	const ext = await loadExtension("context-usage-cache", { ctx: ctx as any });
+	await ext.fire("message_end");
+	await ext.fire("turn_start", {}, { ...ext.ctx } as any);
+	const manager = ext.ctx.sessionManager as any;
+	assert.equal(manager.getSessionName(), manager.getSessionName());
+	assert.equal(reads, 1);
+	state.count++;
+	assert.equal(manager.getSessionName(), "n2");
+});

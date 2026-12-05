@@ -6,12 +6,13 @@ import path from "node:path";
 import { getAgentDir, type ExtensionAPI, type ExtensionContext, type MessageRenderer } from "@earendil-works/pi-coding-agent";
 import { Box, Text } from "@earendil-works/pi-tui";
 import { clickToOpen, forgetClick } from "./click-open.ts";
-import { AUTO_RESUME_LIMIT, autoResumes, isLive, isOwnRun, registryOf, runsElsewhere, sessionFileOf, type Registry, type Run } from "./registry.ts";
+import { AUTO_RESUME_LIMIT, autoResumes, isLive, registryOf, runsElsewhere, sessionFileOf, type Registry, type Run } from "./registry.ts";
 import type { LiveView, Watchable } from "./live-view.ts";
 import type { Reply } from "./reply.ts";
 import { isTeam } from "./roles.ts";
 import { collapseDigest, digestLine, wakeReason, type DigestDetails } from "./wake.ts";
 import { entriesOf } from "./branch.ts";
+import { RunSaves, savedRuns } from "./run-saves.ts";
 
 export const RESULTS_TYPE = "pi-context-results";
 
@@ -453,10 +454,10 @@ const isRetained = (run: Run, recent: Set<string>): boolean =>
 
 /** Hooks that deliver the digest, hold a session without a UI, and save and restore the runs across sessions. */
 export function registerBackgroundHooks(pi: ExtensionAPI, background: Background, registry: Registry = registryOf()) {
-	let stopSaving: (() => void) | undefined;
+	let stopSaving: (() => void) | undefined, runSaves = new RunSaves();
 	const save = (run: Run) => {
 		try {
-			pi.appendEntry(RUN_TYPE, { ...run });
+			runSaves.save(run, (data) => pi.appendEntry(RUN_TYPE, data));
 		} catch {
 			stopSaving?.();
 			stopSaving = undefined;
@@ -466,8 +467,7 @@ export function registerBackgroundHooks(pi: ExtensionAPI, background: Background
 	pi.on("session_start", (event, ctx) => {
 		stopSaving?.();
 		const entries = entriesOf(ctx.sessionManager);
-		const latest = new Map<string, Run>();
-		for (const entry of entries) if (entry.type === "custom" && entry.customType === RUN_TYPE && isOwnRun(entry.data as Run)) latest.set((entry.data as Run).id, entry.data as Run);
+		const latest = savedRuns(entries, RUN_TYPE, runSaves);
 		const runs = [...latest.values()];
 		const recent = new Set(runs.slice(-RECENT_RUNS_KEPT).map((run) => run.id));
 		const lost = registry.restore(runs, (run) => isRetained(run, recent));
