@@ -525,34 +525,34 @@ def _pr_commits(repo: Path, number: int) -> tuple[Commit, ...]:
 
 def open_prs(repo: Path) -> tuple[list[OpenPr], frozenset[int]]:
     """Fetch every open PR authored by the current gh user, plus the numbers whose commits could not be fetched."""
-    items = _pr_list(
-        repo,
-        "open",
-        "number,state,url,headRefName,isDraft,reviewDecision,body,headRefOid,baseRefName,title,autoMergeRequest",
+    fields = "number,state,url,headRefName,isDraft,reviewDecision,body,headRefOid,baseRefName,title,autoMergeRequest"
+    gh = _gh_installed()
+    items = _pr_list(repo, "open", fields if gh else f"{fields},mergeQueueEntry")
+    queued = (
+        github_api.queued_numbers(repo, _gh_repo_name(repo))
+        if gh and items
+        else frozenset(i["number"] for i in items if i.get("mergeQueueEntry"))
     )
-    prs: list[OpenPr] = []
-    skipped: set[int] = set()
     with ThreadPoolExecutor() as pool:
         fetched = list(
             pool.map(lambda item: _pr_commits_or_none(repo, item["number"]), items)
         )
-    for item, commits in zip(items, fetched, strict=True):
-        if commits is None:
-            skipped.add(item["number"])
-            commits = ()
-        prs.append(
-            OpenPr(
-                pr=Pr(item["number"], item["state"], item["url"], item["isDraft"]),
-                branch=item["headRefName"],
-                review_decision=item["reviewDecision"] or "",
-                commits=commits,
-                body=item.get("body") or "",
-                head_sha=item.get("headRefOid") or "",
-                base_branch=item.get("baseRefName") or "",
-                title=item.get("title") or "",
-                auto_merge=bool(item.get("autoMergeRequest")),
-            )
+    pairs = list(zip(items, fetched, strict=True))
+    prs = [
+        OpenPr(
+            pr=Pr(item["number"], item["state"], item["url"], item["isDraft"]),
+            branch=item["headRefName"],
+            review_decision=item["reviewDecision"] or "",
+            commits=commits or (),
+            body=item.get("body") or "",
+            head_sha=item.get("headRefOid") or "",
+            base_branch=item.get("baseRefName") or "",
+            title=item.get("title") or "",
+            auto_merge=bool(item.get("autoMergeRequest")) or item["number"] in queued,
         )
+        for item, commits in pairs
+    ]
+    skipped = {item["number"] for item, commits in pairs if commits is None}
     return prs, frozenset(skipped)
 
 
