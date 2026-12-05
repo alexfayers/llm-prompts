@@ -209,6 +209,13 @@ async function cleanup(tree: Worktree, pushed = false): Promise<string | undefin
 
 const CONTEXT_FILES = /^\?\? \.context(\/|$)/;
 
+/** Why the worktree must stay: files besides untracked `.context` ones that removing it would lose. */
+async function keptFor(tree: Worktree): Promise<string | undefined> {
+	const lines = (await git(checkoutOf(tree), "status", "--porcelain")).out.split("\n").filter((line) => line && !CONTEXT_FILES.test(line));
+	if (!lines.length) return undefined;
+	return `kept: ${lines.every((line) => line.startsWith("??")) ? "untracked files" : "uncommitted changes"}: worktree kept at ${tree.path} on branch ${tree.branch}`;
+}
+
 /** `ref` as a list, empty when it no longer resolves, as when a merge deleted the remote base branch. */
 const existing = async (cwd: string, ref: string) => ((await git(cwd, "rev-parse", "--verify", "--quiet", `${ref}^{commit}`)).code ? [] : [ref]);
 
@@ -336,7 +343,7 @@ async function landNow({ tree, first, privateNames: extraNames, signal, rebase }
 	if (signal?.aborted) return escalate(CANCELLED);
 	if (pushed && (await hasBranch(tree)) && (await unmerged(tree.repo, tree.branch, tree.base))) return escalate(`pushed ${pushed.remote} but kept ${tree.branch} with unpushed commits`);
 	if (pushed) return { state: "landed", sha: await gitOut(checkoutOf(tree), "rev-parse", pushed.head), note: [`landed on ${pushed.remote} by push`, await cleanup(tree, true)].filter(Boolean).join("; ") };
-	if (tree.own) return (await gitOut(checkoutOf(tree), "rev-list", "--count", "HEAD", "--not", ...(await existing(checkoutOf(tree), tree.base)))) === "0" ? { state: "landed", note: await cleanup(tree) } : escalate(`${tree.branch} was not pushed`);
+	if (tree.own) return (await gitOut(checkoutOf(tree), "rev-list", "--count", "HEAD", "--not", ...(await existing(checkoutOf(tree), tree.base)))) === "0" ? { state: "landed", note: (await keptFor(tree)) ?? (await cleanup(tree)) } : escalate(`${tree.branch} was not pushed`);
 	if (rebase) await rebaseOntoBase(tree);
 	const reason = await refusal(tree, extraNames);
 	if (reason) return escalate(reason);

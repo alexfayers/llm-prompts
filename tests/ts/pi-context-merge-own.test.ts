@@ -72,6 +72,15 @@ describe("a writer that starts its own branch from a base ref", () => {
 		assert.equal(git(repo, "branch", "--list", tree.branch), "");
 	});
 
+	test("keeps a worktree with untracked files when nothing is left to land", async () => {
+		const repo = originRepo("untracked");
+		const tree = await own(repo, "own-untracked");
+		fs.writeFileSync(path.join(tree.path, "notes.txt"), "keep me");
+		assert.deepEqual(await land({ tree, first: done }), { state: "landed", note: `kept: untracked files: worktree kept at ${tree.path} on branch ${tree.branch}` });
+		assert.equal(fs.readFileSync(path.join(tree.path, "notes.txt"), "utf8"), "keep me");
+		assert.notEqual(git(repo, "branch", "--list", tree.branch), "");
+	});
+
 	test("lands a pushed branch it switched to when its own branch holds a patch main already has", async () => {
 		const repo = originRepo("squashed");
 		const tree = await own(repo, "own-squashed");
@@ -210,6 +219,7 @@ describe("a writer that starts its own branch from a base ref", () => {
 	test("reuses a kept local branch that the base contains", async () => {
 		const repo = originRepo("kept-branch");
 		git(repo, "branch", "feature/own", "origin/main");
+		git(repo, "push", "-q", "origin", "main");
 		const tree = await own(repo, "own-kept-branch");
 		assert.equal(git(tree.path, "rev-parse", "HEAD"), git(repo, "rev-parse", "origin/main"));
 	});
