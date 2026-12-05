@@ -1,11 +1,11 @@
-// Adds /restart and the restart tool, which quit pi and start it again on the same session in the same Herdr pane. Without Herdr, it prints the `pi --session` command to run.
+// Adds /restart and the restart tool, which quit pi and start it again on the same session in the same Herdr pane. Without Herdr, it prints the `pi` command that resumes the session.
 // Commands: /restart
 // Env: HERDR_ENV, HERDR_PANE_ID, HERDR_BIN_PATH (set by Herdr), PI_CONTEXT_CHILD (set in a delegate, which cannot restart)
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { CONFIG_DIR_NAME, type ExtensionAPI, type ExtensionContext, getAgentDir, parseArgs, type SessionManager } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { forkRegistry } from "./pi-context/registry.ts";
 
@@ -24,19 +24,19 @@ export interface RestartPlan {
 	log: string;
 	pane: string;
 	name: string;
-	sessionFile: string;
+	args: string[];
 	herdr: string;
 }
 
-// Shell script that waits up to 120s for pi to exit and for Herdr to see the pane's agent gone, starts pi on the same session
+// Shell script that waits up to 120s for pi to exit and for Herdr to see the pane's agent gone, starts pi with args
 // in the pane, then tells it to continue. Herdr frees the name and sees the shell prompt only a moment later, so the start is
 // retried. A busy pane means a start already launched pi there, so the script goes on to the prompt.
-export function restartScript({ pid, log, pane, name, sessionFile, herdr }: RestartPlan): string {
+export function restartScript({ pid, log, pane, name, args, herdr }: RestartPlan): string {
 	const bin = quote(herdr);
 	return (
 		`exec >>${quote(log)} 2>&1; w=0; while kill -0 ${pid} 2>/dev/null; do w=$((w+1)); [ $w -ge ${EXIT_WAIT_TICKS} ] && exit 1; sleep 0.2; done; ` +
 		`w=0; while ${bin} agent get ${quote(pane)} >/dev/null 2>&1 && [ $w -lt ${GONE_WAIT_TICKS} ]; do w=$((w+1)); sleep 0.2; done; n=0; ` +
-		`until out=$(${bin} agent start ${quote(name)} --kind pi --pane ${quote(pane)} -- --session ${quote(sessionFile)} 2>&1); do ` +
+		`until out=$(${bin} agent start ${quote(name)} --kind pi --pane ${quote(pane)} -- ${args.map(quote).join(" ")} 2>&1); do ` +
 		`echo "$out"; case "$out" in *agent_pane_busy*) break;; esac; n=$((n+1)); [ $n -ge ${START_ATTEMPTS} ] && exit 1; sleep 1; done; ` +
 		`${bin} agent prompt ${quote(pane)} ${quote(CONTINUE_MESSAGE)}`
 	);
@@ -50,6 +50,20 @@ export function systemdArgv(script: string, systemdRun: string, env: NodeJS.Proc
 
 // A valid Herdr agent name ([a-z][a-z0-9_-]{0,31}) derived from the pane id, unique because pane ids are.
 export const paneAgentName = (pane: string): string => `pi-${pane.toLowerCase().replace(/[^a-z0-9_-]/g, "-")}`.slice(0, NAME_LENGTH);
+
+// The args of pi's own resume command (OSC 7577): the agent and session dirs where not the default, the session, and the
+// restriction and resource flags pi started with.
+function resumeArgs(ctx: ExtensionContext): string[] {
+	const agentDir = path.resolve(getAgentDir());
+	const sessionDir = (ctx.sessionManager as SessionManager).getCustomSessionDir();
+	return [
+		...(agentDir === path.join(os.homedir(), CONFIG_DIR_NAME, "agent") ? [] : ["--agent-dir", agentDir]),
+		...(sessionDir ? ["--session-dir", sessionDir] : []),
+		"--session",
+		ctx.sessionManager.getSessionFile()!,
+		...parseArgs(process.argv.slice(2)).resumeFlags,
+	];
+}
 
 // Returns the Herdr agent name of the pane, or one derived from the pane id where it has none.
 function agentName(herdr: string, pane: string): string {
@@ -134,16 +148,16 @@ export default function (pi: ExtensionAPI) {
 				ctx.ui.notify(blocked, "error");
 				return;
 			}
-			const sessionFile = ctx.sessionManager.getSessionFile()!;
+			const args = resumeArgs(ctx);
 			const herdr = process.env.HERDR_BIN_PATH || onPath("herdr");
 			const pane = process.env.HERDR_PANE_ID;
-			const manual = `Quit pi, then run: pi --session ${quote(sessionFile)}`;
+			const manual = `Quit pi, then run: pi ${args.map(quote).join(" ")}`;
 			if (process.env.HERDR_ENV !== "1" || !herdr || !pane) {
 				ctx.ui.notify(`Not in a Herdr pane, so pi cannot restart itself. ${manual}`, "info");
 				return;
 			}
 			const log = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "pi-restart-")), "restart.log");
-			if (!launch(restartScript({ pid: process.pid, log, pane, name: agentName(herdr, pane), sessionFile, herdr }))) {
+			if (!launch(restartScript({ pid: process.pid, log, pane, name: agentName(herdr, pane), args, herdr }))) {
 				ctx.ui.notify(`Could not start the restart helper. ${manual}`, "error");
 				return;
 			}
