@@ -35,6 +35,7 @@ from llm_prompts.install import (
     uninstall,
 )
 from llm_prompts.install import main as install_main
+from llm_prompts.prompt_lint import CHECKS
 from llm_prompts.render_template import clear_read_cache, strip_gating_keys
 from llm_prompts.setup import config_path
 from llm_prompts.size_guard import CheckResult, Violation, check
@@ -2739,6 +2740,13 @@ class TestPiLoadWhenRules:
                 [overlay],
                 targets=["claude-code"],
             )
+
+    @pytest.mark.usefixtures("core_tree")
+    def test_install_writes_the_prompt_lint_checks(self, herdsman_home: Path) -> None:
+        written = json.loads(
+            (herdsman_home / "prompt-lint.json").read_text(encoding="utf-8")
+        )
+        assert written.keys() == CHECKS.keys()
 
     @pytest.mark.usefixtures("core_tree")
     def test_install_records_the_telemetry_spool_folder(
