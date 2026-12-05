@@ -20,7 +20,8 @@ roles: lead, reasoner, worker, surveyor, reviewer
 - MUST NOT delete a Docker volume (e.g. `docker compose down -v`) to reset state or clean test data.
   MUST delete only the specific test records, or first confirm the volume is disposable (e.g. verified created fresh this session).
 - MUST NOT run a fixed `sleep` or poll in a loop{% if AGENT == "pi" %}, except a short-backoff retry loop of an MCP call inside one codemode
-  script{% else %}, except the one background delegate timer `delegation.md` requires{% endif %}.
+  script{% else %}, except the one background delegate timer `delegation.md` requires{% endif %}.{% if AGENT == "claude-code" and
+  env_set("CLAUDE_CODE_EXPERIMENTAL_CODE_MODE") %} MAY run a short-backoff retry loop of an MCP call inside one `REPL` script.{% endif +%}
   Run long commands in the foreground with an explicit `timeout`.
 - To wait for an external event (PR or command output), MUST run `llm-prompts watch <source> <target> --until <alias|field=value|changed:field|label=glob>`, not a `sleep` poll.
   The root session runs it {% if AGENT == "pi" %}with `process start`{% elif AGENT == "claude-code" %}with Bash `run_in_background`{% else %}in the foreground with

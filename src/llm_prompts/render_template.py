@@ -19,6 +19,7 @@ from cline_hooks.plugins.file_structure import MAX_FILES_PER_FOLDER
 from jinja2 import BaseLoader, Environment, FileSystemLoader, Template, Undefined
 
 from . import repos
+from .home import user_home
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -257,6 +258,29 @@ def _has_command(name: str) -> bool:
     return shutil.which(name) is not None
 
 
+_TRUTHY_ENV_VALUES = frozenset({"1", "true", "yes", "on"})
+
+
+def env_set(name: str) -> bool:
+    """Check whether an env var is turned on in the process env or Claude Code settings.
+
+    Args:
+        name: Environment variable name.
+
+    Returns:
+        True if the variable's value in ``os.environ``, else in the ``env``
+        block of ``~/.claude/settings.json``, is one Claude Code reads as on.
+    """
+    value = os.environ.get(name)
+    if not value:
+        settings_path = user_home() / ".claude" / "settings.json"
+        try:
+            value = json.loads(_read_text(settings_path)).get("env", {}).get(name)
+        except (json.JSONDecodeError, OSError):
+            return False
+    return str(value).strip().lower() in _TRUTHY_ENV_VALUES
+
+
 def _setting(name: str) -> bool | int:
     """Return a ``config.toml`` setting, or its default when the file leaves it out.
 
@@ -273,6 +297,7 @@ def _setting(name: str) -> bool | int:
 
 _JINJA_ENV.globals["has_command"] = _has_command
 _JINJA_ENV.globals["setting"] = _setting
+_JINJA_ENV.globals["env_set"] = env_set
 _JINJA_ENV.globals["max_files_per_folder"] = MAX_FILES_PER_FOLDER
 _JINJA_ENV.globals["repo_url"] = repos.repo_url
 _JINJA_ENV.globals["ci_url"] = repos.ci_url

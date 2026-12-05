@@ -57,6 +57,7 @@ from .render_template import (
     _read_text,
     _scoped_paths,
     clear_read_cache,
+    env_set,
     frontmatter_list,
     load_vars,
     normalize_whitespace,
@@ -338,28 +339,6 @@ def _write_text(path: Path, content: str) -> None:
     path.write_text(content, encoding="utf-8")
 
 
-def _env_var_set(name: str) -> bool:
-    """Check whether an env var is set in the process env or Claude Code settings.
-
-    Args:
-        name: Environment variable name.
-
-    Returns:
-        True if the variable has a truthy value in ``os.environ`` or in the
-        ``env`` block of ``~/.claude/settings.json``.
-    """
-    if os.environ.get(name):
-        return True
-    settings_path = user_home() / ".claude" / "settings.json"
-    if not settings_path.exists():
-        return False
-    try:
-        settings = json.loads(_read_text(settings_path))
-    except (json.JSONDecodeError, OSError):
-        return False
-    return bool(settings.get("env", {}).get(name))
-
-
 def _override_key(target: str, key: str) -> str:
     """Return the frontmatter key that overrides ``key`` for one target.
 
@@ -451,7 +430,7 @@ def _requirements_met(declared: dict[str, Any], *, deferred: bool = False) -> bo
         return False
     install, _ = _split_conditions(declared, deferred=deferred)
     return all(
-        _env_var_set(name) if kind == "env" else _command_on_path(name)
+        env_set(name) if kind == "env" else _command_on_path(name)
         for kind, _, name in (c.partition(":") for c in install)
     )
 
