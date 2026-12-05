@@ -3,13 +3,10 @@
 from __future__ import annotations
 
 import ast
-import io
 import re
 import shutil
 import subprocess
-import tarfile
-import tempfile
-from collections import Counter
+from collections.abc import Container
 from pathlib import Path, PurePosixPath
 
 from cline_hooks.plugins.file_structure import MAX_FILES_PER_FOLDER
@@ -25,6 +22,7 @@ _TEST_PATH = re.compile(
 )
 _PYLINT_MESSAGE = re.compile(r"^\S+:\d+: R0801 ")
 _PYLINT_START = re.compile(r"^\S+:\d+: ")
+_PYLINT_END = re.compile(r"^(\*+ Module |-+$|Your code has been rated )")
 
 
 def _size(path: str, source: str) -> int:
@@ -128,6 +126,7 @@ def _pylint_duplicates(pylint: str, cwd: Path, files: list[str]) -> list[list[st
             pylint,
             "--disable=all",
             "--enable=duplicate-code",
+            "--score=n",
             "--msg-template={path}:{line}: {msg_id} {msg}",
             *files,
         ],
@@ -138,7 +137,7 @@ def _pylint_duplicates(pylint: str, cwd: Path, files: list[str]) -> list[list[st
     )
     messages: list[list[str]] = []
     for line in ran.stdout.splitlines():
-        if _PYLINT_START.match(line):
+        if _PYLINT_START.match(line) or _PYLINT_END.match(line):
             messages.append([])
         if messages:
             messages[-1].append(line)
@@ -158,36 +157,53 @@ def _module_paths(message: list[str], files: list[str]) -> list[str]:
     return found
 
 
-def _base_duplicates(
-    repo: Path, pylint: str, base: str, paths: set[str]
-) -> Counter[frozenset[str]]:
-    """Count the duplicates at ``base`` per set of files, checking only ``paths``, empty when ``base`` is missing."""
-    tree = set(run_git(repo, "ls-tree", "-r", "--name-only", base).stdout.splitlines())
-    names = sorted(paths & tree)
-    if not names:
-        return Counter()
-    packages = {
-        f"{parent}/__init__.py"
-        for name in names
-        for parent in PurePosixPath(name).parents
-        if f"{parent}/__init__.py" in tree
-    }
-    archive = subprocess.run(
-        ["git", "-C", str(repo), "archive", base, "--", *names, *packages],
-        capture_output=True,
-        check=False,
-    )
-    with tempfile.TemporaryDirectory() as tmp:
-        with tarfile.open(fileobj=io.BytesIO(archive.stdout)) as tar:
-            tar.extractall(tmp, filter="data")
-        return Counter(
-            frozenset(_module_paths(message, names))
-            for message in _pylint_duplicates(pylint, Path(tmp), names)
+def _code_lines(text: str, skip: Container[int] = ()) -> list[str]:
+    """Return the stripped lines of ``text`` without blank, comment and ``skip`` lines, as pylint compares them."""
+    return [
+        stripped
+        for number, line in enumerate(text.splitlines(), 1)
+        if (stripped := line.strip())
+        and not stripped.startswith("#")
+        and number not in skip
+    ]
+
+
+def _docstring_lines(text: str) -> set[int]:
+    """Return the line numbers of the module, class and function docstrings in Python ``text``."""
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError):
+        return set()
+    return {
+        number
+        for node in ast.walk(tree)
+        if isinstance(
+            node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
         )
+        and ast.get_docstring(node, clean=False) is not None
+        for number in range(
+            node.body[0].lineno, (node.body[0].end_lineno or node.body[0].lineno) + 1
+        )
+    }
+
+
+def _python_lines(text: str) -> tuple[list[str], set[str]]:
+    """Return the code lines of Python ``text`` without docstrings, and the stripped docstring lines."""
+    docstrings = _docstring_lines(text)
+    lines = text.splitlines()
+    return _code_lines(text, docstrings), {
+        lines[number - 1].strip() for number in docstrings
+    }
+
+
+def _copies(lines: list[str], block: list[str]) -> int:
+    """Return how many times ``block`` appears as consecutive ``lines``."""
+    size = len(block)
+    return sum(lines[i : i + size] == block for i in range(len(lines) - size + 1))
 
 
 def _duplicates(repo: Path, files: list[str], base: str) -> list[str]:
-    """Return the pylint duplicate-code messages that mention a changed file and are new since ``base``, empty when pylint is missing.
+    """Return the pylint duplicate-code messages that mention a changed file and show a block some file holds more often than at ``base``, or not in a row as shown, empty when pylint is missing.
 
     shortcut: Python only through pylint in the repo's .venv or on PATH, no jscpd, upgrade when its report format is verified.
     """
@@ -197,27 +213,51 @@ def _duplicates(repo: Path, files: list[str], base: str) -> list[str]:
     pylint = str(venv_pylint) if venv_pylint.is_file() else shutil.which("pylint")
     if not pylint:
         return []
-    tracked = run_git(repo, "ls-files", "*.py").stdout.split()
+    python = sorted(
+        {*run_git(repo, "ls-files", "*.py").stdout.split()}
+        | {name for name in files if name.endswith(".py")}
+    )
     current = [
         message
-        for message in _pylint_duplicates(pylint, repo, tracked)
-        if any(name in line for name in files for line in message)
+        for message in _pylint_duplicates(pylint, repo, python)
+        if message[0].split(":")[0] in files
+        or {*_module_paths(message, python)} & {*files}
     ]
     if not current:
         return []
     old = renamed_from(repo, base)
-    keyed = [
-        (message[0], frozenset(old.get(p, p) for p in _module_paths(message, tracked)))
+    texts: dict[str, tuple[list[str], list[str], set[str]]] = {}
+
+    def lines(path: str) -> tuple[list[str], list[str], set[str]]:
+        if path not in texts:
+            shown = run_git(repo, "show", f"{base}:{old.get(path, path)}")
+            now, docstrings = _python_lines((repo / path).read_text(encoding="utf-8"))
+            then = _python_lines("" if shown.returncode else shown.stdout)[0]
+            texts[path] = (then, now, docstrings)
+        return texts[path]
+
+    def gained(message: list[str], paths: list[str]) -> bool:
+        docstrings = {text for path in paths for text in lines(path)[2]}
+        block = [line for line in _block(message) if line not in docstrings]
+        for path in paths:
+            then, now, _ = lines(path)
+            copies = _copies(now, block)
+            if not copies or copies > _copies(then, block):
+                return True
+        return False
+
+    return [
+        message[0]
         for message in current
+        if not (paths := _module_paths(message, python)) or gained(message, paths)
     ]
-    known = _base_duplicates(repo, pylint, base, {p for _, key in keyed for p in key})
-    found = []
-    for first, key in keyed:
-        if known[key]:
-            known[key] -= 1
-        else:
-            found.append(first)
-    return found
+
+
+def _block(message: list[str]) -> list[str]:
+    """Return the code lines that a duplicate-code message shows, without blank and comment lines."""
+    return _code_lines(
+        "\n".join(line for line in message[1:] if not line.startswith("=="))
+    )
 
 
 def limit_findings(
