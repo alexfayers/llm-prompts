@@ -84,6 +84,20 @@ def test_flags_a_long_committed_file_only_when_the_change_grows_it(
     assert any("a.py: file has" in line for line in findings) is flagged
 
 
+def test_skips_a_long_python_file_that_gains_only_imports_and_wrapped_lines(
+    isolated_config_dir: Path, tmp_path: Path
+) -> None:
+    (isolated_config_dir / "config.toml").write_text(CONFIG, encoding="utf-8")
+    repo = _repo(tmp_path / "r")
+    (repo / "a.py").write_text("x = 1\n" * 8, encoding="utf-8")
+    _commit(repo)
+    (repo / "a.py").write_text(
+        "import os\n" + "x = 1\n" * 7 + "x = (\n    1\n)\n", encoding="utf-8"
+    )
+
+    assert not any("a.py: file has" in line for line in limit_findings(repo))
+
+
 def _commit(repo: Path) -> None:
     subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
     subprocess.run(
