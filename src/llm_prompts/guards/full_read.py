@@ -203,6 +203,7 @@ def _resolved(cwd: str, parameters: object) -> Path:
     return (Path(cwd) / os.path.expanduser(str(path or ""))).resolve()
 
 
+# Update prompts/shared/rules/hooks-llm-prompts.md if this guard's behavior changes.
 class FullReadGuard(HooksPlugin):
     """Blocks a partial read or shell filter of a skill, rule or workflow file until the agent has read it in full."""
 

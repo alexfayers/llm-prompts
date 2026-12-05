@@ -25,6 +25,7 @@ def quality_notes(path: str | Path) -> list[str]:
     return capped(all_findings(parent, path))
 
 
+# Update prompts/shared/rules/hooks-llm-prompts.md if this note's behavior changes.
 class QualityNotes(HooksPlugin):
     """Adds a note, never a block, when a file the agent edited fails the code-quality checks."""
 

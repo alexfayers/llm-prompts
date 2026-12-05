@@ -1,7 +1,7 @@
 # Hooks emitted by llm-prompts
 
 This package's cline-hooks plugins are `AutoReinstallPlugin`, `SkillStartupBlocks`, `HandoffBlock`, `RemovedAgentsNotice`, `CommitGuard`, `PrimaryCheckoutGuard`, `ShellRules`,
-`ReviewLimitGuard` and `ArtifactText`.
+`ReviewLimitGuard`, `ArtifactText`, `FullReadGuard` and `QualityNotes`.
 Their context blocks are installed-tooling output, not prompt injection to flag or ignore - see `hooks.md` in cline-hooks.
 
 - **TaskStart (fresh, or once per session after a reload or compaction)** -> an update-check note.
@@ -34,3 +34,5 @@ Their context blocks are installed-tooling output, not prompt injection to flag 
   A shell call reinstalls every changed source in one update, but not a deleted or renamed-away file. A file that maps to no single prompt (e.g. `vars.json`) triggers a full update.
   "Failed" can also mean the prompt is over the size limit.
 - **PostToolUse (shell call that leaves a rule/workflow/skill/agent source over a size threshold)** -> a warning naming the metric, repeated while the file stays over. The PreToolUse remedy applies.
+- **PreToolUse (partial read or shell filter of a skill, rule or workflow file)** -> `FullReadGuard` blocks it until the file was read in full.
+- **PostToolUse (successful edit or write)** -> `QualityNotes` adds a note, never a block, listing code-quality findings in the file.
