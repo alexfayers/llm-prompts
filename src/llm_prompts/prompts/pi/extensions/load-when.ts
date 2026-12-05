@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { branchOf } from "./pi-context/branch.ts";
 
 type ContextFile = { path: string; content: string };
 type Entry = { id: string; type: string; customType?: string; details?: { rule?: string }; firstKeptEntryId?: string };
@@ -62,7 +63,7 @@ function coldDelegate(): boolean {
 }
 
 function sentRules(ctx: ExtensionContext): Set<string> {
-	const branch = ctx.sessionManager.getBranch() as Entry[];
+	const branch = branchOf(ctx.sessionManager) as Entry[];
 	const compaction = [...branch].reverse().find((entry) => entry.type === "compaction");
 	const kept = compaction ? branch.slice(Math.max(0, branch.findIndex((entry) => entry.id === compaction.firstKeptEntryId))) : branch;
 	return new Set(kept.flatMap((entry) => (entry.type === "custom_message" && entry.customType === CUSTOM_TYPE && entry.details?.rule ? [entry.details.rule] : [])));

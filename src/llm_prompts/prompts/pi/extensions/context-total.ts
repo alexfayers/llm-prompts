@@ -6,6 +6,7 @@ import path from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { forkRegistry, isLive, sessionFileOf, type Run } from "./pi-context/registry.ts";
+import { entriesOf } from "./pi-context/branch.ts";
 
 const BYTES_PER_TOKEN = 4;
 const MESSAGE_LINE_START = '{"type":"message"';
@@ -383,7 +384,7 @@ export default function (pi: ExtensionAPI) {
 	let sampling = false;
 
 	async function sample(ctx: ExtensionContext): Promise<{ lead: LeadUsage; sampled: Sample }> {
-		const root = syncLead(tracker, ctx.sessionManager.getSessionId(), ctx.sessionManager.getEntries() as Entry[]);
+		const root = syncLead(tracker, ctx.sessionManager.getSessionId(), entriesOf(ctx.sessionManager) as Entry[]);
 		addForkChildren(root, scans, forkRegistry()?.all() ?? []);
 		const sampled = await sampleChildren(root, scans, {
 			windowOf: (provider, modelId) => ctx.modelRegistry.find(provider, modelId)?.contextWindow,

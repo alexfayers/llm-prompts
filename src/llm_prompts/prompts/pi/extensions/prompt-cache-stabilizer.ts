@@ -1,6 +1,7 @@
 // Keeps the system prompt unchanged between turns so the prompt cache stays valid.
 import { getCurrentSystemMessage } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { branchOf } from "./pi-context/branch.ts";
 
 const CWD_SECTION = "cwd";
 const MOVED_SECTIONS = [CWD_SECTION];
@@ -118,8 +119,7 @@ export default function (pi: ExtensionAPI) {
 		triggered = false;
 		previousPrefix = {};
 		systemEntries = 0;
-		const lastUser = ctx.sessionManager
-			.getBranch()
+		const lastUser = branchOf(ctx.sessionManager)
 			.flatMap((entry) => (entry.type === "message" && entry.message.role === "user" ? [entry.message.timestamp] : []))
 			.pop();
 		lastPromptedAt = lastUser ?? 0;
@@ -135,7 +135,7 @@ export default function (pi: ExtensionAPI) {
 	pi.on("before_provider_request", (event, ctx) => {
 		const { current, changed } = changedPrefixParts(previousPrefix, event.payload as Prefix);
 		if (Object.keys(current).length === 0) return;
-		const entries = ctx.sessionManager.getBranch().filter((entry) => entry.type === "message" && entry.message.role === "system").length;
+		const entries = branchOf(ctx.sessionManager).filter((entry) => entry.type === "message" && entry.message.role === "system").length;
 		if (changed.length > 0 && entries === systemEntries) ctx.ui.notify(`prefix changed: ${changed.join("|")}`, "warning");
 		previousPrefix = current;
 		systemEntries = entries;
@@ -145,7 +145,7 @@ export default function (pi: ExtensionAPI) {
 		let stabilized: Message[] | undefined;
 		if (foldsSystemMessages(ctx.model)) {
 			const options = { triggered, since: lastPromptedAt };
-			const branch = ctx.sessionManager.getBranch();
+			const branch = branchOf(ctx.sessionManager);
 			const branchSystemMessages = branch
 				.slice(Math.max(branch.map((entry) => entry.type).lastIndexOf("compaction"), 0))
 				.flatMap((entry) =>

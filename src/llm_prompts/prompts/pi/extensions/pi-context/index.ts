@@ -16,6 +16,7 @@ import { registerForkPicker } from "./transcript-view.ts";
 import { pruneKept } from "./usage-sessions.ts";
 import { childGuard, isTeam, readHandshake, registerDelegateRules, registerInlineGuard, registerOrchestrator } from "./roles.ts";
 import { workNote } from "../work.ts";
+import { branchOf } from "./branch.ts";
 
 export default function (pi: ExtensionAPI) {
 	const background = new Background(pi);
@@ -44,7 +45,7 @@ export default function (pi: ExtensionAPI) {
 		trackPrefix(pi);
 		registerBackgroundHooks(pi, background);
 		let session: ExtensionContext | undefined;
-		background.capacity = { limit: () => maxLive(), workNote: () => (session ? workNote(session) : ""), afk: () => !!session && afkOn(session.sessionManager.getBranch()) };
+		background.capacity = { limit: () => maxLive(), workNote: () => (session ? workNote(session) : ""), afk: () => !!session && afkOn(branchOf(session.sessionManager)) };
 		registerOrchestrator(pi);
 		registerInlineGuard(pi);
 		pi.on("session_start", (_event, ctx) => {

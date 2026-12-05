@@ -2,6 +2,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { recordMainTools } from "./pi-context/registry.ts";
+import { branchOf, projectedOf } from "./pi-context/branch.ts";
 
 type Block = { type: string; id?: string; name?: string; text?: string; arguments?: unknown };
 type Message = { role: string; content?: string | Block[]; toolName?: string; customType?: string; details?: { action?: string; target?: string } };
@@ -73,8 +74,8 @@ export default function (pi: ExtensionAPI) {
 		}),
 		async execute(toolCallId, params, _signal, _onUpdate, ctx) {
 			recordMainTools(ctx, toolCallId);
-			const branch = ctx.sessionManager.getBranch() as unknown as Entry[];
-			const found = regions(branch, ctx.sessionManager.buildSessionProjection().entries as unknown as Projected[]);
+			const branch = branchOf(ctx.sessionManager) as unknown as Entry[];
+			const found = regions(branch, projectedOf(ctx.sessionManager) as unknown as Projected[]);
 			let body: string;
 			if (params.pattern) {
 				let regex: RegExp;

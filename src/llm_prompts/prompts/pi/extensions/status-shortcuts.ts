@@ -4,6 +4,7 @@ import { listAsks, openAsks } from "./pending-asks.ts";
 import { maxWork } from "./pi-context/fork.ts";
 import { forkRegistry } from "./pi-context/registry.ts";
 import { sessionWork, type WorkRow } from "./work.ts";
+import { branchOf } from "./pi-context/branch.ts";
 
 type Fork = { name: string; state: string; task: string };
 type Ask = ReturnType<typeof openAsks>[number];
@@ -50,7 +51,7 @@ async function readGit(pi: ExtensionAPI): Promise<string | undefined> {
 }
 
 export default function (pi: ExtensionAPI) {
-	const branch = (ctx: ExtensionContext) => ctx.sessionManager.getBranch() as never;
+	const branch = (ctx: ExtensionContext) => branchOf(ctx.sessionManager) as never;
 	const views: Record<string, (ctx: ExtensionContext) => Promise<string>> = {
 		status: async (ctx) => formatStatus(await readGit(pi), sessionWork(ctx), openAsks(branch(ctx)), liveForks()),
 		asks: async (ctx) => listAsks(branch(ctx)),

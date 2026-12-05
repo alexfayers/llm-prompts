@@ -10,6 +10,7 @@ import type { LiveView, Watchable } from "./live-view.ts";
 import type { Reply } from "./reply.ts";
 import { isTeam } from "./roles.ts";
 import { collapseDigest, digestLine, wakeReason, type DigestDetails } from "./wake.ts";
+import { entriesOf } from "./branch.ts";
 
 export const RESULTS_TYPE = "pi-context-results";
 
@@ -475,7 +476,7 @@ export function registerBackgroundHooks(pi: ExtensionAPI, background: Background
 
 	pi.on("session_start", (event, ctx) => {
 		stopSaving?.();
-		const entries = ctx.sessionManager.getEntries();
+		const entries = entriesOf(ctx.sessionManager);
 		const latest = new Map<string, Run>();
 		for (const entry of entries) if (entry.type === "custom" && entry.customType === RUN_TYPE && isOwnRun(entry.data as Run)) latest.set((entry.data as Run).id, entry.data as Run);
 		const runs = [...latest.values()];

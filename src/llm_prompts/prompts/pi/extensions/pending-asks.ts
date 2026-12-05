@@ -3,6 +3,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { askEvent, askLines, listAsks as listAskEvents, openAsks as openAskEvents, type Ask, type AskEvent, type AskOption as Option } from "./core/asks.js";
+import { branchOf } from "./pi-context/branch.ts";
 
 const ENTRY_TYPE = "pending-asks";
 const WIDGET_KEY = "pending-asks";
@@ -25,7 +26,7 @@ export const openAsks = (entries: AskEntry[]): Ask[] => openAskEvents(askEvents(
 export const listAsks = (entries: AskEntry[]): string => listAskEvents(askEvents(entries));
 
 type AskContext = Pick<ExtensionContext, "hasUI" | "ui" | "sessionManager">;
-const branchEntries = (ctx: Pick<ExtensionContext, "sessionManager">) => ctx.sessionManager.getBranch() as unknown as AskEntry[];
+const branchEntries = (ctx: Pick<ExtensionContext, "sessionManager">) => branchOf(ctx.sessionManager) as unknown as AskEntry[];
 
 const refresh = (ctx: AskContext) => {
 	if (!ctx.hasUI) return;
