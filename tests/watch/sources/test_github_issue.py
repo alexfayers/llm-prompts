@@ -87,7 +87,7 @@ def test_gh_issue_stops_on_its_conditions(
     )
 
 
-def test_gh_issue_discovery_lists_matching_issues_but_not_pull_requests(
+def test_gh_issue_discovery_lists_matching_issues_but_not_pull_requests_or_dashboards(
     github: FakeGithub, capsys: pytest.CaptureFixture[str]
 ) -> None:
     issue(github)
@@ -96,6 +96,12 @@ def test_gh_issue_discovery_lists_matching_issues_but_not_pull_requests(
     github.bodies[f"repos/o/r/issues?state=open&{query}"] = [
         {"number": 5},
         {"number": 6, "pull_request": {}},
+        {"number": 7, "labels": [{"name": "dependency-dashboard"}]},
+        {
+            "number": 8,
+            "user": {"login": "renovate[bot]"},
+            "title": "Dependency Dashboard",
+        },
     ]
     github.bodies[
         f"repos/o/r/issues?state=closed&sort=updated&direction=desc&{query}"
@@ -109,6 +115,29 @@ def test_gh_issue_discovery_lists_matching_issues_but_not_pull_requests(
     assert code == 124
     assert "o/r#6" not in capsys.readouterr().out
     assert [source.describe() for source in discovery()] == ["gh-issue o/r#5"]
+
+
+def test_gh_issue_discovery_lists_dashboards_when_the_label_filter_names_them(
+    github: FakeGithub,
+) -> None:
+    query = "per_page=100&labels=dependency-dashboard"
+    github.bodies[f"repos/o/r/issues?state=open&{query}"] = [
+        {"number": 7, "labels": [{"name": "dependency-dashboard"}]},
+        {
+            "number": 8,
+            "user": {"login": "renovate[bot]"},
+            "title": "Dependency Dashboard",
+        },
+    ]
+    github.bodies[
+        f"repos/o/r/issues?state=closed&sort=updated&direction=desc&{query}"
+    ] = []
+    discovery = GithubIssueDiscovery({"labels": "dependency-dashboard"}, ["o/r"])
+
+    assert [source.describe() for source in discovery()] == [
+        "gh-issue o/r#7",
+        "gh-issue o/r#8",
+    ]
 
 
 def test_gh_issue_follow_exits_on_a_closed_issue(

@@ -11,9 +11,16 @@ from ..core.source import Fields, WatchError
 from .github_triage import is_expected
 from .rest import BOOLEAN, PAGE, CachedRest, now, parse_target, resolve_bare
 
+UNLISTED_LABELS = frozenset({"dependency-dashboard"})
+DASHBOARD = ("renovate[bot]", "Dependency Dashboard")
+
 
 class GithubIssueDiscovery(CachedRest):
-    """Lists the open issues matching the filters in each repo, and those closed since the last call."""
+    """Lists the open issues matching the filters in each repo, and those closed since the last call.
+
+    Pull requests and Renovate dashboards (an ``UNLISTED_LABELS`` label, or the ``DASHBOARD`` author and title)
+    are left out, unless the labels filter names an ``UNLISTED_LABELS`` label.
+    """
 
     def __init__(self, filters: Mapping[str, str], repos: Sequence[str]) -> None:
         """List issues in repos by the creator, assignee and labels filters, where ``@me`` is the signed-in user."""
@@ -36,6 +43,7 @@ class GithubIssueDiscovery(CachedRest):
             }
         )
         since, self._since = self._since, now()
+        unlisted = UNLISTED_LABELS - set(self._filters.get("labels", "").split(","))
         found = []
         for repo in self._repos:
             listed = self._get_all(f"repos/{repo}/issues?state=open&{query}")
@@ -48,8 +56,19 @@ class GithubIssueDiscovery(CachedRest):
                 GithubIssueSource(repo, item["number"])
                 for item in listed
                 if "pull_request" not in item
+                and not (unlisted and _is_dashboard(item, unlisted))
             ]
         return found
+
+
+def _is_dashboard(item: Mapping[str, Any], unlisted: frozenset[str]) -> bool:
+    """Whether an issue carries an unlisted label or is Renovate's dashboard by author and title."""
+    return (
+        item.get("user", {}).get("login"),
+        item.get("title"),
+    ) == DASHBOARD or not unlisted.isdisjoint(
+        label["name"] for label in item.get("labels", ())
+    )
 
 
 def _discovers(args: argparse.Namespace) -> bool:
@@ -95,7 +114,7 @@ class GithubIssueSource(CachedRest):
             "--repo",
             action="append",
             default=[],
-            help="The repo of bare issue numbers, given once. With --follow and filters or no targets, also watch every open issue in this owner/repo that the filters match, picking up new ones. Repeat for several.",
+            help="The repo of bare issue numbers, given once. With --follow and filters or no targets, also watch every open issue in this owner/repo that the filters match, picking up new ones and leaving out Renovate's Dependency Dashboard unless --label dependency-dashboard is given. Repeat for several.",
         )
         parser.add_argument(
             "--author", help="List only issues this user (or @me) opened."
