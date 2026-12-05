@@ -10,7 +10,7 @@ import { AUTO_RESUME_LIMIT, autoResumes, isLive, registryOf, runsElsewhere, sess
 import type { LiveView, Watchable } from "./live-view.ts";
 import type { Reply } from "./reply.ts";
 import { isTeam } from "./roles.ts";
-import { collapseDigest, digestLine, wakeReason, writerNote, writerPrs, type DigestDetails } from "./wake.ts";
+import { afterSent, collapseDigest, digestLine, wakeReason, writerNote, writerPrs, type DigestDetails } from "./wake.ts";
 import { entriesOf } from "./branch.ts";
 import { RunSaves, savedRuns } from "./run-saves.ts";
 
@@ -343,14 +343,14 @@ export class Background {
 	digestMessage(): { customType: string; content: string; display: true; details: DigestDetails } | undefined {
 		const unread = this.registry.all().filter((run) => run.unread && this.delivered.get(run.id) !== run.unread).sort((a, b) => (a.endedAt ?? 0) - (b.endedAt ?? 0));
 		if (!unread.length) return undefined;
-		for (const run of unread) this.delivered.set(run.id, run.unread!);
+		const lines = unread.map((run) => [afterSent(run.unread!, this.delivered.get(run.id)), this.delivered.set(run.id, run.unread!)][0]);
 		this.view?.refresh();
 		const live = this.registry.live();
 		const queued = live.filter((run) => run.queued).length;
 		const running = live.length - queued;
 		const footer = `${running} fork${running === 1 ? "" : "s"} still running${queued ? `, ${queued} queued` : ""}.${this.slotsNote(running)}${this.workNote()}`;
 		const details = { forks: unread.map(digestFork), footer: `${running} running${queued ? ` \u00b7 ${queued} queued` : ""}` };
-		return { customType: RESULTS_TYPE, content: [...unread.map((run) => run.unread!), footer].join("\n"), display: true, details };
+		return { customType: RESULTS_TYPE, content: [...lines, footer].join("\n"), display: true, details };
 	}
 
 	/** A space and the capacity's work note, or "" with none. */
@@ -393,7 +393,7 @@ export class Background {
 	/** Once the main run settles, marks the results it received as read, unless it was aborted or failed. Returns whether it was aborted or failed. */
 	settle(aborted: boolean): boolean {
 		const failed = aborted || this.runFailed;
-		for (const [id, line] of this.delivered) if (!failed && this.registry.get(id)?.unread === line) this.registry.update(id, { unread: undefined });
+		for (const [id, line] of this.delivered) if (!failed && this.registry.get(id)?.unread?.startsWith(line)) this.registry.update(id, { unread: afterSent(this.registry.get(id)!.unread!, line) || undefined });
 		this.delivered.clear();
 		this.view?.refresh();
 		return failed;
