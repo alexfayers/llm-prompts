@@ -77,8 +77,8 @@ type RoleVariants = Record<string, Record<string, { model: string; efforts: Reco
 
 const listed = (names: string[]) => names.join(", ");
 
-/** The model and role an `agent` value (`role`, `role@alias` or `role@alias:effort`) names, from the installed `agent-role-variants.json` and the role's installed agent file. */
-export function resolveAgent(agent: string, agentDir = getAgentDir()): { model: string; role: "reader" | "writer" } {
+/** The agent type, model and role an `agent` value (`role`, `role@alias` or `role@alias:effort`) names, from the installed `agent-role-variants.json` and the role's installed agent file. */
+export function resolveAgent(agent: string, agentDir = getAgentDir()): { name: string; model: string; role: "reader" | "writer" } {
 	let variants: RoleVariants;
 	try {
 		variants = JSON.parse(fs.readFileSync(path.join(agentDir, "agent-role-variants.json"), "utf8"));
@@ -101,7 +101,7 @@ export function resolveAgent(agent: string, agentDir = getAgentDir()): { model: 
 	}
 	const excluded = /^excludeTools:(.*)$/m.exec(source);
 	if (!excluded) throw new Error(`agent ${name} needs an excludeTools line in agents/${name}.md: run llm-prompts update`);
-	return { model: `${variant.model}:${thinking}`, role: excluded[1].includes('"write"') ? "reader" : "writer" };
+	return { name, model: `${variant.model}:${thinking}`, role: excluded[1].includes('"write"') ? "reader" : "writer" };
 }
 
 /** A warm fork copies the session, so one over this many tokens of context starts cold with a summary instead. */
@@ -827,7 +827,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 				if (clash) throw new Error(`agent picks the model: drop ${clash}`);
 				const { agent, ...rest } = params;
 				const picked = resolveAgent(agent);
-				return coldTool.execute(toolCallId, { ...rest, model: picked.model, role: params.role ?? picked.role, [AGENT_TYPE]: agent.split(/[@:]/, 1)[0] } as Static<typeof forkParams>, signal, onUpdate, ctx);
+				return coldTool.execute(toolCallId, { ...rest, model: picked.model, role: params.role ?? picked.role, [AGENT_TYPE]: picked.name } as Static<typeof forkParams>, signal, onUpdate, ctx);
 			}
 			if (process.env.PI_CONTEXT_CHILD || params.model === undefined || params.from !== undefined || params.mode !== undefined || params.branch !== undefined || params.base !== undefined) return forkTool.execute(toolCallId, params, signal, onUpdate, ctx);
 			const model = resolveModel(params.model);
@@ -910,7 +910,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 			registry.update(run.id, { state: run.state });
 			throw error;
 		});
-		registry.update(run.id, { state: "running", role: role.name, task, tree, worktree: tree?.path, branch: tree?.branch, ...(home && { target: sameDir(home, ctx.cwd) ? undefined : home }), startedAt: Date.now(), endedAt: undefined, endedBy: undefined, outcome: undefined, notify: undefined, next: undefined });
+		registry.update(run.id, { state: "running", role: role.name, ...(upgrade && { agent: undefined }), task, tree, worktree: tree?.path, branch: tree?.branch, ...(home && { target: sameDir(home, ctx.cwd) ? undefined : home }), startedAt: Date.now(), endedAt: undefined, endedBy: undefined, outcome: undefined, notify: undefined, next: undefined });
 		const rewind = context > RESUME_REWIND_TOKENS ? `Your context is ~${thousands(context)} tokens. Before this task, checkpoint rewind the finished work of earlier tasks into a summary.\n` : "";
 		const message = `${upgrade ? "You are now a writer, so you may edit, commit and make the writes your task needs.\n" : ""}${worktreeLine(tree, home)}${rewind}Task: ${withNamedRefs(branchOf(ctx.sessionManager), task)}`;
 		startRun(ctx, { id: run.id, name: run.name, ref: `rc-fork-${run.name}-${toolCallId}`, role, tree, target: run.target ?? run.cwd, model: run.model, files: run.files, mode: "resume" }, { message, resume: true });
