@@ -765,6 +765,14 @@ class TestPiExtensions:
             encoding="utf-8"
         )
 
+    def test_core_shared_modules_are_installed(self, pi_home: Path) -> None:
+        source = _CORE_FRAGMENT.parent / "extensions" / "core" / "asks.js"
+
+        installed = pi_home / ".pi" / "agent" / "extensions" / "core" / "asks.js"
+        assert installed.read_text(encoding="utf-8") == source.read_text(
+            encoding="utf-8"
+        )
+
     def test_core_compact_now_extension_is_installed(self, pi_home: Path) -> None:
         source = _CORE_FRAGMENT.parent / "extensions" / "compact-now.ts"
 

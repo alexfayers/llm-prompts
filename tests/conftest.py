@@ -1028,6 +1028,7 @@ _KEPT_EXTENSIONS = {
         "codemode-sleep.ts",
         "codemode-wait-until.ts",
         "compact-now.ts",
+        "core",
         "long-links.ts",
         "mcp-hints.ts",
         "net-guard.ts",
