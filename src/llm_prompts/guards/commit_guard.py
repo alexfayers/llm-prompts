@@ -20,6 +20,7 @@ from cline_hooks.handlers.commands import (
     ParsedCommand,
     extract_commands,
     is_read_only_git,
+    parse_command,
 )
 from cline_hooks.handlers.search_scope import effective_cwd
 
@@ -105,7 +106,7 @@ def _shell_nodes(line: str) -> list[Any] | None:
 
     try:
         return cast("list[Any]", bashlex.parse(line))
-    except (bashlex.errors.ParsingError, IndexError):
+    except (bashlex.errors.ParsingError, IndexError, NotImplementedError):
         pass
     text, rewritten, end = "", set(), 0
     for m in _HEREDOC_BODY.finditer(line):
@@ -120,7 +121,7 @@ def _shell_nodes(line: str) -> list[Any] | None:
             end = m.end()
     try:
         nodes = bashlex.parse(text + line[end:]) if rewritten else None
-    except (bashlex.errors.ParsingError, IndexError):
+    except (bashlex.errors.ParsingError, IndexError, NotImplementedError):
         return None
     redirects: set[int] = set()
 
@@ -134,9 +135,9 @@ def _shell_nodes(line: str) -> list[Any] | None:
     return cast("list[Any]", nodes) if nodes and rewritten <= redirects else None
 
 
-def _parse(command: str) -> list[ParsedCommand] | None:
-    """Return the commands of a shell line, or None where it does not parse."""
-    nodes = _shell_nodes(command)
+def _parse(command: str, split: bool = False) -> list[ParsedCommand] | None:
+    """Return the commands of a shell line, or None where it does not parse. With ``split``, a line that does not parse is split on its operators instead."""
+    nodes = _shell_nodes(command) or (parse_command(command) if split else None)
     return None if nodes is None else extract_commands(nodes)
 
 
@@ -984,7 +985,7 @@ class CommitGuard(HooksPlugin):
 
     def _mark(self, command: str, workspace_roots: list[str]) -> None:
         """Store the repo's unstaged changes at the start of each step that may decide the shell line, keeping the latest marks per repo, so the record of a test run finds the files it changed."""
-        commands = _parse(command) or []
+        commands = _parse(command, split=True) or []
         for index in _decided(commands, command, None, started=True):
             step = commands[index].name not in _READ_ONLY_AFTER_TEST and _step(
                 commands, index, workspace_roots
@@ -1033,7 +1034,7 @@ class CommitGuard(HooksPlugin):
 
     def _check(self, command: str, workspace_roots: list[str]) -> HookResult | None:
         """Return a block for a git commit or push in a repo whose tests have not passed on its current files."""
-        commands = _parse(command)
+        commands = _parse(command, split=True)
         for index, cmd in enumerate(commands or []):
             if (
                 commands
@@ -1161,7 +1162,9 @@ _PRIMARY_MESSAGE = (
 
 def creates_pr(command: str) -> bool:
     """Report whether a shell line runs `gh pr create`."""
-    return any(_primary_verb(cmd) == "pr create" for cmd in _parse(command) or [])
+    return any(
+        _primary_verb(cmd) == "pr create" for cmd in _parse(command, split=True) or []
+    )
 
 
 def _primary_verb(cmd: ParsedCommand) -> str | None:
@@ -1203,7 +1206,7 @@ def _reapply_commands(toplevel: Path) -> set[tuple[str, ...]]:
     commands = {
         (cmd.name, *words)
         for line in saved_conflicts(toplevel)
-        for cmd in _parse(line.partition("reapply them with: ")[2]) or []
+        for cmd in _parse(line.partition("reapply them with: ")[2], split=True) or []
         for words in (cmd.words, [word for word in cmd.words if word != "--index"])
     }
     if any(command[:2] == ("git", "rebase") for command in commands):
@@ -1224,7 +1227,7 @@ class PrimaryCheckoutGuard(HooksPlugin):
             return None
         command = cast("str", kwargs.get("command") or "")
         roots = cast("list[str]", kwargs.get("workspace_roots") or [])
-        commands = _parse(command) or []
+        commands = _parse(command, split=True) or []
         for index, cmd in enumerate(commands):
             if _primary_verb(cmd) is None:
                 continue

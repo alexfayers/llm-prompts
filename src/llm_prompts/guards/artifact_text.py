@@ -84,7 +84,7 @@ def _heredoc_bodies(line: str) -> list[str]:
 
 def failures(command: str, root: str) -> list[tuple[str, int, str]]:
     """Return ``(source, line number, check)`` for each blocking check the commit, PR and issue text in the shell line fails."""
-    commands = _parse(command) or []
+    commands = _parse(command, split=True) or []
     texts: list[tuple[str, str]] = []
     for index, cmd in enumerate(commands):
         form = _form(cmd)

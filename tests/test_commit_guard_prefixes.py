@@ -1,4 +1,4 @@
-"""Tests for the commit receipt guard's detection of test runs behind env prefixes and echoed exit codes."""
+"""Tests for the commit receipt guard's detection of test runs and commits behind env prefixes, echoed exit codes and syntax bashlex cannot parse."""
 
 from __future__ import annotations
 
@@ -28,6 +28,21 @@ class TestPrefixedTestRuns:
     ) -> None:
         ran(hook, command, tool_result="exit 0\n")
         assert hook("PreShell", command="git commit -m x") is None
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "n=$((n+1)); git commit -m x",
+            "time git commit -m x",
+            "{ s=0; git commit -m x > b.log || s=$?; (exit $((s ? s : 0))); }",
+        ],
+    )
+    def test_a_commit_bashlex_cannot_parse_still_needs_a_test_run(
+        self, hook: RunHook, command: str
+    ) -> None:
+        ran(hook, "time just")
+        blocked = hook("PreShell", command=command)
+        assert blocked is not None and "redirected to a file" in (blocked.block or "")
 
     @pytest.mark.parametrize("command", ["unset A && just", "unset A B; just"])
     def test_a_run_counts_after_unset(self, hook: RunHook, command: str) -> None:
