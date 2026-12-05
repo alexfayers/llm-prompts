@@ -30,6 +30,7 @@
 | Permissions | `allow`, `ask` and `deny` rules | Claude Code's `~/.claude/settings.json` |
 
 - Permissions: `install` adds only the rules you do not have. A rule you remove is not added again. `uninstall` removes only the rules it added.
+- Claude Code agents also install as `<role>-low`, `<role>-mid` and `<role>-deep`, for lookup, mechanical and judgment work.
 - Pi also gets extensions and seeded config. See [pi.md](pi.md).
 
 ## Config

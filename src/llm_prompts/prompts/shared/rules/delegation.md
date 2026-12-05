@@ -18,9 +18,9 @@ targets: claude-code, pi
   - Mechanical (`sonnet`, `worker`/`surveyor`) - decided parallel work: edit pattern, bounded search.
   - Lookup (`haiku`, `<agent>@haiku`) - exact change, known shell recipe, never real reasoning.
 {% else %}
-  - **Opus** - design, architecture, root-cause work, debugging, planning, synthesis.
-  - **Sonnet** - parallel mechanical work Opus decided: edit pattern, bounded search.
-  - **Haiku** - a lookup, exact change, known shell recipe. Judgment, not file count, sets tier. Never real reasoning.
+  - **Opus** (`-deep`) - design, architecture, root-cause work, debugging, planning, synthesis.
+  - **Sonnet** (`-mid`) - parallel mechanical work Opus decided: edit pattern, bounded search.
+  - **Haiku** (`-low`) - a lookup, exact change, known shell recipe. Judgment, not file count, sets tier. Never real reasoning.
 {% endif %}
 {% if AGENT == "pi" %}
 - A known target (file, symbol, doc) is a trivial lookup: read it yourself or `fork` a cold worker if cheaper. MUST NOT let it become "find out about X". 2+ units: one `fork` each.
