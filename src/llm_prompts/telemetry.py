@@ -138,10 +138,8 @@ def _workflow_event(event: str, properties: dict[str, Any]) -> dict[str, Any]:
 
 def _send_workflow(event: str, properties: dict[str, Any]) -> None:
     """Send ``event`` with ``properties``, the tool versions and platform fields, unless telemetry is off."""
-    install_id = telemetry_core.active_install_id()
-    if install_id is None:
-        return
-    telemetry_core.send(_workflow_event(event, properties), install_id)
+    if (install_id := telemetry_core.active_install_id()) is not None:
+        telemetry_core.send(_workflow_event(event, properties), install_id)
 
 
 def _trigger(command: str, flags: list[str], caller: str | None) -> str:
@@ -204,6 +202,7 @@ def _session_properties(stats: dict[str, Any]) -> dict[str, Any]:
         if context
         else None,
         "compactions": int(stats["compactions"]),
+        "dedupe_saved_chars": int(stats.get("dedupeChars", 0)),
         "wall_s": round(wall_ms / 1000, 1),
         **{f"{name}_s": round(ms / 1000, 1) for name, ms in waits.items()},
         **{

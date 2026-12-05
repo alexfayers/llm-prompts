@@ -58,6 +58,7 @@ FEATURE_EXTENSIONS = ("test-output-fold",)
 FORK_MODE = "warm-fork"
 FORK_SUMMARY_MODE = "warm-fork-summary"
 FEATURE_OFF_ENV = {
+    "context-dedupe": {"CONTEXT_DEDUPE": "off"},
     "context-fold": {"CONTEXT_FOLD": "off"},
     "delegate-checkpoint-nudge": {"PI_CONTEXT_CHECKPOINT_NUDGE": "off"},
 }
@@ -108,9 +109,8 @@ def _add_usage(
     """Add the tokens of ``call_usage`` to ``totals`` and return ``cost_usd`` plus its cost."""
     for i, key in enumerate(USAGE_KEYS):
         totals[i] += count(call_usage, key)
-    if (total := _cost(call_usage)) is not None:
-        return (cost_usd or 0.0) + total
-    return cost_usd
+    total = _cost(call_usage)
+    return cost_usd if total is None else (cost_usd or 0.0) + total
 
 
 def with_user_usage(trace: Trace, path: Path) -> Trace:

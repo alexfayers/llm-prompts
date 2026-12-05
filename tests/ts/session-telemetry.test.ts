@@ -3,7 +3,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "n
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
-import { loadExtension, useEnv } from "./helpers.ts";
+import { loadExtension, makeEvents, useEnv } from "./helpers.ts";
 
 const spawned: { command: string; args: string[]; options: Record<string, unknown>; unref: boolean }[] = [];
 function spawn(command: string, args: string[], options: Record<string, unknown>) {
@@ -15,7 +15,7 @@ function spawn(command: string, args: string[], options: Record<string, unknown>
 const home = mkdtempSync(path.join(os.tmpdir(), "spool-"));
 const spoolDir = path.join(home, "telemetry-spool");
 writeFileSync(path.join(home, "telemetry-spool.json"), JSON.stringify({ dir: spoolDir }));
-const load = () => loadExtension("session-telemetry", { agentDir: home, mocks: { "node:child_process": { spawn } } });
+const load = (events?: ReturnType<typeof makeEvents>) => loadExtension("session-telemetry", { agentDir: home, mocks: { "node:child_process": { spawn } }, ...(events && { pi: { events } }) });
 const ext = await load();
 after(() => rmSync(home, { recursive: true }));
 useEnv({ PI_CONTEXT_ROLE: "writer", PI_CONTEXT_FORK_MODE: "cold" });
@@ -49,8 +49,19 @@ test("a session sends its totals once at its end, across a reload, and a session
 	const [{ kind, at, uuid, stats: spooledStats }] = spooled();
 	assert.deepEqual([kind, typeof at, typeof uuid], ["pi-stats", "number", "string"]);
 	const { wallMs, inferenceMs, commandMs, userMs, ...stats } = spooledStats;
-	assert.deepEqual(stats, { role: "writer", forkMode: "cold", model: "acme/claude-opus-4-1", calls: 2, cost: 0.5, context: 6000, peak: 4000, cacheRead: 4000, compactions: 1 });
+	assert.deepEqual(stats, { role: "writer", forkMode: "cold", model: "acme/claude-opus-4-1", calls: 2, cost: 0.5, context: 6000, peak: 4000, cacheRead: 4000, compactions: 1, dedupeChars: 0 });
 	assert.ok(wallMs >= inferenceMs + commandMs + userMs);
+});
+
+test("a session's totals hold the chars context-dedupe reported saving in its runs", async () => {
+	const events = makeEvents();
+	const session = await load(events);
+	await session.fire("session_start", { reason: "startup" });
+	await session.fire("message_end", reply(usage(1000, 0, 0, 0.1)));
+	events.emit("context-dedupe:saved", { chars: 300, mode: "dry" });
+	events.emit("context-dedupe:saved", { chars: 200, mode: "dry" });
+	await session.fire("session_shutdown", { reason: "quit" });
+	assert.equal(spooled().at(-1).stats.dedupeChars, 500);
 });
 
 test("a reload keeps totals that an older version stored without the PR call set", async () => {

@@ -1204,7 +1204,7 @@ def test_a_pi_session_sends_only_its_numbers_role_tier_and_version(
         *("inference_s", "command_wait_s", "user_wait_s"),
         *("inference_share", "command_wait_share", "user_wait_share"),
         *("llm_prompts", "cline_hooks", "mcp_memory"),
-        *("os", "python", "schema"),
+        *("os", "python", "schema", "dedupe_saved_chars"),
     }
     assert properties["role"] == (role if role != "acme-team-role" else "other")
     assert properties["model_tier"] == tier

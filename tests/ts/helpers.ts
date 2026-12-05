@@ -131,11 +131,11 @@ function makePi(state: Partial<FakePi>, flags: Record<string, boolean | string> 
 		activeTools: [],
 		allTools: [],
 		commandNames: [],
-		...state,
 		events: {
 			emit: (event: string, payload: unknown) => pi.emitted.push([event, structuredClone(payload)]),
 			on: () => () => {},
 		},
+		...state,
 		on: (event: string, handler: Handler) => void (pi.handlers[event] ??= []).push(handler),
 		registerTool: (tool: Tool) => void (pi.tools[tool.name] = tool),
 		registerCommand: (name: string, command: Command) => void (pi.commands[name] = command),
