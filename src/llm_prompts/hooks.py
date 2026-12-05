@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import difflib
 import fcntl
 import json
 import logging
@@ -749,6 +748,8 @@ class AutoReinstallPlugin(HooksPlugin):
         current_violations = {
             (v.metric, v.target, v.dest_name): v for v in current_result.violations
         }
+        import difflib
+
         matcher = difflib.SequenceMatcher(
             None,
             current_content.splitlines(),
