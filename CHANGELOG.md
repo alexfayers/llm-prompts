@@ -9,168 +9,298 @@
 
 ### Features
 
-* **afk:** make the lead fill free fork slots with open work ([#1409](https://github.com/fayers-ai/prompts/issues/1409)) ([9edba0b](https://github.com/fayers-ai/prompts/commit/9edba0b473fd460df51b23fd211200e2dc2271c4))
-* **afk:** stay in AFK mode until the user says they are back ([#1361](https://github.com/fayers-ai/prompts/issues/1361)) ([9eb1e6a](https://github.com/fayers-ai/prompts/commit/9eb1e6a1b794c50939878d7582a27e3400e4801c))
-* **afk:** track AFK state in a file and scale parallel limits ([#1493](https://github.com/fayers-ai/prompts/issues/1493)) ([882f0c1](https://github.com/fayers-ai/prompts/commit/882f0c14f9d22f13bf3e7d367bf99fafb45cbf88))
-* **agents:** add coordinator model variants and low/mid/deep brain-level aliases ([#1512](https://github.com/fayers-ai/prompts/issues/1512)) ([8b1ed64](https://github.com/fayers-ai/prompts/commit/8b1ed640370ff0253887ac1e56e90e394317172d))
-* **check:** lint prompt prose against the wording rules ([#1406](https://github.com/fayers-ai/prompts/issues/1406)) ([1e763ef](https://github.com/fayers-ai/prompts/commit/1e763ef01f3c9d0da36184632ab35afa7513778a))
-* **check:** lint wrapped and repeated sentences ([#1412](https://github.com/fayers-ai/prompts/issues/1412)) ([baa7020](https://github.com/fayers-ai/prompts/commit/baa70208d7962a8c5516764e7738c51b466b788f))
-* **checkpoint:** show a fold collapsed and keep only the newest summary ([#1397](https://github.com/fayers-ai/prompts/issues/1397)) ([108e3b1](https://github.com/fayers-ai/prompts/commit/108e3b1b6af86ba8258075b766b6b5d5ee1509e9))
-* **claude-code:** add rules for Claude Code's Code Mode ([#1468](https://github.com/fayers-ai/prompts/issues/1468)) ([c736f7a](https://github.com/fayers-ai/prompts/commit/c736f7a4062984fc2a4bc886ba2bd4e1697838de))
-* **claude:** add a consult tool to the fai mod ([#1437](https://github.com/fayers-ai/prompts/issues/1437)) ([2c7cab4](https://github.com/fayers-ai/prompts/commit/2c7cab4c0a7d7c1371c91919719fc3cf81767193))
-* **claude:** add a fai mods plugin behind the claude.mods setting ([#1415](https://github.com/fayers-ai/prompts/issues/1415)) ([9eb5045](https://github.com/fayers-ai/prompts/commit/9eb50452e7fc265b8c784d0fad6b064f08b3dca2))
-* **claude:** add a state command to the fai mod ([#1510](https://github.com/fayers-ai/prompts/issues/1510)) ([eb9c9a7](https://github.com/fayers-ai/prompts/commit/eb9c9a7b4fe374ce0b91421a03b0e8da1d1eb864))
-* **claude:** add an asks command to the fai mod ([#1431](https://github.com/fayers-ai/prompts/issues/1431)) ([cb84461](https://github.com/fayers-ai/prompts/commit/cb84461514a7263ed7f672f762db666b0c87498a))
-* **claude:** keep the no-yap mode in the fai mod ([#1429](https://github.com/fayers-ai/prompts/issues/1429)) ([1dfcb4e](https://github.com/fayers-ai/prompts/commit/1dfcb4e861f9a73733c61aaa0d63f9c53f28d0d0))
-* **codemode:** reject MCP calls whose result has isError ([#1385](https://github.com/fayers-ai/prompts/issues/1385)) ([5470ddc](https://github.com/fayers-ai/prompts/commit/5470ddc195319b33bc879c45ef8e572ade4475b0))
-* **contribute:** count a branch as landed when a main commit once held its content ([#1378](https://github.com/fayers-ai/prompts/issues/1378)) ([e01e1c1](https://github.com/fayers-ai/prompts/commit/e01e1c1ef668e34ee6179a109e1f5d531935240d))
-* **contribute:** request a Copilot review when marking a PR ready ([#1402](https://github.com/fayers-ai/prompts/issues/1402)) ([45e5e37](https://github.com/fayers-ai/prompts/commit/45e5e37d6ed9356b566134781b6612de46d7c1d5))
 * delete landed branches and leftover refs ([#1372](https://github.com/fayers-ai/prompts/issues/1372)) ([78f5ca9](https://github.com/fayers-ai/prompts/commit/78f5ca93a57e84cc7606ef1d630773d6fa69b636))
-* **fork:** colour each outcome in the collapsed fork results view ([#1408](https://github.com/fayers-ai/prompts/issues/1408)) ([af3530f](https://github.com/fayers-ai/prompts/commit/af3530fd01e9759ef675a4118150039a7aa225a2))
-* **fork:** pick a cold worker's model and role from an agent type ([#1395](https://github.com/fayers-ai/prompts/issues/1395)) ([5c1e3b8](https://github.com/fayers-ai/prompts/commit/5c1e3b87c6579384d1fc7ebaf338aee33858d9f2))
-* **fork:** upgrade a finished reader to a writer with fork_resume role writer ([#1386](https://github.com/fayers-ai/prompts/issues/1386)) ([6920398](https://github.com/fayers-ai/prompts/commit/69203987a0a23e108398b2afa9727c5c9cc935f1))
-* **guards:** block banned wording in commit, PR and issue text ([#1436](https://github.com/fayers-ai/prompts/issues/1436)) ([95a61f6](https://github.com/fayers-ai/prompts/commit/95a61f69d33de765177f9a4c1651df747551333f))
-* **guards:** block git push while the agent gate finds quality problems ([#1439](https://github.com/fayers-ai/prompts/issues/1439)) ([dfae1f8](https://github.com/fayers-ai/prompts/commit/dfae1f8dcfb2df2319135b287324920258accc61))
-* **guards:** block git stash in linked worktrees ([#1517](https://github.com/fayers-ai/prompts/issues/1517)) ([a77c597](https://github.com/fayers-ai/prompts/commit/a77c59765d2ea5a864835d22853c1c464b16dc1d))
-* **guards:** block partial reads of skill and rule files ([#1462](https://github.com/fayers-ai/prompts/issues/1462)) ([79df319](https://github.com/fayers-ai/prompts/commit/79df3194723a8a3fa4e8a7c50b7112518ba7d700))
-* **guards:** detect Gradle wrapper test runs ([#1376](https://github.com/fayers-ai/prompts/issues/1376)) ([734483d](https://github.com/fayers-ai/prompts/commit/734483db69a565b1232b6f1ac5049ccbfde8c0f0))
-* **guards:** flag long files, duplicated code and test-heavy changes ([#1433](https://github.com/fayers-ai/prompts/issues/1433)) ([92aa33a](https://github.com/fayers-ai/prompts/commit/92aa33aa6874c62c10dcc2625ba65ab868408a89))
-* **guards:** note code-quality findings after a file edit ([#1434](https://github.com/fayers-ai/prompts/issues/1434)) ([02e3a99](https://github.com/fayers-ai/prompts/commit/02e3a994d8f6785d5a79d129908dcc29f9eb7a49))
-* **guards:** run the repo's eslint config on changed JS and TS files ([#1428](https://github.com/fayers-ai/prompts/issues/1428)) ([dc05c11](https://github.com/fayers-ai/prompts/commit/dc05c11df963ed1b219008b99926e041e31d6516))
-* **guards:** run the repo's ruff config on changed Python files ([#1425](https://github.com/fayers-ai/prompts/issues/1425)) ([192b087](https://github.com/fayers-ai/prompts/commit/192b08786a3848dab14724b0f9f7d7ea13c28100))
-* **guards:** skip test tools that are missing and detect more test setups ([#1369](https://github.com/fayers-ai/prompts/issues/1369)) ([db0b40b](https://github.com/fayers-ai/prompts/commit/db0b40b65db49334df6fd51307b92da5e9f67a12))
-* **pi-context:** add a fork picker and live transcript view ([#1405](https://github.com/fayers-ai/prompts/issues/1405)) ([48b8a50](https://github.com/fayers-ai/prompts/commit/48b8a50ad182a04945d730433f75857f7d199f7d))
-* **pi-context:** let a writer continue a branch that exists on origin ([#1531](https://github.com/fayers-ai/prompts/issues/1531)) ([52100aa](https://github.com/fayers-ai/prompts/commit/52100aad2f8ea58512fdf3b3c41401aba009a812))
-* **pi-context:** name the PR's writer fork in a reviewer's done message ([#1508](https://github.com/fayers-ai/prompts/issues/1508)) ([c493028](https://github.com/fayers-ai/prompts/commit/c49302805e1997555e4e15540dae95164e88f323))
-* **pi-context:** start queued forks in order of their cache deadline ([#1509](https://github.com/fayers-ai/prompts/issues/1509)) ([1c5db20](https://github.com/fayers-ai/prompts/commit/1c5db20c754a8184f4f8653474bca12e60fb5133))
-* **pi-context:** steer a fork from its transcript view ([#1410](https://github.com/fayers-ai/prompts/issues/1410)) ([f86167c](https://github.com/fayers-ai/prompts/commit/f86167c017b082f1fc03701d12298ebf9735da3f))
-* **pi-context:** stream a live fork's message in its transcript view ([#1414](https://github.com/fayers-ai/prompts/issues/1414)) ([fae83bb](https://github.com/fayers-ai/prompts/commit/fae83bb3135567393d75616f42ab01f769152910))
-* **pi:** add a restart tool that resumes the session in the same Herdr pane ([#1375](https://github.com/fayers-ai/prompts/issues/1375)) ([a3096cf](https://github.com/fayers-ai/prompts/commit/a3096cfffdfc3ee662552df3fda8c819e6dde54e))
-* **pi:** add a setting to keep Claude plugin skills out of pi ([#1465](https://github.com/fayers-ai/prompts/issues/1465)) ([b746228](https://github.com/fayers-ai/prompts/commit/b74622895c3bb70d1b8511f0a468c539eb94f43b))
-* **pi:** add maintenance mode and flag doing asks with no live fork ([#1492](https://github.com/fayers-ai/prompts/issues/1492)) ([d20bc70](https://github.com/fayers-ai/prompts/commit/d20bc70aef3d61ce8bde205c3de96382ad35c0ad))
-* **pi:** adopt newer pi markdown and settings features ([#1449](https://github.com/fayers-ai/prompts/issues/1449)) ([5011a9c](https://github.com/fayers-ai/prompts/commit/5011a9cb8615c80372c1e697b7c1a1f1a1e5633d))
-* **pi:** dedupe repeated context into receipts ([#1486](https://github.com/fayers-ai/prompts/issues/1486)) ([64c1243](https://github.com/fayers-ai/prompts/commit/64c1243b2556d85c8e91aba36a4f7113c165bcfc))
-* **pi:** flag stale asks outside maintenance mode ([#1513](https://github.com/fayers-ai/prompts/issues/1513)) ([dcf6a9c](https://github.com/fayers-ai/prompts/commit/dcf6a9c4c08e6a221aaa9127718733ec6e003786))
-* **pi:** lay out the asks and work widgets as labelled, wrapped rows ([#1456](https://github.com/fayers-ai/prompts/issues/1456)) ([959e361](https://github.com/fayers-ai/prompts/commit/959e361956548624d8f10601e1b00d467d907b13))
-* **pi:** link a fork to the work ask it staffs ([#1527](https://github.com/fayers-ai/prompts/issues/1527)) ([f3951a9](https://github.com/fayers-ai/prompts/commit/f3951a9b16568f7940b294cae566c1efbb0f7068))
-* **pi:** make checkpoint advice rewind-only and add built-in rewind targets ([#1370](https://github.com/fayers-ai/prompts/issues/1370)) ([c4660b6](https://github.com/fayers-ai/prompts/commit/c4660b6aace4441f35d1e1fa8dac127c0b209ef1))
-* **pi:** name a fork in a check-in each time its turns pass a limit ([#1551](https://github.com/fayers-ai/prompts/issues/1551)) ([fc14f92](https://github.com/fayers-ai/prompts/commit/fc14f92715cf64cd70a99f6a7863bc345717d2a7))
-* **pi:** refuse a checkpoint summary longer than the steps it folds ([#1524](https://github.com/fayers-ai/prompts/issues/1524)) ([8381472](https://github.com/fayers-ai/prompts/commit/8381472afa0e1ada3b3480b9dd3848817f5c0cce))
-* **pi:** reorder queued asks with work move ([#1453](https://github.com/fayers-ai/prompts/issues/1453)) ([4daed05](https://github.com/fayers-ai/prompts/commit/4daed05488ec1ecda169514d8606795fca3adf73))
-* **pi:** restart pi with the args of its own resume command ([#1522](https://github.com/fayers-ai/prompts/issues/1522)) ([d1da2ea](https://github.com/fayers-ai/prompts/commit/d1da2eab7c953c8b7b5e89279ade2b9031ebece4))
-* **pi:** resume lost forks after any reload or restart ([#1388](https://github.com/fayers-ai/prompts/issues/1388)) ([4ccea17](https://github.com/fayers-ai/prompts/commit/4ccea170cd5ed90ad0c2e20abe387812283360b8))
-* **pi:** send an /answer reply as a steer, not a follow-up ([#1519](https://github.com/fayers-ai/prompts/issues/1519)) ([6ec8770](https://github.com/fayers-ai/prompts/commit/6ec8770914177b9e6efd08be8897579f300537db))
-* **pi:** show a fork's agent type in the fork views ([#1458](https://github.com/fayers-ai/prompts/issues/1458)) ([8fc27ad](https://github.com/fayers-ai/prompts/commit/8fc27ad68d2cb23e9b278b968582fe790e7d5be7))
-* **pi:** show the live token total and shorten the context-total footer ([#1530](https://github.com/fayers-ai/prompts/issues/1530)) ([0477b3e](https://github.com/fayers-ai/prompts/commit/0477b3eb6528f5bcde113cf62f1227c52e5c93a5))
-* **pi:** tell the model when its reply breaks the wording rules ([#1440](https://github.com/fayers-ai/prompts/issues/1440)) ([215953b](https://github.com/fayers-ai/prompts/commit/215953b3920f5276dbe31c390dcbab9e7bd3d8c5))
-* **pi:** tidy the asks and work widget headers and wrapping ([#1476](https://github.com/fayers-ai/prompts/issues/1476)) ([80b817d](https://github.com/fayers-ai/prompts/commit/80b817dbb8a04d0f944b934b72bcc421fa90e412))
-* **quality:** decide per repo whether code-quality checks run ([#1411](https://github.com/fayers-ai/prompts/issues/1411)) ([f379873](https://github.com/fayers-ai/prompts/commit/f379873908033536ddb568dc1d9b4017068a2852))
-* **quality:** flag new files in folders over the file limit ([#1518](https://github.com/fayers-ai/prompts/issues/1518)) ([7e7a4e9](https://github.com/fayers-ai/prompts/commit/7e7a4e9739cb3bfcfcfb84a44f3073fa0eb65d1a))
 * remove the old-path fallbacks and add llm-prompts doctor ([#1381](https://github.com/fayers-ai/prompts/issues/1381)) ([aa0b5a2](https://github.com/fayers-ai/prompts/commit/aa0b5a2c31a27a19a15db928a9c4ab4631d01b64))
-* **render:** load templates from the core and overlay prompt roots ([#1421](https://github.com/fayers-ai/prompts/issues/1421)) ([afeed2f](https://github.com/fayers-ai/prompts/commit/afeed2fd0daf69fae306eb850f66a05d92f794a1))
-* **rules:** compact before a cache break or a long idle wait ([#1382](https://github.com/fayers-ai/prompts/issues/1382)) ([528188c](https://github.com/fayers-ai/prompts/commit/528188c1e85db0887ebcd958aeffefe959f11926))
-* **rules:** make each pinned ask say exactly what it is ([#1448](https://github.com/fayers-ai/prompts/issues/1448)) ([2510628](https://github.com/fayers-ai/prompts/commit/25106280cd2765df860722a0bdc931665cfd7ac7))
-* **settings:** edit settings in a plain keyboard list ([#1452](https://github.com/fayers-ai/prompts/issues/1452)) ([4e02b3c](https://github.com/fayers-ai/prompts/commit/4e02b3c1f9b51d40bb05183cc5ed1d2c33e2fbdf))
-* **settings:** run the settings editor inline without header and footer ([#1491](https://github.com/fayers-ai/prompts/issues/1491)) ([28159a7](https://github.com/fayers-ai/prompts/commit/28159a767a752cea5aad402fcde098e057b51190))
-* **settings:** show settings in collapsible groups with descriptions ([#1368](https://github.com/fayers-ai/prompts/issues/1368)) ([b8b2fb4](https://github.com/fayers-ai/prompts/commit/b8b2fb46710e37026e98d2ec78299f6a55817961))
-* **setup:** accept an index package as a tool source ([#1417](https://github.com/fayers-ai/prompts/issues/1417)) ([43b60c0](https://github.com/fayers-ai/prompts/commit/43b60c0b244ff89bb3d2c67284cf04d95a0e35ae))
-* **skills:** add the code-rules skill ([#1438](https://github.com/fayers-ai/prompts/issues/1438)) ([958704b](https://github.com/fayers-ai/prompts/commit/958704bbca71887ee36d97056b024dbdd1583616))
-* **skills:** set issue fields and file under a parent issue ([#1464](https://github.com/fayers-ai/prompts/issues/1464)) ([43c1b9c](https://github.com/fayers-ai/prompts/commit/43c1b9cfab96f1d5adbea77763b3225da4fdacab))
-* **telemetry:** count PRs opened with gh pr create from any agent ([#1393](https://github.com/fayers-ai/prompts/issues/1393)) ([e00e169](https://github.com/fayers-ai/prompts/commit/e00e1695bfa70cb90ba1c0d5cbfea96d99ae4423))
-* **update:** log blocked and held automatic updates ([#1373](https://github.com/fayers-ai/prompts/issues/1373)) ([0edbf35](https://github.com/fayers-ai/prompts/commit/0edbf359e54bb6d59439bdda78407cd19cf9fff1))
-* **watch:** report ci=cancelled for a cancelled run with no rerun ([#1536](https://github.com/fayers-ai/prompts/issues/1536)) ([9c13bea](https://github.com/fayers-ai/prompts/commit/9c13beade624f83a11e9a9382535bd1b5ac7dfb7))
+
+#### afk
+
+* make the lead fill free fork slots with open work ([#1409](https://github.com/fayers-ai/prompts/issues/1409)) ([9edba0b](https://github.com/fayers-ai/prompts/commit/9edba0b473fd460df51b23fd211200e2dc2271c4))
+* stay in AFK mode until the user says they are back ([#1361](https://github.com/fayers-ai/prompts/issues/1361)) ([9eb1e6a](https://github.com/fayers-ai/prompts/commit/9eb1e6a1b794c50939878d7582a27e3400e4801c))
+* track AFK state in a file and scale parallel limits ([#1493](https://github.com/fayers-ai/prompts/issues/1493)) ([882f0c1](https://github.com/fayers-ai/prompts/commit/882f0c14f9d22f13bf3e7d367bf99fafb45cbf88))
+
+#### agents
+
+* add coordinator model variants and low/mid/deep brain-level aliases ([#1512](https://github.com/fayers-ai/prompts/issues/1512)) ([8b1ed64](https://github.com/fayers-ai/prompts/commit/8b1ed640370ff0253887ac1e56e90e394317172d))
+
+#### check
+
+* lint prompt prose against the wording rules ([#1406](https://github.com/fayers-ai/prompts/issues/1406)) ([1e763ef](https://github.com/fayers-ai/prompts/commit/1e763ef01f3c9d0da36184632ab35afa7513778a))
+* lint wrapped and repeated sentences ([#1412](https://github.com/fayers-ai/prompts/issues/1412)) ([baa7020](https://github.com/fayers-ai/prompts/commit/baa70208d7962a8c5516764e7738c51b466b788f))
+
+#### checkpoint
+
+* show a fold collapsed and keep only the newest summary ([#1397](https://github.com/fayers-ai/prompts/issues/1397)) ([108e3b1](https://github.com/fayers-ai/prompts/commit/108e3b1b6af86ba8258075b766b6b5d5ee1509e9))
+
+#### claude-code
+
+* add rules for Claude Code's Code Mode ([#1468](https://github.com/fayers-ai/prompts/issues/1468)) ([c736f7a](https://github.com/fayers-ai/prompts/commit/c736f7a4062984fc2a4bc886ba2bd4e1697838de))
+
+#### claude
+
+* add a consult tool to the fai mod ([#1437](https://github.com/fayers-ai/prompts/issues/1437)) ([2c7cab4](https://github.com/fayers-ai/prompts/commit/2c7cab4c0a7d7c1371c91919719fc3cf81767193))
+* add a fai mods plugin behind the claude.mods setting ([#1415](https://github.com/fayers-ai/prompts/issues/1415)) ([9eb5045](https://github.com/fayers-ai/prompts/commit/9eb50452e7fc265b8c784d0fad6b064f08b3dca2))
+* add a state command to the fai mod ([#1510](https://github.com/fayers-ai/prompts/issues/1510)) ([eb9c9a7](https://github.com/fayers-ai/prompts/commit/eb9c9a7b4fe374ce0b91421a03b0e8da1d1eb864))
+* add an asks command to the fai mod ([#1431](https://github.com/fayers-ai/prompts/issues/1431)) ([cb84461](https://github.com/fayers-ai/prompts/commit/cb84461514a7263ed7f672f762db666b0c87498a))
+* keep the no-yap mode in the fai mod ([#1429](https://github.com/fayers-ai/prompts/issues/1429)) ([1dfcb4e](https://github.com/fayers-ai/prompts/commit/1dfcb4e861f9a73733c61aaa0d63f9c53f28d0d0))
+
+#### codemode
+
+* reject MCP calls whose result has isError ([#1385](https://github.com/fayers-ai/prompts/issues/1385)) ([5470ddc](https://github.com/fayers-ai/prompts/commit/5470ddc195319b33bc879c45ef8e572ade4475b0))
+
+#### contribute
+
+* count a branch as landed when a main commit once held its content ([#1378](https://github.com/fayers-ai/prompts/issues/1378)) ([e01e1c1](https://github.com/fayers-ai/prompts/commit/e01e1c1ef668e34ee6179a109e1f5d531935240d))
+* request a Copilot review when marking a PR ready ([#1402](https://github.com/fayers-ai/prompts/issues/1402)) ([45e5e37](https://github.com/fayers-ai/prompts/commit/45e5e37d6ed9356b566134781b6612de46d7c1d5))
+
+#### fork
+
+* colour each outcome in the collapsed fork results view ([#1408](https://github.com/fayers-ai/prompts/issues/1408)) ([af3530f](https://github.com/fayers-ai/prompts/commit/af3530fd01e9759ef675a4118150039a7aa225a2))
+* pick a cold worker's model and role from an agent type ([#1395](https://github.com/fayers-ai/prompts/issues/1395)) ([5c1e3b8](https://github.com/fayers-ai/prompts/commit/5c1e3b87c6579384d1fc7ebaf338aee33858d9f2))
+* upgrade a finished reader to a writer with fork_resume role writer ([#1386](https://github.com/fayers-ai/prompts/issues/1386)) ([6920398](https://github.com/fayers-ai/prompts/commit/69203987a0a23e108398b2afa9727c5c9cc935f1))
+
+#### guards
+
+* block banned wording in commit, PR and issue text ([#1436](https://github.com/fayers-ai/prompts/issues/1436)) ([95a61f6](https://github.com/fayers-ai/prompts/commit/95a61f69d33de765177f9a4c1651df747551333f))
+* block git push while the agent gate finds quality problems ([#1439](https://github.com/fayers-ai/prompts/issues/1439)) ([dfae1f8](https://github.com/fayers-ai/prompts/commit/dfae1f8dcfb2df2319135b287324920258accc61))
+* block git stash in linked worktrees ([#1517](https://github.com/fayers-ai/prompts/issues/1517)) ([a77c597](https://github.com/fayers-ai/prompts/commit/a77c59765d2ea5a864835d22853c1c464b16dc1d))
+* block partial reads of skill and rule files ([#1462](https://github.com/fayers-ai/prompts/issues/1462)) ([79df319](https://github.com/fayers-ai/prompts/commit/79df3194723a8a3fa4e8a7c50b7112518ba7d700))
+* detect Gradle wrapper test runs ([#1376](https://github.com/fayers-ai/prompts/issues/1376)) ([734483d](https://github.com/fayers-ai/prompts/commit/734483db69a565b1232b6f1ac5049ccbfde8c0f0))
+* flag long files, duplicated code and test-heavy changes ([#1433](https://github.com/fayers-ai/prompts/issues/1433)) ([92aa33a](https://github.com/fayers-ai/prompts/commit/92aa33aa6874c62c10dcc2625ba65ab868408a89))
+* note code-quality findings after a file edit ([#1434](https://github.com/fayers-ai/prompts/issues/1434)) ([02e3a99](https://github.com/fayers-ai/prompts/commit/02e3a994d8f6785d5a79d129908dcc29f9eb7a49))
+* run the repo's eslint config on changed JS and TS files ([#1428](https://github.com/fayers-ai/prompts/issues/1428)) ([dc05c11](https://github.com/fayers-ai/prompts/commit/dc05c11df963ed1b219008b99926e041e31d6516))
+* run the repo's ruff config on changed Python files ([#1425](https://github.com/fayers-ai/prompts/issues/1425)) ([192b087](https://github.com/fayers-ai/prompts/commit/192b08786a3848dab14724b0f9f7d7ea13c28100))
+* skip test tools that are missing and detect more test setups ([#1369](https://github.com/fayers-ai/prompts/issues/1369)) ([db0b40b](https://github.com/fayers-ai/prompts/commit/db0b40b65db49334df6fd51307b92da5e9f67a12))
+
+#### pi-context
+
+* add a fork picker and live transcript view ([#1405](https://github.com/fayers-ai/prompts/issues/1405)) ([48b8a50](https://github.com/fayers-ai/prompts/commit/48b8a50ad182a04945d730433f75857f7d199f7d))
+* let a writer continue a branch that exists on origin ([#1531](https://github.com/fayers-ai/prompts/issues/1531)) ([52100aa](https://github.com/fayers-ai/prompts/commit/52100aad2f8ea58512fdf3b3c41401aba009a812))
+* name the PR's writer fork in a reviewer's done message ([#1508](https://github.com/fayers-ai/prompts/issues/1508)) ([c493028](https://github.com/fayers-ai/prompts/commit/c49302805e1997555e4e15540dae95164e88f323))
+* start queued forks in order of their cache deadline ([#1509](https://github.com/fayers-ai/prompts/issues/1509)) ([1c5db20](https://github.com/fayers-ai/prompts/commit/1c5db20c754a8184f4f8653474bca12e60fb5133))
+* steer a fork from its transcript view ([#1410](https://github.com/fayers-ai/prompts/issues/1410)) ([f86167c](https://github.com/fayers-ai/prompts/commit/f86167c017b082f1fc03701d12298ebf9735da3f))
+* stream a live fork's message in its transcript view ([#1414](https://github.com/fayers-ai/prompts/issues/1414)) ([fae83bb](https://github.com/fayers-ai/prompts/commit/fae83bb3135567393d75616f42ab01f769152910))
+
+#### pi
+
+* add a restart tool that resumes the session in the same Herdr pane ([#1375](https://github.com/fayers-ai/prompts/issues/1375)) ([a3096cf](https://github.com/fayers-ai/prompts/commit/a3096cfffdfc3ee662552df3fda8c819e6dde54e))
+* add a setting to keep Claude plugin skills out of pi ([#1465](https://github.com/fayers-ai/prompts/issues/1465)) ([b746228](https://github.com/fayers-ai/prompts/commit/b74622895c3bb70d1b8511f0a468c539eb94f43b))
+* add maintenance mode and flag doing asks with no live fork ([#1492](https://github.com/fayers-ai/prompts/issues/1492)) ([d20bc70](https://github.com/fayers-ai/prompts/commit/d20bc70aef3d61ce8bde205c3de96382ad35c0ad))
+* adopt newer pi markdown and settings features ([#1449](https://github.com/fayers-ai/prompts/issues/1449)) ([5011a9c](https://github.com/fayers-ai/prompts/commit/5011a9cb8615c80372c1e697b7c1a1f1a1e5633d))
+* dedupe repeated context into receipts ([#1486](https://github.com/fayers-ai/prompts/issues/1486)) ([64c1243](https://github.com/fayers-ai/prompts/commit/64c1243b2556d85c8e91aba36a4f7113c165bcfc))
+* flag stale asks outside maintenance mode ([#1513](https://github.com/fayers-ai/prompts/issues/1513)) ([dcf6a9c](https://github.com/fayers-ai/prompts/commit/dcf6a9c4c08e6a221aaa9127718733ec6e003786))
+* lay out the asks and work widgets as labelled, wrapped rows ([#1456](https://github.com/fayers-ai/prompts/issues/1456)) ([959e361](https://github.com/fayers-ai/prompts/commit/959e361956548624d8f10601e1b00d467d907b13))
+* link a fork to the work ask it staffs ([#1527](https://github.com/fayers-ai/prompts/issues/1527)) ([f3951a9](https://github.com/fayers-ai/prompts/commit/f3951a9b16568f7940b294cae566c1efbb0f7068))
+* make checkpoint advice rewind-only and add built-in rewind targets ([#1370](https://github.com/fayers-ai/prompts/issues/1370)) ([c4660b6](https://github.com/fayers-ai/prompts/commit/c4660b6aace4441f35d1e1fa8dac127c0b209ef1))
+* name a fork in a check-in each time its turns pass a limit ([#1551](https://github.com/fayers-ai/prompts/issues/1551)) ([fc14f92](https://github.com/fayers-ai/prompts/commit/fc14f92715cf64cd70a99f6a7863bc345717d2a7))
+* refuse a checkpoint summary longer than the steps it folds ([#1524](https://github.com/fayers-ai/prompts/issues/1524)) ([8381472](https://github.com/fayers-ai/prompts/commit/8381472afa0e1ada3b3480b9dd3848817f5c0cce))
+* reorder queued asks with work move ([#1453](https://github.com/fayers-ai/prompts/issues/1453)) ([4daed05](https://github.com/fayers-ai/prompts/commit/4daed05488ec1ecda169514d8606795fca3adf73))
+* restart pi with the args of its own resume command ([#1522](https://github.com/fayers-ai/prompts/issues/1522)) ([d1da2ea](https://github.com/fayers-ai/prompts/commit/d1da2eab7c953c8b7b5e89279ade2b9031ebece4))
+* resume lost forks after any reload or restart ([#1388](https://github.com/fayers-ai/prompts/issues/1388)) ([4ccea17](https://github.com/fayers-ai/prompts/commit/4ccea170cd5ed90ad0c2e20abe387812283360b8))
+* send an /answer reply as a steer, not a follow-up ([#1519](https://github.com/fayers-ai/prompts/issues/1519)) ([6ec8770](https://github.com/fayers-ai/prompts/commit/6ec8770914177b9e6efd08be8897579f300537db))
+* show a fork's agent type in the fork views ([#1458](https://github.com/fayers-ai/prompts/issues/1458)) ([8fc27ad](https://github.com/fayers-ai/prompts/commit/8fc27ad68d2cb23e9b278b968582fe790e7d5be7))
+* show the live token total and shorten the context-total footer ([#1530](https://github.com/fayers-ai/prompts/issues/1530)) ([0477b3e](https://github.com/fayers-ai/prompts/commit/0477b3eb6528f5bcde113cf62f1227c52e5c93a5))
+* tell the model when its reply breaks the wording rules ([#1440](https://github.com/fayers-ai/prompts/issues/1440)) ([215953b](https://github.com/fayers-ai/prompts/commit/215953b3920f5276dbe31c390dcbab9e7bd3d8c5))
+* tidy the asks and work widget headers and wrapping ([#1476](https://github.com/fayers-ai/prompts/issues/1476)) ([80b817d](https://github.com/fayers-ai/prompts/commit/80b817dbb8a04d0f944b934b72bcc421fa90e412))
+
+#### quality
+
+* decide per repo whether code-quality checks run ([#1411](https://github.com/fayers-ai/prompts/issues/1411)) ([f379873](https://github.com/fayers-ai/prompts/commit/f379873908033536ddb568dc1d9b4017068a2852))
+* flag new files in folders over the file limit ([#1518](https://github.com/fayers-ai/prompts/issues/1518)) ([7e7a4e9](https://github.com/fayers-ai/prompts/commit/7e7a4e9739cb3bfcfcfb84a44f3073fa0eb65d1a))
+
+#### render
+
+* load templates from the core and overlay prompt roots ([#1421](https://github.com/fayers-ai/prompts/issues/1421)) ([afeed2f](https://github.com/fayers-ai/prompts/commit/afeed2fd0daf69fae306eb850f66a05d92f794a1))
+
+#### rules
+
+* compact before a cache break or a long idle wait ([#1382](https://github.com/fayers-ai/prompts/issues/1382)) ([528188c](https://github.com/fayers-ai/prompts/commit/528188c1e85db0887ebcd958aeffefe959f11926))
+* make each pinned ask say exactly what it is ([#1448](https://github.com/fayers-ai/prompts/issues/1448)) ([2510628](https://github.com/fayers-ai/prompts/commit/25106280cd2765df860722a0bdc931665cfd7ac7))
+
+#### settings
+
+* edit settings in a plain keyboard list ([#1452](https://github.com/fayers-ai/prompts/issues/1452)) ([4e02b3c](https://github.com/fayers-ai/prompts/commit/4e02b3c1f9b51d40bb05183cc5ed1d2c33e2fbdf))
+* run the settings editor inline without header and footer ([#1491](https://github.com/fayers-ai/prompts/issues/1491)) ([28159a7](https://github.com/fayers-ai/prompts/commit/28159a767a752cea5aad402fcde098e057b51190))
+* show settings in collapsible groups with descriptions ([#1368](https://github.com/fayers-ai/prompts/issues/1368)) ([b8b2fb4](https://github.com/fayers-ai/prompts/commit/b8b2fb46710e37026e98d2ec78299f6a55817961))
+
+#### setup
+
+* accept an index package as a tool source ([#1417](https://github.com/fayers-ai/prompts/issues/1417)) ([43b60c0](https://github.com/fayers-ai/prompts/commit/43b60c0b244ff89bb3d2c67284cf04d95a0e35ae))
+
+#### skills
+
+* add the code-rules skill ([#1438](https://github.com/fayers-ai/prompts/issues/1438)) ([958704b](https://github.com/fayers-ai/prompts/commit/958704bbca71887ee36d97056b024dbdd1583616))
+* set issue fields and file under a parent issue ([#1464](https://github.com/fayers-ai/prompts/issues/1464)) ([43c1b9c](https://github.com/fayers-ai/prompts/commit/43c1b9cfab96f1d5adbea77763b3225da4fdacab))
+
+#### telemetry
+
+* count PRs opened with gh pr create from any agent ([#1393](https://github.com/fayers-ai/prompts/issues/1393)) ([e00e169](https://github.com/fayers-ai/prompts/commit/e00e1695bfa70cb90ba1c0d5cbfea96d99ae4423))
+
+#### update
+
+* log blocked and held automatic updates ([#1373](https://github.com/fayers-ai/prompts/issues/1373)) ([0edbf35](https://github.com/fayers-ai/prompts/commit/0edbf359e54bb6d59439bdda78407cd19cf9fff1))
+
+#### watch
+
+* report ci=cancelled for a cancelled run with no rerun ([#1536](https://github.com/fayers-ai/prompts/issues/1536)) ([9c13bea](https://github.com/fayers-ai/prompts/commit/9c13beade624f83a11e9a9382535bd1b5ac7dfb7))
 
 
 ### Bug Fixes
 
-* **commit-guard:** require no test run for a commit after a git rm of the gate files ([#1403](https://github.com/fayers-ai/prompts/issues/1403)) ([2fc8d66](https://github.com/fayers-ai/prompts/commit/2fc8d66d80bcf9a21079609e5957c35624f6b1f5))
-* **commit-guard:** require no test run on an orphan branch whose index has no gate file ([#1401](https://github.com/fayers-ai/prompts/issues/1401)) ([b9564b3](https://github.com/fayers-ai/prompts/commit/b9564b347cb5186aacddcd7f868b31fe1e2b0ca1))
-* **contribute:** count a PR in the merge queue as auto-merge on ([#1488](https://github.com/fayers-ai/prompts/issues/1488)) ([247e47c](https://github.com/fayers-ai/prompts/commit/247e47c45ab89acb160731c062656d50a14beb46))
-* **contribute:** retry a PR create until GitHub indexes the pushed branch ([#1534](https://github.com/fayers-ai/prompts/issues/1534)) ([0de91a5](https://github.com/fayers-ai/prompts/commit/0de91a5f2aa2ca9881036b54d2d820725e49ac55))
-* **contribute:** say to rebase first when ready is blocked by conflicts ([#1528](https://github.com/fayers-ai/prompts/issues/1528)) ([94d38ac](https://github.com/fayers-ai/prompts/commit/94d38ac98bc3b7f8414811c1abda8655b496669e))
-* **contribute:** stop requesting a Copilot review when marking a PR ready ([#1404](https://github.com/fayers-ai/prompts/issues/1404)) ([ba278c5](https://github.com/fayers-ai/prompts/commit/ba278c53fcf9903db411a6a25682badbc6318540))
-* **guards:** close full-read guard gaps for redirects, rg -L, edits and rule dirs ([#1471](https://github.com/fayers-ai/prompts/issues/1471)) ([5dfb126](https://github.com/fayers-ai/prompts/commit/5dfb126884483507ac11d2ebcf0eec1e2bfb1352))
-* **guards:** compare a renamed long file against its old path ([#1480](https://github.com/fayers-ai/prompts/issues/1480)) ([c12352b](https://github.com/fayers-ai/prompts/commit/c12352b32ada1bb0bb8a7e6f6dbbb0e29ed44335))
-* **guards:** count a test run followed by any echo of its exit status (+2 more) ([#1540](https://github.com/fayers-ai/prompts/issues/1540)) ([c1d7fbf](https://github.com/fayers-ai/prompts/commit/c1d7fbfc896ce9e68040054276aa4604fefdf875))
-* **guards:** count a test run that more steps follow after its echoed exit code ([#1487](https://github.com/fayers-ai/prompts/issues/1487)) ([44d3ab4](https://github.com/fayers-ai/prompts/commit/44d3ab48ce7ee72177b6cc6274cc65d68ee2f545))
-* **guards:** count test runs behind an env prefix or an echoed "name $?" exit code ([#1479](https://github.com/fayers-ai/prompts/issues/1479)) ([f4d2e0b](https://github.com/fayers-ai/prompts/commit/f4d2e0b95daa23bf5efeddfe38054070005b83d4))
-* **guards:** flag a long file only when the change grows it ([#1478](https://github.com/fayers-ai/prompts/issues/1478)) ([64a77b7](https://github.com/fayers-ai/prompts/commit/64a77b748d458523172d8c9c3f62972a0ab717d9))
-* **guards:** flag quality findings only where the change adds them ([#1484](https://github.com/fayers-ai/prompts/issues/1484)) ([b29c02f](https://github.com/fayers-ai/prompts/commit/b29c02f3a628ca7daa6cb9368ab2db0322904227))
-* **guards:** match gate files by exact name on case-insensitive filesystems ([#1525](https://github.com/fayers-ai/prompts/issues/1525)) ([d972881](https://github.com/fayers-ai/prompts/commit/d97288115f23431d7cb2ef38923921697c95e4cd))
-* **guards:** skip linguist-generated files in the code-quality limits ([#1533](https://github.com/fayers-ai/prompts/issues/1533)) ([8880dde](https://github.com/fayers-ai/prompts/commit/8880ddecb97b14d3766950400adc0aceb5535991))
-* **guards:** skip the test-ratio check below a source-line floor ([#1535](https://github.com/fayers-ai/prompts/issues/1535)) ([3dcd61f](https://github.com/fayers-ai/prompts/commit/3dcd61fb0cb22cf1bc999442923560a2fc169472))
-* **guards:** stop ShellRules crashing on a 2&gt;&1 redirect ([#1511](https://github.com/fayers-ai/prompts/issues/1511)) ([04b50fd](https://github.com/fayers-ai/prompts/commit/04b50fd52ba4253c470d08a63a1484d0cf86604e))
-* **handoff:** close the skill frontmatter on its own line ([#1497](https://github.com/fayers-ai/prompts/issues/1497)) ([c0863e8](https://github.com/fayers-ai/prompts/commit/c0863e82df907527314f39b095ad8638ef831ceb))
-* **install:** follow a redirected home when PI_CODING_AGENT_DIR names the default pi dir ([#1506](https://github.com/fayers-ai/prompts/issues/1506)) ([43baca7](https://github.com/fayers-ai/prompts/commit/43baca753c9c3c7522b905a9a5f77257d0f0b2ea))
-* **install:** keep and prune skill dirs the manifest lost ([#1499](https://github.com/fayers-ai/prompts/issues/1499)) ([955bd98](https://github.com/fayers-ai/prompts/commit/955bd98c25688ca8ddef8430160d00dc2cf4d70f))
-* **install:** list pi models once and without the hook memory cap ([#1502](https://github.com/fayers-ai/prompts/issues/1502)) ([92e1acc](https://github.com/fayers-ai/prompts/commit/92e1accc6c1ab04481ccadefef8eaede03e6e51f))
-* **install:** point to install --help instead of a hardcoded agent list ([#1416](https://github.com/fayers-ai/prompts/issues/1416)) ([86e3525](https://github.com/fayers-ai/prompts/commit/86e3525c7aa627c002ca958560888908b923bbe6))
-* **just:** refuse pnpm install through a symlinked node_modules ([#1475](https://github.com/fayers-ai/prompts/issues/1475)) ([0fa989f](https://github.com/fayers-ai/prompts/commit/0fa989fbec2067bb2694f441e8fd5db1661c91eb))
-* **pi-context:** count transcript and result_query lookups as inline work ([#1507](https://github.com/fayers-ai/prompts/issues/1507)) ([4104f38](https://github.com/fayers-ai/prompts/commit/4104f38e7b0ee7e097d37ab071abd9714927ae28))
-* **pi-context:** keep a queued stub build's lock fresh ([#1470](https://github.com/fayers-ai/prompts/issues/1470)) ([ad38d97](https://github.com/fayers-ai/prompts/commit/ad38d9769543e7bc4d180c4585f2677adeedf5fb))
-* **pi:** count a codemode script's own calls in the inline-work guard, not the codemode call ([#1544](https://github.com/fayers-ai/prompts/issues/1544)) ([ccaba34](https://github.com/fayers-ai/prompts/commit/ccaba34c531dd43818d3f86eeac2f9f2652cddb9))
-* **pi:** count and label queued forks the same everywhere ([#1472](https://github.com/fayers-ai/prompts/issues/1472)) ([edabc52](https://github.com/fayers-ai/prompts/commit/edabc52ee1c393dd62e88fc1dd352b99df3b147c))
-* **pi:** count team members toward the fork cap ([#1371](https://github.com/fayers-ai/prompts/issues/1371)) ([5a1efb8](https://github.com/fayers-ai/prompts/commit/5a1efb8291bafda944a6d3238818916b65d27d4a))
-* **pi:** delete a landed fork branch whose commits the base or remote holds ([#1504](https://github.com/fayers-ai/prompts/issues/1504)) ([48dbf0c](https://github.com/fayers-ai/prompts/commit/48dbf0ce9990610df220d74f053d497f0b02c348))
-* **pi:** drop the agent type when a fork becomes a writer ([#1467](https://github.com/fayers-ai/prompts/issues/1467)) ([3266b3a](https://github.com/fayers-ai/prompts/commit/3266b3abe93dcc08e55c2f4c289afc261aa58308))
-* **pi:** keep mouse clicks and wheel working under Herdr ([#1505](https://github.com/fayers-ai/prompts/issues/1505)) ([6f8b8eb](https://github.com/fayers-ai/prompts/commit/6f8b8eb768d392a16abfeb843f2f4da074af51cc))
-* **pi:** keep mouse tracking to button motion under Herdr ([#1443](https://github.com/fayers-ai/prompts/issues/1443)) ([ef93396](https://github.com/fayers-ai/prompts/commit/ef93396008e7eab1631d8172bf29eff74324176a))
-* **pi:** let a click expand a checkpoint fold ([#1450](https://github.com/fayers-ai/prompts/issues/1450)) ([371ddaa](https://github.com/fayers-ai/prompts/commit/371ddaad74ba66a38b13fa24a8043bb750d0a09b))
-* **pi:** let a warm fork read main's prompt cache when it lacks some of main's tools ([#1466](https://github.com/fayers-ai/prompts/issues/1466)) ([c0c3268](https://github.com/fayers-ai/prompts/commit/c0c326870e4f8d4882a9253978f5ef3b529fae66))
-* **pi:** let pane-reaper see branches landed by a rebased squash or an older pull request ([#1463](https://github.com/fayers-ai/prompts/issues/1463)) ([b753a05](https://github.com/fayers-ai/prompts/commit/b753a05908c8b9e35b4101765a2554b419a64fb4))
-* **pi:** let reader forks call sleep ([#1500](https://github.com/fayers-ai/prompts/issues/1500)) ([41e1100](https://github.com/fayers-ai/prompts/commit/41e11009d8d0cff2a8d282b1e8dc8f0537869e5b))
-* **pi:** make fork counts and receipts match what forks do ([#1481](https://github.com/fayers-ai/prompts/issues/1481)) ([5d4080b](https://github.com/fayers-ai/prompts/commit/5d4080b15e1906d7f16f3cf6269d92dcd2d65a53))
-* **pi:** name each task's memory project in compact_now summaries ([#1547](https://github.com/fayers-ai/prompts/issues/1547)) ([bd51179](https://github.com/fayers-ai/prompts/commit/bd51179a2e9baa815277223655dd7ca9cbf70f1d))
-* **pi:** resume a fork over the context limit cold on a summary of its session ([#1549](https://github.com/fayers-ai/prompts/issues/1549)) ([26ea421](https://github.com/fayers-ai/prompts/commit/26ea42177dd7c6feab12ae646204c093ffc56c3c))
-* **pi:** save only changed run fields and cache session name and branch reads ([#1501](https://github.com/fayers-ai/prompts/issues/1501)) ([c33ceaa](https://github.com/fayers-ai/prompts/commit/c33ceaa0dbdc7da37b951f144e505b7b6e8bbfee))
-* **pi:** send each fork result line to main once ([#1548](https://github.com/fayers-ai/prompts/issues/1548)) ([30207a4](https://github.com/fayers-ai/prompts/commit/30207a45cc3aa83feeaf436cf8c97eeb4005117e))
-* **pi:** start a writer in a free directory and reuse a kept branch the base contains ([#1532](https://github.com/fayers-ai/prompts/issues/1532)) ([4c862ed](https://github.com/fayers-ai/prompts/commit/4c862ed38f54ed5405766ddbe499980baba58fd5))
-* **pi:** stop background forks from lagging the main session UI ([#1364](https://github.com/fayers-ai/prompts/issues/1364)) ([fb34612](https://github.com/fayers-ai/prompts/commit/fb346123afb9da0d61ed70643e4b1c87c683a7ef))
-* **pi:** stop pane-reaper removing worktrees on weak or stacked evidence ([#1473](https://github.com/fayers-ai/prompts/issues/1473)) ([72b8280](https://github.com/fayers-ai/prompts/commit/72b8280e5a5e4d2f1fd391a112b8960e965ebeab))
-* **quality:** count a long Python file as grown only when it gains non-import statements ([#1526](https://github.com/fayers-ai/prompts/issues/1526)) ([0672705](https://github.com/fayers-ai/prompts/commit/0672705714fa9a756701a15f6c07628b2c0b4ad6))
-* **quality:** name the grown size in the long-file message ([#1550](https://github.com/fayers-ai/prompts/issues/1550)) ([0d2e626](https://github.com/fayers-ai/prompts/commit/0d2e626b8ca1287875b8691220b5e05d7ae0b419))
-* **quality:** skip duplicate check without pylint, fail ascii check on git errors ([#1469](https://github.com/fayers-ai/prompts/issues/1469)) ([6c7d4a0](https://github.com/fayers-ai/prompts/commit/6c7d4a08da20cb33b9e5cbb7ad57f92fae63c0bc))
-* **retrospective:** drop the renamed tool-failure note from error texts ([#1392](https://github.com/fayers-ai/prompts/issues/1392)) ([2ddf96b](https://github.com/fayers-ai/prompts/commit/2ddf96b1fd4fe248b83080b1e5bea52f99f81fad))
-* **setup:** reinstall only git dependencies a tool needs at runtime ([#1383](https://github.com/fayers-ai/prompts/issues/1383)) ([6ad1495](https://github.com/fayers-ai/prompts/commit/6ad1495113e7fe81036977069197b42483be18e5))
-* **skills:** compress the issue rules under pi's collection size ([#1477](https://github.com/fayers-ai/prompts/issues/1477)) ([b366edf](https://github.com/fayers-ai/prompts/commit/b366edf9ccf61a0daa881b15604cedbdaae39d4b))
-* **sync:** label a reviewed PR before marking it ready ([#1420](https://github.com/fayers-ai/prompts/issues/1420)) ([c7e589f](https://github.com/fayers-ai/prompts/commit/c7e589f0e6855bd3f9d9220163fcc8d975a6123c))
-* **sync:** label a reviewed PR that sync adopts ([#1422](https://github.com/fayers-ai/prompts/issues/1422)) ([1ae716b](https://github.com/fayers-ai/prompts/commit/1ae716bafe111bc01753a9e587e140ee53d6ec27))
-* **telemetry:** link events to their install's PostHog person ([#1441](https://github.com/fayers-ai/prompts/issues/1441)) ([cb50c09](https://github.com/fayers-ai/prompts/commit/cb50c0971c31b51b04e1d5cc59b17d4326e09805))
-* **telemetry:** stop sending unknown or other for known values ([#1396](https://github.com/fayers-ai/prompts/issues/1396)) ([67957a3](https://github.com/fayers-ai/prompts/commit/67957a3abad18ea67c7e758c86fbff11f7947708))
-* **tests:** keep tests independent of the caller's hook server and clock ([#1454](https://github.com/fayers-ai/prompts/issues/1454)) ([221321d](https://github.com/fayers-ai/prompts/commit/221321d619fd30dcea9461d7bd8eeeec9d83793b))
-* **tests:** remove test temp dirs and fail the run when one is left ([#1474](https://github.com/fayers-ai/prompts/issues/1474)) ([cb3ad37](https://github.com/fayers-ai/prompts/commit/cb3ad377c426b1d9bcc2e89dd42844dca84839d5))
-* **tests:** stop the quality-limits tests failing when a second passes after the commit ([#1503](https://github.com/fayers-ai/prompts/issues/1503)) ([c776dbe](https://github.com/fayers-ai/prompts/commit/c776dbef8a48f95c2ea455e060af4a0b39979ee9))
-* **update:** reinstall a directory pi extension with update --only ([#1394](https://github.com/fayers-ai/prompts/issues/1394)) ([f54d34b](https://github.com/fayers-ai/prompts/commit/f54d34b6ae7a2c831175d1828a28aebd69bfc475))
-* **update:** save a local commit on a branch when its reworded squash merge landed ([#1366](https://github.com/fayers-ai/prompts/issues/1366)) ([22877f5](https://github.com/fayers-ai/prompts/commit/22877f54ed4dc7020a9835ab0ba429493e6e8458))
-* **update:** warn when the mcp-memory restart fails or hangs ([#1362](https://github.com/fayers-ai/prompts/issues/1362)) ([f1bf266](https://github.com/fayers-ai/prompts/commit/f1bf266684129a3d7eeeb9ac60ae110b1d206701))
-* **watch:** count Copilot review comments in the gh-pr comments field ([#1399](https://github.com/fayers-ai/prompts/issues/1399)) ([92b2d86](https://github.com/fayers-ai/prompts/commit/92b2d862d9f8de279ee541834ea29895d99f4d22))
-* **watch:** leave dependency-dashboard issues out of gh-issue discovery ([#1538](https://github.com/fayers-ai/prompts/issues/1538)) ([5fa5492](https://github.com/fayers-ai/prompts/commit/5fa54921a0a45be660a2479834a760c006bd9b68))
-* **watch:** skip the PR author's review-thread replies in gh-pr comments ([#1451](https://github.com/fayers-ai/prompts/issues/1451)) ([57792cc](https://github.com/fayers-ai/prompts/commit/57792ccfb061cfe8c39a39ca7577bb99566b5b14))
+#### commit-guard
+
+* require no test run for a commit after a git rm of the gate files ([#1403](https://github.com/fayers-ai/prompts/issues/1403)) ([2fc8d66](https://github.com/fayers-ai/prompts/commit/2fc8d66d80bcf9a21079609e5957c35624f6b1f5))
+* require no test run on an orphan branch whose index has no gate file ([#1401](https://github.com/fayers-ai/prompts/issues/1401)) ([b9564b3](https://github.com/fayers-ai/prompts/commit/b9564b347cb5186aacddcd7f868b31fe1e2b0ca1))
+
+#### contribute
+
+* count a PR in the merge queue as auto-merge on ([#1488](https://github.com/fayers-ai/prompts/issues/1488)) ([247e47c](https://github.com/fayers-ai/prompts/commit/247e47c45ab89acb160731c062656d50a14beb46))
+* retry a PR create until GitHub indexes the pushed branch ([#1534](https://github.com/fayers-ai/prompts/issues/1534)) ([0de91a5](https://github.com/fayers-ai/prompts/commit/0de91a5f2aa2ca9881036b54d2d820725e49ac55))
+* say to rebase first when ready is blocked by conflicts ([#1528](https://github.com/fayers-ai/prompts/issues/1528)) ([94d38ac](https://github.com/fayers-ai/prompts/commit/94d38ac98bc3b7f8414811c1abda8655b496669e))
+* stop requesting a Copilot review when marking a PR ready ([#1404](https://github.com/fayers-ai/prompts/issues/1404)) ([ba278c5](https://github.com/fayers-ai/prompts/commit/ba278c53fcf9903db411a6a25682badbc6318540))
+
+#### guards
+
+* close full-read guard gaps for redirects, rg -L, edits and rule dirs ([#1471](https://github.com/fayers-ai/prompts/issues/1471)) ([5dfb126](https://github.com/fayers-ai/prompts/commit/5dfb126884483507ac11d2ebcf0eec1e2bfb1352))
+* compare a renamed long file against its old path ([#1480](https://github.com/fayers-ai/prompts/issues/1480)) ([c12352b](https://github.com/fayers-ai/prompts/commit/c12352b32ada1bb0bb8a7e6f6dbbb0e29ed44335))
+* count a test run followed by any echo of its exit status (+2 more) ([#1540](https://github.com/fayers-ai/prompts/issues/1540)) ([c1d7fbf](https://github.com/fayers-ai/prompts/commit/c1d7fbfc896ce9e68040054276aa4604fefdf875))
+* count a test run that more steps follow after its echoed exit code ([#1487](https://github.com/fayers-ai/prompts/issues/1487)) ([44d3ab4](https://github.com/fayers-ai/prompts/commit/44d3ab48ce7ee72177b6cc6274cc65d68ee2f545))
+* count test runs behind an env prefix or an echoed "name $?" exit code ([#1479](https://github.com/fayers-ai/prompts/issues/1479)) ([f4d2e0b](https://github.com/fayers-ai/prompts/commit/f4d2e0b95daa23bf5efeddfe38054070005b83d4))
+* flag a long file only when the change grows it ([#1478](https://github.com/fayers-ai/prompts/issues/1478)) ([64a77b7](https://github.com/fayers-ai/prompts/commit/64a77b748d458523172d8c9c3f62972a0ab717d9))
+* flag quality findings only where the change adds them ([#1484](https://github.com/fayers-ai/prompts/issues/1484)) ([b29c02f](https://github.com/fayers-ai/prompts/commit/b29c02f3a628ca7daa6cb9368ab2db0322904227))
+* match gate files by exact name on case-insensitive filesystems ([#1525](https://github.com/fayers-ai/prompts/issues/1525)) ([d972881](https://github.com/fayers-ai/prompts/commit/d97288115f23431d7cb2ef38923921697c95e4cd))
+* skip linguist-generated files in the code-quality limits ([#1533](https://github.com/fayers-ai/prompts/issues/1533)) ([8880dde](https://github.com/fayers-ai/prompts/commit/8880ddecb97b14d3766950400adc0aceb5535991))
+* skip the test-ratio check below a source-line floor ([#1535](https://github.com/fayers-ai/prompts/issues/1535)) ([3dcd61f](https://github.com/fayers-ai/prompts/commit/3dcd61fb0cb22cf1bc999442923560a2fc169472))
+* stop ShellRules crashing on a 2&gt;&1 redirect ([#1511](https://github.com/fayers-ai/prompts/issues/1511)) ([04b50fd](https://github.com/fayers-ai/prompts/commit/04b50fd52ba4253c470d08a63a1484d0cf86604e))
+
+#### handoff
+
+* close the skill frontmatter on its own line ([#1497](https://github.com/fayers-ai/prompts/issues/1497)) ([c0863e8](https://github.com/fayers-ai/prompts/commit/c0863e82df907527314f39b095ad8638ef831ceb))
+
+#### install
+
+* follow a redirected home when PI_CODING_AGENT_DIR names the default pi dir ([#1506](https://github.com/fayers-ai/prompts/issues/1506)) ([43baca7](https://github.com/fayers-ai/prompts/commit/43baca753c9c3c7522b905a9a5f77257d0f0b2ea))
+* keep and prune skill dirs the manifest lost ([#1499](https://github.com/fayers-ai/prompts/issues/1499)) ([955bd98](https://github.com/fayers-ai/prompts/commit/955bd98c25688ca8ddef8430160d00dc2cf4d70f))
+* list pi models once and without the hook memory cap ([#1502](https://github.com/fayers-ai/prompts/issues/1502)) ([92e1acc](https://github.com/fayers-ai/prompts/commit/92e1accc6c1ab04481ccadefef8eaede03e6e51f))
+* point to install --help instead of a hardcoded agent list ([#1416](https://github.com/fayers-ai/prompts/issues/1416)) ([86e3525](https://github.com/fayers-ai/prompts/commit/86e3525c7aa627c002ca958560888908b923bbe6))
+
+#### just
+
+* refuse pnpm install through a symlinked node_modules ([#1475](https://github.com/fayers-ai/prompts/issues/1475)) ([0fa989f](https://github.com/fayers-ai/prompts/commit/0fa989fbec2067bb2694f441e8fd5db1661c91eb))
+
+#### pi-context
+
+* count transcript and result_query lookups as inline work ([#1507](https://github.com/fayers-ai/prompts/issues/1507)) ([4104f38](https://github.com/fayers-ai/prompts/commit/4104f38e7b0ee7e097d37ab071abd9714927ae28))
+* keep a queued stub build's lock fresh ([#1470](https://github.com/fayers-ai/prompts/issues/1470)) ([ad38d97](https://github.com/fayers-ai/prompts/commit/ad38d9769543e7bc4d180c4585f2677adeedf5fb))
+
+#### pi
+
+* count a codemode script's own calls in the inline-work guard, not the codemode call ([#1544](https://github.com/fayers-ai/prompts/issues/1544)) ([ccaba34](https://github.com/fayers-ai/prompts/commit/ccaba34c531dd43818d3f86eeac2f9f2652cddb9))
+* count and label queued forks the same everywhere ([#1472](https://github.com/fayers-ai/prompts/issues/1472)) ([edabc52](https://github.com/fayers-ai/prompts/commit/edabc52ee1c393dd62e88fc1dd352b99df3b147c))
+* count team members toward the fork cap ([#1371](https://github.com/fayers-ai/prompts/issues/1371)) ([5a1efb8](https://github.com/fayers-ai/prompts/commit/5a1efb8291bafda944a6d3238818916b65d27d4a))
+* delete a landed fork branch whose commits the base or remote holds ([#1504](https://github.com/fayers-ai/prompts/issues/1504)) ([48dbf0c](https://github.com/fayers-ai/prompts/commit/48dbf0ce9990610df220d74f053d497f0b02c348))
+* drop the agent type when a fork becomes a writer ([#1467](https://github.com/fayers-ai/prompts/issues/1467)) ([3266b3a](https://github.com/fayers-ai/prompts/commit/3266b3abe93dcc08e55c2f4c289afc261aa58308))
+* keep mouse clicks and wheel working under Herdr ([#1505](https://github.com/fayers-ai/prompts/issues/1505)) ([6f8b8eb](https://github.com/fayers-ai/prompts/commit/6f8b8eb768d392a16abfeb843f2f4da074af51cc))
+* keep mouse tracking to button motion under Herdr ([#1443](https://github.com/fayers-ai/prompts/issues/1443)) ([ef93396](https://github.com/fayers-ai/prompts/commit/ef93396008e7eab1631d8172bf29eff74324176a))
+* let a click expand a checkpoint fold ([#1450](https://github.com/fayers-ai/prompts/issues/1450)) ([371ddaa](https://github.com/fayers-ai/prompts/commit/371ddaad74ba66a38b13fa24a8043bb750d0a09b))
+* let a warm fork read main's prompt cache when it lacks some of main's tools ([#1466](https://github.com/fayers-ai/prompts/issues/1466)) ([c0c3268](https://github.com/fayers-ai/prompts/commit/c0c326870e4f8d4882a9253978f5ef3b529fae66))
+* let pane-reaper see branches landed by a rebased squash or an older pull request ([#1463](https://github.com/fayers-ai/prompts/issues/1463)) ([b753a05](https://github.com/fayers-ai/prompts/commit/b753a05908c8b9e35b4101765a2554b419a64fb4))
+* let reader forks call sleep ([#1500](https://github.com/fayers-ai/prompts/issues/1500)) ([41e1100](https://github.com/fayers-ai/prompts/commit/41e11009d8d0cff2a8d282b1e8dc8f0537869e5b))
+* make fork counts and receipts match what forks do ([#1481](https://github.com/fayers-ai/prompts/issues/1481)) ([5d4080b](https://github.com/fayers-ai/prompts/commit/5d4080b15e1906d7f16f3cf6269d92dcd2d65a53))
+* name each task's memory project in compact_now summaries ([#1547](https://github.com/fayers-ai/prompts/issues/1547)) ([bd51179](https://github.com/fayers-ai/prompts/commit/bd51179a2e9baa815277223655dd7ca9cbf70f1d))
+* resume a fork over the context limit cold on a summary of its session ([#1549](https://github.com/fayers-ai/prompts/issues/1549)) ([26ea421](https://github.com/fayers-ai/prompts/commit/26ea42177dd7c6feab12ae646204c093ffc56c3c))
+* save only changed run fields and cache session name and branch reads ([#1501](https://github.com/fayers-ai/prompts/issues/1501)) ([c33ceaa](https://github.com/fayers-ai/prompts/commit/c33ceaa0dbdc7da37b951f144e505b7b6e8bbfee))
+* send each fork result line to main once ([#1548](https://github.com/fayers-ai/prompts/issues/1548)) ([30207a4](https://github.com/fayers-ai/prompts/commit/30207a45cc3aa83feeaf436cf8c97eeb4005117e))
+* start a writer in a free directory and reuse a kept branch the base contains ([#1532](https://github.com/fayers-ai/prompts/issues/1532)) ([4c862ed](https://github.com/fayers-ai/prompts/commit/4c862ed38f54ed5405766ddbe499980baba58fd5))
+* stop background forks from lagging the main session UI ([#1364](https://github.com/fayers-ai/prompts/issues/1364)) ([fb34612](https://github.com/fayers-ai/prompts/commit/fb346123afb9da0d61ed70643e4b1c87c683a7ef))
+* stop pane-reaper removing worktrees on weak or stacked evidence ([#1473](https://github.com/fayers-ai/prompts/issues/1473)) ([72b8280](https://github.com/fayers-ai/prompts/commit/72b8280e5a5e4d2f1fd391a112b8960e965ebeab))
+
+#### quality
+
+* count a long Python file as grown only when it gains non-import statements ([#1526](https://github.com/fayers-ai/prompts/issues/1526)) ([0672705](https://github.com/fayers-ai/prompts/commit/0672705714fa9a756701a15f6c07628b2c0b4ad6))
+* name the grown size in the long-file message ([#1550](https://github.com/fayers-ai/prompts/issues/1550)) ([0d2e626](https://github.com/fayers-ai/prompts/commit/0d2e626b8ca1287875b8691220b5e05d7ae0b419))
+* skip duplicate check without pylint, fail ascii check on git errors ([#1469](https://github.com/fayers-ai/prompts/issues/1469)) ([6c7d4a0](https://github.com/fayers-ai/prompts/commit/6c7d4a08da20cb33b9e5cbb7ad57f92fae63c0bc))
+
+#### retrospective
+
+* drop the renamed tool-failure note from error texts ([#1392](https://github.com/fayers-ai/prompts/issues/1392)) ([2ddf96b](https://github.com/fayers-ai/prompts/commit/2ddf96b1fd4fe248b83080b1e5bea52f99f81fad))
+
+#### setup
+
+* reinstall only git dependencies a tool needs at runtime ([#1383](https://github.com/fayers-ai/prompts/issues/1383)) ([6ad1495](https://github.com/fayers-ai/prompts/commit/6ad1495113e7fe81036977069197b42483be18e5))
+
+#### skills
+
+* compress the issue rules under pi's collection size ([#1477](https://github.com/fayers-ai/prompts/issues/1477)) ([b366edf](https://github.com/fayers-ai/prompts/commit/b366edf9ccf61a0daa881b15604cedbdaae39d4b))
+
+#### sync
+
+* label a reviewed PR before marking it ready ([#1420](https://github.com/fayers-ai/prompts/issues/1420)) ([c7e589f](https://github.com/fayers-ai/prompts/commit/c7e589f0e6855bd3f9d9220163fcc8d975a6123c))
+* label a reviewed PR that sync adopts ([#1422](https://github.com/fayers-ai/prompts/issues/1422)) ([1ae716b](https://github.com/fayers-ai/prompts/commit/1ae716bafe111bc01753a9e587e140ee53d6ec27))
+
+#### telemetry
+
+* link events to their install's PostHog person ([#1441](https://github.com/fayers-ai/prompts/issues/1441)) ([cb50c09](https://github.com/fayers-ai/prompts/commit/cb50c0971c31b51b04e1d5cc59b17d4326e09805))
+* stop sending unknown or other for known values ([#1396](https://github.com/fayers-ai/prompts/issues/1396)) ([67957a3](https://github.com/fayers-ai/prompts/commit/67957a3abad18ea67c7e758c86fbff11f7947708))
+
+#### tests
+
+* keep tests independent of the caller's hook server and clock ([#1454](https://github.com/fayers-ai/prompts/issues/1454)) ([221321d](https://github.com/fayers-ai/prompts/commit/221321d619fd30dcea9461d7bd8eeeec9d83793b))
+* remove test temp dirs and fail the run when one is left ([#1474](https://github.com/fayers-ai/prompts/issues/1474)) ([cb3ad37](https://github.com/fayers-ai/prompts/commit/cb3ad377c426b1d9bcc2e89dd42844dca84839d5))
+* stop the quality-limits tests failing when a second passes after the commit ([#1503](https://github.com/fayers-ai/prompts/issues/1503)) ([c776dbe](https://github.com/fayers-ai/prompts/commit/c776dbef8a48f95c2ea455e060af4a0b39979ee9))
+
+#### update
+
+* reinstall a directory pi extension with update --only ([#1394](https://github.com/fayers-ai/prompts/issues/1394)) ([f54d34b](https://github.com/fayers-ai/prompts/commit/f54d34b6ae7a2c831175d1828a28aebd69bfc475))
+* save a local commit on a branch when its reworded squash merge landed ([#1366](https://github.com/fayers-ai/prompts/issues/1366)) ([22877f5](https://github.com/fayers-ai/prompts/commit/22877f54ed4dc7020a9835ab0ba429493e6e8458))
+* warn when the mcp-memory restart fails or hangs ([#1362](https://github.com/fayers-ai/prompts/issues/1362)) ([f1bf266](https://github.com/fayers-ai/prompts/commit/f1bf266684129a3d7eeeb9ac60ae110b1d206701))
+
+#### watch
+
+* count Copilot review comments in the gh-pr comments field ([#1399](https://github.com/fayers-ai/prompts/issues/1399)) ([92b2d86](https://github.com/fayers-ai/prompts/commit/92b2d862d9f8de279ee541834ea29895d99f4d22))
+* leave dependency-dashboard issues out of gh-issue discovery ([#1538](https://github.com/fayers-ai/prompts/issues/1538)) ([5fa5492](https://github.com/fayers-ai/prompts/commit/5fa54921a0a45be660a2479834a760c006bd9b68))
+* skip the PR author's review-thread replies in gh-pr comments ([#1451](https://github.com/fayers-ai/prompts/issues/1451)) ([57792cc](https://github.com/fayers-ai/prompts/commit/57792ccfb061cfe8c39a39ca7577bb99566b5b14))
 
 
 ### Performance Improvements
 
-* **hooks:** defer imports only some hook events need ([#1413](https://github.com/fayers-ai/prompts/issues/1413)) ([4e80189](https://github.com/fayers-ai/prompts/commit/4e80189ed7f65f33918fb949139fd84829d5a032))
-* **hooks:** defer the sync module import in the commit guard ([#1423](https://github.com/fayers-ai/prompts/issues/1423)) ([d51c944](https://github.com/fayers-ai/prompts/commit/d51c944c921e33f7664859a77bcb93552cd39168))
-* **hooks:** load the hook plugins without the benchmark, install or jinja2 modules ([#1516](https://github.com/fayers-ai/prompts/issues/1516)) ([22d5f99](https://github.com/fayers-ai/prompts/commit/22d5f99900bae5da2cc52618a9bf170fdd7991a3))
-* **install:** cut Claude Code startup tokens from custom-gated rules and agent variants ([#1457](https://github.com/fayers-ai/prompts/issues/1457)) ([9c12d0c](https://github.com/fayers-ai/prompts/commit/9c12d0c7449ee971e43b922fa4051717ffc47488))
-* **just:** give test runs at most half the host's cores ([#1514](https://github.com/fayers-ai/prompts/issues/1514)) ([7725cc5](https://github.com/fayers-ai/prompts/commit/7725cc5f85641e9dbeb0a2337fa88605811e928e))
-* **just:** run checks at low priority ([#1418](https://github.com/fayers-ai/prompts/issues/1418)) ([7393bef](https://github.com/fayers-ai/prompts/commit/7393bef142c74df84e43ea2e7a910e166055a6f3))
-* **pi:** cache context usage between footer renders ([#1447](https://github.com/fayers-ai/prompts/issues/1447)) ([756d7ba](https://github.com/fayers-ai/prompts/commit/756d7ba213d9b78188c07f6487144486c7bea436))
-* **pi:** reuse the session branch and entries between events ([#1442](https://github.com/fayers-ai/prompts/issues/1442)) ([38158f8](https://github.com/fayers-ai/prompts/commit/38158f89b1caaaaf428bbfa58882b9df91cf9dbc))
-* **pi:** skip repeat git calls for unchanged worktrees in pane-reaper ([#1445](https://github.com/fayers-ai/prompts/issues/1445)) ([9fc0aad](https://github.com/fayers-ai/prompts/commit/9fc0aad274db8cdac36cd6162bd3f1ee3d7a8d58))
-* **prompts:** move hook remedies into the hook messages ([#1498](https://github.com/fayers-ai/prompts/issues/1498)) ([659b245](https://github.com/fayers-ai/prompts/commit/659b245b62259d6180246d8fec51faab477fb861))
-* **prompts:** move the reflection process into a session-end part ([#1521](https://github.com/fayers-ai/prompts/issues/1521)) ([7504f60](https://github.com/fayers-ai/prompts/commit/7504f606f1b0f0e10adc6487158b67bad7688290))
-* **prompts:** move the side-request procedure into a todos skill part ([#1520](https://github.com/fayers-ai/prompts/issues/1520)) ([e07dac6](https://github.com/fayers-ai/prompts/commit/e07dac66f4a6fa2ce663351672716a6a0524588f))
+#### hooks
+
+* defer imports only some hook events need ([#1413](https://github.com/fayers-ai/prompts/issues/1413)) ([4e80189](https://github.com/fayers-ai/prompts/commit/4e80189ed7f65f33918fb949139fd84829d5a032))
+* defer the sync module import in the commit guard ([#1423](https://github.com/fayers-ai/prompts/issues/1423)) ([d51c944](https://github.com/fayers-ai/prompts/commit/d51c944c921e33f7664859a77bcb93552cd39168))
+* load the hook plugins without the benchmark, install or jinja2 modules ([#1516](https://github.com/fayers-ai/prompts/issues/1516)) ([22d5f99](https://github.com/fayers-ai/prompts/commit/22d5f99900bae5da2cc52618a9bf170fdd7991a3))
+
+#### install
+
+* cut Claude Code startup tokens from custom-gated rules and agent variants ([#1457](https://github.com/fayers-ai/prompts/issues/1457)) ([9c12d0c](https://github.com/fayers-ai/prompts/commit/9c12d0c7449ee971e43b922fa4051717ffc47488))
+
+#### just
+
+* give test runs at most half the host's cores ([#1514](https://github.com/fayers-ai/prompts/issues/1514)) ([7725cc5](https://github.com/fayers-ai/prompts/commit/7725cc5f85641e9dbeb0a2337fa88605811e928e))
+* run checks at low priority ([#1418](https://github.com/fayers-ai/prompts/issues/1418)) ([7393bef](https://github.com/fayers-ai/prompts/commit/7393bef142c74df84e43ea2e7a910e166055a6f3))
+
+#### pi
+
+* cache context usage between footer renders ([#1447](https://github.com/fayers-ai/prompts/issues/1447)) ([756d7ba](https://github.com/fayers-ai/prompts/commit/756d7ba213d9b78188c07f6487144486c7bea436))
+* reuse the session branch and entries between events ([#1442](https://github.com/fayers-ai/prompts/issues/1442)) ([38158f8](https://github.com/fayers-ai/prompts/commit/38158f89b1caaaaf428bbfa58882b9df91cf9dbc))
+* skip repeat git calls for unchanged worktrees in pane-reaper ([#1445](https://github.com/fayers-ai/prompts/issues/1445)) ([9fc0aad](https://github.com/fayers-ai/prompts/commit/9fc0aad274db8cdac36cd6162bd3f1ee3d7a8d58))
+
+#### prompts
+
+* move hook remedies into the hook messages ([#1498](https://github.com/fayers-ai/prompts/issues/1498)) ([659b245](https://github.com/fayers-ai/prompts/commit/659b245b62259d6180246d8fec51faab477fb861))
+* move the reflection process into a session-end part ([#1521](https://github.com/fayers-ai/prompts/issues/1521)) ([7504f60](https://github.com/fayers-ai/prompts/commit/7504f606f1b0f0e10adc6487158b67bad7688290))
+* move the side-request procedure into a todos skill part ([#1520](https://github.com/fayers-ai/prompts/issues/1520)) ([e07dac6](https://github.com/fayers-ai/prompts/commit/e07dac66f4a6fa2ce663351672716a6a0524588f))
 
 
 ### Miscellaneous Chores
 
 * check dead code, duplicates, unused TS and non-ascii code ([#1459](https://github.com/fayers-ai/prompts/issues/1459)) ([28e7619](https://github.com/fayers-ai/prompts/commit/28e761900212f8d3088c62bb49d1550a41b18be6))
-* **deps:** group and update pi-coding-agent, pi-ai and pi-tui ([#1363](https://github.com/fayers-ai/prompts/issues/1363)) ([aa51534](https://github.com/fayers-ai/prompts/commit/aa515340eff39add86f46e6a317be3bba88103e5))
-* **deps:** update all non-major dependencies ([#1494](https://github.com/fayers-ai/prompts/issues/1494)) ([5dafb27](https://github.com/fayers-ai/prompts/commit/5dafb27feea4a3bda2a170b3ef5ace590018402e))
 * format the synced shared tool paths test with ruff ([#1390](https://github.com/fayers-ai/prompts/issues/1390)) ([f392654](https://github.com/fayers-ai/prompts/commit/f392654b9372d1f2451d36d14f87477f52931c41))
 * lint unused arguments and commented-out code ([#1461](https://github.com/fayers-ai/prompts/issues/1461)) ([4ca0c58](https://github.com/fayers-ai/prompts/commit/4ca0c5824d9793fbee4c17dc77a172adbb3aa2dd))
+
+#### deps
+
+* group and update pi-coding-agent, pi-ai and pi-tui ([#1363](https://github.com/fayers-ai/prompts/issues/1363)) ([aa51534](https://github.com/fayers-ai/prompts/commit/aa515340eff39add86f46e6a317be3bba88103e5))
+* update all non-major dependencies ([#1494](https://github.com/fayers-ai/prompts/issues/1494)) ([5dafb27](https://github.com/fayers-ai/prompts/commit/5dafb27feea4a3bda2a170b3ef5ace590018402e))
 
 ## [0.17.0](https://github.com/fayers-ai/prompts/compare/v0.16.0...v0.17.0) (2026-12-04)
 
