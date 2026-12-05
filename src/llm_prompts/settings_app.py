@@ -13,9 +13,8 @@ import tomlkit
 from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.binding import Binding, BindingType
-from textual.containers import VerticalScroll
 from textual.screen import Screen
-from textual.widgets import Footer, Input, Static, Tree
+from textual.widgets import Input, Static, Tree
 from textual.widgets.tree import TreeNode
 from tomlkit import TOMLDocument
 from tomlkit.exceptions import TOMLKitError
@@ -326,21 +325,19 @@ class ReviewScreen(Screen[None]):
         ]
 
     def compose(self) -> ComposeResult:
-        with VerticalScroll():
-            yield Static(
-                "\n".join(self._changes) or "No changes.", id="changes", markup=False
-            )
-            yield Static("\n".join(self._errors), id="errors", markup=False)
-            yield Static(
-                "Fix these in the editor to save."
-                if self._blocked
-                else "ctrl+s saves. esc goes back."
-                if self._changes
-                else "Nothing to save. esc goes back.",
-                id="hint",
-                markup=False,
-            )
-        yield Footer()
+        yield Static(
+            "\n".join(self._changes) or "No changes.", id="changes", markup=False
+        )
+        yield Static("\n".join(self._errors), id="errors", markup=False)
+        yield Static(
+            "Fix these in the editor to save."
+            if self._blocked
+            else "ctrl+s saves. esc goes back."
+            if self._changes
+            else "Nothing to save. esc goes back.",
+            id="hint",
+            markup=False,
+        )
 
     @property
     def _blocked(self) -> bool:
@@ -423,10 +420,13 @@ class SettingsApp(App[bool]):
     """Edit the config file's settings, then review the change and save it."""
 
     TITLE = "llm-prompts settings"
-    CSS = """
-    SettingsTree { height: 1fr; padding: 0 1; }
-    #help { height: auto; padding: 0 1; color: $text-muted; }
-    #help.-error { color: $error; }
+    KEYS_HELP = "Enter edits, a adds, d resets, ctrl+s reviews and saves, esc quits."
+    INLINE_ROWS = 12
+    CSS = f"""
+    Screen:inline {{ max-height: {INLINE_ROWS}; }}
+    SettingsTree {{ height: 1fr; padding: 0 1; }}
+    #help {{ height: auto; padding: 0 1; color: $text-muted; }}
+    #help.-error {{ color: $error; }}
     """
     BINDINGS: ClassVar[list[BindingType]] = [
         ("escape", "leave", "Quit"),
@@ -463,6 +463,7 @@ class SettingsApp(App[bool]):
     def compose(self) -> ComposeResult:
         tree = SettingsTree("settings")
         tree.show_root = False
+        tree.show_guides = False
         own = tree.root.add("", Item("group", "llm-prompts"), expand=True)
         own.add_leaf(
             Text(str(config_path()), style="dim"), Item("info", help="The config file.")
@@ -519,9 +520,8 @@ class SettingsApp(App[bool]):
                         Item("info", tool_setting.key, help=help),
                     )
         yield tree
-        yield Static(id="help", markup=False)
+        yield Static(self.KEYS_HELP, id="help", markup=False)
         yield Input(id="editor", compact=True)
-        yield Footer()
 
     def on_mount(self) -> None:
         self.query_one("#editor").display = False
@@ -657,7 +657,7 @@ class SettingsApp(App[bool]):
 
     def _say(self, text: str, *, error: bool = False) -> None:
         help = self.query_one("#help", Static)
-        help.update(text)
+        help.update(text if error else f"{text}\n{self.KEYS_HELP}".strip())
         help.set_class(error, "-error")
 
     def on_tree_node_highlighted(self, event: Tree.NodeHighlighted[Item]) -> None:
@@ -777,7 +777,7 @@ class SettingsApp(App[bool]):
             self.exit(False)
             return
         self._close_editor()
-        self._say("")
+        self._say(getattr(getattr(self._cursor(), "data", None), "help", ""))
 
     def _table_node(self, node: TreeNode[Item] | None) -> TreeNode[Item] | None:
         while node is not None and (node.data is None or node.data.kind != "table"):
