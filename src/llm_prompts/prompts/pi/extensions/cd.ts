@@ -26,7 +26,7 @@ function checkTarget(ctx: ExtensionContext, target: string): string | undefined 
 const resolveTarget = (cwd: string, input: string): string => path.resolve(cwd, input.replace(/^~(?=$|\/)/, os.homedir()));
 
 function sessionFileIn(target: string, sessions: SessionManager): string {
-	const sessionDir = sessions.usesDefaultSessionDir() ? undefined : sessions.getSessionDir();
+	const sessionDir = sessions.getCustomSessionDir();
 	const source = sessions.getSessionFile();
 	if (source && fs.existsSync(source)) return SessionManager.forkFrom(source, target, sessionDir).getSessionFile()!;
 	const fresh = SessionManager.create(target, sessionDir);

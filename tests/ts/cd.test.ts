@@ -13,7 +13,7 @@ async function load() {
 	return loadExtension("cd", {
 		agentDir: join(root, "agent"),
 		mocks: { "@earendil-works/pi-coding-agent": { SessionManager: { forkFrom } } },
-		ctx: { cwd: root, sessionManager: { getSessionFile: () => join(root, "s.jsonl"), usesDefaultSessionDir: () => true } },
+		ctx: { cwd: root, sessionManager: { getSessionFile: () => join(root, "s.jsonl"), getCustomSessionDir: () => undefined } },
 	});
 }
 
