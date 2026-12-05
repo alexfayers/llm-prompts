@@ -41,7 +41,7 @@ from .colors import paint
 from .console import LogLevel, log
 from .exit_reason import ExitReason
 from .fork_limits import fork_limits_json
-from .home import is_rooted, set_root, tilde, user_home
+from .home import account_home, is_rooted, set_root, tilde, user_home
 from .jsonfile import write_text_atomic
 from .mcp import (
     CLAUDE_NAMING,
@@ -220,15 +220,14 @@ def _pi_agent_dir() -> Path:
     """Return pi's config directory.
 
     Returns:
-        ``$PI_CODING_AGENT_DIR`` where set and no install root is given, else
-        ``~/.pi/agent`` under the home directory.
+        ``$PI_CODING_AGENT_DIR`` unless unset, rooted or the account's default.
     """
+    default = user_home() / ".pi" / "agent"
     override = os.environ.get("PI_CODING_AGENT_DIR")
-    return (
-        Path(override).expanduser()
-        if override and not is_rooted()
-        else user_home() / ".pi" / "agent"
-    )
+    if not override or is_rooted():
+        return default
+    custom, account = Path(override).expanduser(), account_home()
+    return default if account and custom == account / ".pi" / "agent" else custom
 
 
 def _opencode_config_dir() -> Path:
