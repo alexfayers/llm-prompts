@@ -59,6 +59,7 @@ testpaths = ["tests"]
 python_files = "test_*.py"
 pythonpath = ["src"]
 addopts = ["--color=yes"]
+tmp_path_retention_policy = "failed"
 markers = [
     "real_io: run real processes, git and waits instead of the fakes",
     "real_prompts: read the packaged prompts tree and run the size scan",

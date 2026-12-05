@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
 import { createAgentSession, DefaultResourceLoader, type ExtensionAPI, ModelRuntime, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { useEnv } from "./helpers.ts";
+import { tempDir, useEnv } from "./helpers.ts";
 import { Background, registerBackgroundHooks } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/background.ts";
 import { registerFork } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/fork.ts";
 import { registryOf } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/registry.ts";
@@ -28,7 +27,7 @@ after(() => void process.off("unhandledRejection", onUnhandled));
 
 /** A session on a faux model that has the fork tools backed by the stub child, and a `pause` tool that blocks until released. */
 async function setup(options: { withUi: boolean }) {
-	const dir = mkdtempSync(join(tmpdir(), "pi-context-bg-"));
+	const dir = tempDir("pi-context-bg");
 	process.env.PI_CODING_AGENT_DIR = dir;
 	const faux = fauxProvider();
 	const modelRuntime = await ModelRuntime.create({ authPath: join(dir, "auth.json"), modelsPath: null, refreshOnCreate: false });

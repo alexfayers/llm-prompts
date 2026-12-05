@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, mock, test } from "node:test";
 import { initTheme } from "@earendil-works/pi-coding-agent";
-import { useEnv } from "./helpers.ts";
+import { tempDir, useEnv } from "./helpers.ts";
 import { openAsks } from "../../src/llm_prompts/prompts/pi/extensions/pending-asks.ts";
 import { afkOn, Background, RECENT_RUNS_KEPT, registerBackgroundHooks, renderResults, Slots, TEAM_LIMIT_ERROR } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/background.ts";
 import { LiveView } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/live-view.ts";
@@ -334,7 +333,7 @@ describe("hooks", () => {
 	});
 
 	test("a new session restores only runs that are unread or can be continued", () => {
-		const files = fs.mkdtempSync(path.join(os.tmpdir(), "bound-"));
+		const files = tempDir("bound");
 		fs.writeFileSync(path.join(files, "seed.jsonl"), "");
 		handlers.session_start({ reason: "startup" }, session(
 			run("old", { state: "done" }),
@@ -347,7 +346,7 @@ describe("hooks", () => {
 	});
 
 	test("a new session keeps only the newest finished runs, and archives older ones to continue", () => {
-		const files = fs.mkdtempSync(path.join(os.tmpdir(), "bound-"));
+		const files = tempDir("bound");
 		fs.writeFileSync(path.join(files, "seed.jsonl"), "");
 		const newer = Array.from({ length: RECENT_RUNS_KEPT }, (_, index) => run(`n${index}`, { state: "done", files }));
 		handlers.session_start({ reason: "startup" }, session(run("old", { state: "done", files }), ...newer));
@@ -464,7 +463,7 @@ describe("hooks", () => {
 
 	for (const [ended, reason] of [["reload", "reload"], ["quit", "startup"], ["quit", "resume"], [undefined, "startup"]] as const)
 		test(`a run that can resume is not reported as lost when ${ended ?? "a crash"} ends its session and ${reason} starts the next`, () => {
-			const files = fs.mkdtempSync(path.join(os.tmpdir(), "resume-"));
+			const files = tempDir("resume");
 			fs.writeFileSync(path.join(files, "seed.jsonl"), "");
 			handlers.session_start({ reason: "startup" }, session());
 			registry.start(run("w", { files }));
@@ -477,7 +476,7 @@ describe("hooks", () => {
 		});
 
 	test("a run that can resume is reported as lost after a new or forked session, or past the automatic resume limit", () => {
-		const files = fs.mkdtempSync(path.join(os.tmpdir(), "resume-"));
+		const files = tempDir("resume");
 		fs.writeFileSync(path.join(files, "seed.jsonl"), "");
 		const lost = run("w", { files, endedBy: "reload" });
 		for (const reason of ["new", "fork"]) {
@@ -491,7 +490,7 @@ describe("hooks", () => {
 	});
 
 	test("a steer held while the child holds its first prompt reaches the child of the next session", async () => {
-		const files = fs.mkdtempSync(path.join(os.tmpdir(), "resume-"));
+		const files = tempDir("resume");
 		fs.writeFileSync(path.join(files, "seed.jsonl"), "");
 		handlers.session_start({ reason: "startup" }, session());
 		registry.start(run("w", { files }));
@@ -508,7 +507,7 @@ describe("hooks", () => {
 	});
 
 	test("a run another live pi process still runs is noted as running there, not saved or restored as lost", () => {
-		const files = fs.mkdtempSync(path.join(os.tmpdir(), "resume-"));
+		const files = tempDir("resume");
 		fs.writeFileSync(path.join(files, "seed.jsonl"), "");
 		handlers.session_start({ reason: "startup" }, session(run("w", { files, pid: process.ppid })));
 		assert.deepEqual(sent.map(([message]) => message.content), [`fork w is running in pid ${process.ppid}.`]);
@@ -567,7 +566,7 @@ describe("renderResults", () => {
 
 describe("Slots", () => {
 	let dir: string;
-	useEnv(() => ({ PI_CONTEXT_SLOTS_DIR: (dir = fs.mkdtempSync(path.join(os.tmpdir(), "slots-"))) }));
+	useEnv(() => ({ PI_CONTEXT_SLOTS_DIR: (dir = tempDir("slots")) }));
 	afterEach(() => fs.rmSync(dir, { recursive: true }));
 
 	test("a team member's fork takes a slot from the root session's limit, and the root's queued fork starts when it ends", async () => {

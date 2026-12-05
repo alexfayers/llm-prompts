@@ -1,20 +1,19 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { describe, test } from "node:test";
-import { loadExtension, useEnv } from "./helpers.ts";
+import { loadExtension, tempDir, useEnv } from "./helpers.ts";
 
 const GIT = "## main...origin/main [ahead 2, behind 1]\n M a.ts\n?? b.ts\n";
 
 async function load({ git = { stdout: GIT, code: 0 }, asks = [] as string[] } = {}) {
-	const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "status-agent-"));
+	const agentDir = tempDir("status-agent");
 	fs.mkdirSync(path.join(agentDir, "pi-context"));
 	fs.writeFileSync(path.join(agentDir, "pi-context", "forks.json"), JSON.stringify({ maxWork: 2 }));
 	const ext = await loadExtension("status-shortcuts", { agentDir, pi: { exec: async () => ({ stderr: "", killed: false, truncated: false, ...git }) } });
 	const work = await loadExtension("work", { agentDir });
 	const entries = asks.map((text, index) => ({ type: "custom", customType: "pending-asks", data: { action: "add", id: `a${index + 1}`, text } }));
-	const ctx = ext.makeCtx({ cwd: fs.mkdtempSync(path.join(os.tmpdir(), "status-repo-")), sessionManager: { getBranch: () => entries, getSessionId: () => "s1" } as any });
+	const ctx = ext.makeCtx({ cwd: tempDir("status-repo"), sessionManager: { getBranch: () => entries, getSessionId: () => "s1" } as any });
 	const track = (params: object) => work.callTool("work", params, ctx);
 	return { ext, ctx, track, shown: () => ctx.notices.at(-1)![0] };
 }

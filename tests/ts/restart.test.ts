@@ -1,19 +1,18 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
-import { loadExtension, useEnv } from "./helpers.ts";
+import { loadExtension, tempDir, useEnv } from "./helpers.ts";
 import { paneAgentName, restartScript, systemdArgv } from "../../src/llm_prompts/prompts/pi/extensions/restart.ts";
 
-const bin = mkdtempSync(join(tmpdir(), "restart-test-"));
+const bin = tempDir("restart-test");
 for (const name of ["herdr", "systemd-run"]) {
 	writeFileSync(join(bin, name), "#!/bin/sh\n");
 	chmodSync(join(bin, name), 0o755);
 }
 
-useEnv({ PI_CONTEXT_CHILD: "", HERDR_ENV: "", HERDR_PANE_ID: "", HERDR_BIN_PATH: "", PATH: process.env.PATH });
+useEnv({ TMPDIR: tempDir("restart-tmpdir"), PI_CONTEXT_CHILD: "", HERDR_ENV: "", HERDR_PANE_ID: "", HERDR_BIN_PATH: "", PATH: process.env.PATH });
 
 const PLAN = { pid: 42, log: "/t/r.log", pane: "w1:p2", name: "lead", sessionFile: "/s/it's.jsonl", herdr: "/bin/herdr" };
 const idle = { isIdle: () => true };
@@ -24,7 +23,7 @@ describe("restartScript", () => {
 	});
 
 	test("under sh it waits for pi to exit, retries the start until Herdr accepts it, then prompts", () => {
-		const dir = mkdtempSync(join(tmpdir(), "restart-run-"));
+		const dir = tempDir("restart-run");
 		const herdr = join(dir, "herdr");
 		writeFileSync(
 			herdr,
@@ -41,7 +40,7 @@ describe("restartScript", () => {
 	});
 
 	test("a busy pane means pi already started, so it prompts without another start", () => {
-		const dir = mkdtempSync(join(tmpdir(), "restart-run-"));
+		const dir = tempDir("restart-run");
 		const herdr = join(dir, "herdr");
 		writeFileSync(herdr, `#!/bin/sh\necho "$@" >> ${dir}/calls\n[ "$2" = start ] && echo agent_pane_busy && exit 1\n[ "$2" = get ] && exit 1\nexit 0\n`);
 		chmodSync(herdr, 0o755);
@@ -52,7 +51,7 @@ describe("restartScript", () => {
 	});
 
 	test("gives up when Herdr never accepts the start", () => {
-		const dir = mkdtempSync(join(tmpdir(), "restart-run-"));
+		const dir = tempDir("restart-run");
 		const herdr = join(dir, "herdr");
 		writeFileSync(herdr, `#!/bin/sh\necho "$@" >> ${dir}/calls\nexit 1\n`);
 		chmodSync(herdr, 0o755);

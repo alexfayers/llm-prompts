@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { beforeEach, test } from "node:test";
-import { loadExtension } from "./helpers.ts";
+import { loadExtension, tempDir } from "./helpers.ts";
 import { registryOf } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/registry.ts";
 
-const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "herdr-forks-"));
+const agentDir = tempDir("herdr-forks");
 const reports: string[] = [];
 (globalThis as { herdrReports?: string[] }).herdrReports = reports;
 fs.mkdirSync(path.join(agentDir, "extensions"));
@@ -107,14 +106,14 @@ test("forks lost at session start after a reload are rechecked, so the pane show
 });
 
 test("a missing Herdr integration leaves the extension inert", async () => {
-	const { ctx } = await load(undefined, fs.mkdtempSync(path.join(os.tmpdir(), "herdr-none-")));
+	const { ctx } = await load(undefined, tempDir("herdr-none"));
 	fork("a");
 	assert.deepEqual(reports, []);
 	assert.deepEqual(ctx.notices, []);
 });
 
 test("an untested Herdr integration version warns once at session start", async () => {
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "herdr-v10-"));
+	const dir = tempDir("herdr-v10");
 	fs.mkdirSync(path.join(dir, "extensions"));
 	fs.writeFileSync(path.join(dir, "extensions", "herdr-agent-state.ts"), "// HERDR_INTEGRATION_VERSION=10\nexport default function () {}\n");
 	const { ctx } = await load(undefined, dir);

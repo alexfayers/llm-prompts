@@ -46,10 +46,10 @@ test alongside="0": _uv
     TEST_RUNS_ALONGSIDE={{alongside}} {{low}} uv run pytest -q --nf -n auto --dist worksteal --cov=. --cov-report=xml
 
 test-ts: _pnpm
-    NODE_OPTIONS=--max-old-space-size={{ts_test_heap_mb}} {{low}} node tests/ts/run-with-timeout.mjs {{ts_test_timeout_seconds}} node --test --experimental-test-module-mocks --import ./tests/ts/clean-env.ts tests/ts/*.test.ts
+    NODE_OPTIONS=--max-old-space-size={{ts_test_heap_mb}} {{low}} node tests/ts/temp-root.mjs node tests/ts/run-with-timeout.mjs {{ts_test_timeout_seconds}} node --test --experimental-test-module-mocks --import ./tests/ts/clean-env.ts tests/ts/*.test.ts
 
 test-scripts:
-    {{low}} node --test .github/scripts/*.test.js
+    {{low}} node tests/ts/temp-root.mjs node --test .github/scripts/*.test.js
 
 check: _uv
     {{low}} uv run llm-prompts check

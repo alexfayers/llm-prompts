@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { after, afterEach, before, beforeEach, describe, test } from "node:test";
 import { getCurrentTools } from "@earendil-works/pi-ai";
-import { loadExtension, useEnv } from "./helpers.ts";
+import { loadExtension, tempDir, useEnv } from "./helpers.ts";
 import { childGuard, COLD_CARD, ROLES } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/roles.ts";
 import { trackPrefix } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/bridge.ts";
 import { AUTO_RESUME_LIMIT, isLive, MAIN_TOOLS_WAIT, MEMBERS_FILE, registryOf, type Run } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/registry.ts";
@@ -20,7 +19,7 @@ const result = (id: string, call: string) => ({ type: "message", id, message: { 
 
 describe("maxWork", () => {
 	test("reads maxWork of the installed forks.json, else defaults to 3", () => {
-		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "max-work-"));
+		const dir = tempDir("max-work");
 		assert.equal(maxWork(dir), 3);
 		fs.mkdirSync(path.join(dir, "pi-context"));
 		fs.writeFileSync(path.join(dir, "pi-context", "forks.json"), JSON.stringify({ maxWork: 5 }));
@@ -102,7 +101,7 @@ describe("briefReason", () => {
 });
 
 describe("resolveModel", () => {
-	const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "fork-tiers-"));
+	const agentDir = tempDir("fork-tiers");
 	fs.mkdirSync(path.join(agentDir, "pi-context"));
 	fs.writeFileSync(path.join(agentDir, "pi-context", "models.json"), JSON.stringify({ sol: "acme/sol-2", opus: "acme/opus" }));
 
@@ -153,7 +152,7 @@ describe("coldArgs", () => {
 });
 
 const STUB = path.join(import.meta.dirname, "fixtures/fork-stub.mjs");
-const agentDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "pi-context-fork-")));
+const agentDir = fs.realpathSync(tempDir("pi-context-fork"));
 after(() => fs.rmSync(agentDir, { recursive: true }));
 useEnv({ PI_CODING_AGENT_DIR: agentDir, PI_CONTEXT_CHILD: undefined, PI_CONTEXT_SLOTS_DIR: undefined });
 let settings: object = {};
@@ -745,7 +744,7 @@ describe("fork tool", () => {
 		});
 
 		test("a changed rules file, ancestor AGENTS.md or SYSTEM.md builds a new stub", async () => {
-			const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "pi-context-prompt-")));
+			const root = fs.realpathSync(tempDir("pi-context-prompt"));
 			after(() => fs.rmSync(root, { recursive: true }));
 			const cwd = path.join(root, "a", "b");
 			fs.mkdirSync(path.join(cwd, ".pi"), { recursive: true });
@@ -838,7 +837,7 @@ describe("fork tool", () => {
 		});
 
 		test("a follow-up from a writer defaults to the source's target", async () => {
-			const other = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "pi-context-from-target-")));
+			const other = fs.realpathSync(tempDir("pi-context-from-target"));
 			const { tools, ctx } = await fork({ task: "STUB_REPORT", role: "writer", name: "wtsrc", target: other });
 			await tools.fork.execute("call-2", { task: "STUB_REPORT", name: "wtkid", from: "wtsrc" }, undefined, undefined, ctx);
 			assert.equal(registryOf().all().find((run) => run.name === "wtkid")!.target, other);
@@ -850,7 +849,7 @@ describe("fork tool", () => {
 			const writerRules = path.join(agentDir, "AGENTS.writer.md");
 			before(() => fs.writeFileSync(writerRules, "WRITER ONLY RULES"));
 			after(() => fs.rmSync(writerRules));
-			const scratch = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "pi-context-roles-")));
+			const scratch = () => fs.realpathSync(tempDir("pi-context-roles"));
 			const declared = ({ bridge }: any) => [bridge.activeTools, bridge.tools.map(({ name }: any) => name)];
 
 			test("a reader from a cold writer is told it is a reader and declares the writer's tools, which its role blocks", async () => {
@@ -1670,7 +1669,7 @@ describe("fork tool", () => {
 		const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 		useEnv({ PI_CONTEXT_TEST_CMD: "true" });
 
-		const primary = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "pi-context-primary-")));
+		const primary = fs.realpathSync(tempDir("pi-context-primary"));
 		const repo = path.join(primary, "lead");
 		after(() => fs.rmSync(primary, { recursive: true }));
 
@@ -1691,7 +1690,7 @@ describe("fork tool", () => {
 		});
 
 		describe("as a team", () => {
-			const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "pi-context-team-")));
+			const root = fs.realpathSync(tempDir("pi-context-team"));
 			const lead = path.join(root, "lead");
 			const handshake = path.join(root, "team-handshake.json");
 			after(() => fs.rmSync(root, { recursive: true }));
@@ -1932,7 +1931,7 @@ describe("fork tool", () => {
 		});
 
 		test("with a target lands its commits on the target and leaves the session repo untouched", async () => {
-			const other = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "pi-context-target-")));
+			const other = fs.realpathSync(tempDir("pi-context-target"));
 			after(() => fs.rmSync(other, { recursive: true }));
 			git(other, "init", "-b", "trunk");
 			git(other, "config", "user.email", "t@example.com");
@@ -1977,7 +1976,7 @@ describe("fork tool", () => {
 		});
 
 		test("with a target that is not a git checkout writes in place there and reports its outcome without landing", async () => {
-			const plain = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "pi-context-plain-")));
+			const plain = fs.realpathSync(tempDir("pi-context-plain"));
 			after(() => fs.rmSync(plain, { recursive: true }));
 			const { tool } = await fork({ task: "STUB_INSPECT", role: "writer", name: "plain", target: plain }, repo);
 			const seen = JSON.parse(tool.content[0].text.split("\n")[0]);
