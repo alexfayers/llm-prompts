@@ -16,7 +16,7 @@ export type Run = {
 	id: string;
 	name: string;
 	role: string;
-	/** The `agent` type a cold worker started as, such as reasoner. */
+	/** The `agent` type a cold worker runs as, such as reasoner. A reader that becomes a writer drops it. */
 	agent?: string;
 	state: RunState;
 	task: string;

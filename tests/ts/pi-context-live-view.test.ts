@@ -268,14 +268,15 @@ test("the fork list collapses to one summary line on its shortcut and expands on
 	registerLiveView({ on: () => undefined, registerShortcut: (key: string, options: any) => shortcuts.set(key, options) } as any, view);
 	registry.start(run({ id: "w1", name: "w1", role: "writer" }));
 	for (const id of ["r1", "r2"]) registry.start(run({ id, name: id }));
+	registry.start(run({ id: "a1", name: "a1", agent: "reasoner" }));
 	registry.start(run({ id: "d1", name: "d1", state: "done", unread: "r" }));
 	const full = view.lines(62_000) ?? [];
-	assert.equal(full.length, 5);
+	assert.equal(full.length, 6);
 	shortcuts.get("ctrl+shift+b")?.handler();
-	assert.deepEqual(view.lines(62_000), ["3 forks running: 1 writer, 2 readers \u00b7 1 done \u00b7 ctrl+shift+b expands"]);
+	assert.deepEqual(view.lines(62_000), ["4 forks running: 1 writer, 2 readers, 1 reasoner \u00b7 1 done \u00b7 ctrl+shift+b expands"]);
 	shortcuts.get("ctrl+shift+b")?.handler();
 	assert.deepEqual(view.lines(62_000), full);
 	shortcuts.get("ctrl+shift+b")?.handler();
-	for (const id of ["w1", "r1", "r2"]) registry.update(id, { state: "done" });
+	for (const id of ["w1", "r1", "r2", "a1"]) registry.update(id, { state: "done" });
 	assert.deepEqual(view.lines(62_000), ["1 done \u00b7 ctrl+shift+b expands"]);
 });

@@ -30,7 +30,7 @@ test("/forks picks a fork and opens an overlay with its own turns, following its
 	];
 	seedOf(files, [...LEAD, ...own]);
 	const extension = await loadExtension("pi-context/index", { agentDir: tempDir() });
-	registryOf().start(run({ id: "tv-live", files }));
+	registryOf().start(run({ id: "tv-live", agent: "reasoner", files }));
 	const team = tempDir();
 	fs.writeFileSync(path.join(team, MEMBERS_FILE), JSON.stringify([run({ id: "tv-member", state: "done", startedAt: 2_000 })]));
 	registryOf().start(run({ id: "tv-team", name: "crew", role: "team", state: "done", files: team, startedAt: 3_000 }));
@@ -49,10 +49,11 @@ test("/forks picks a fork and opens an overlay with its own turns, following its
 		},
 	};
 	await extension.runCommand("forks", "", extension.makeCtx({ ui }));
-	assert.match(options[0], /^1\. scout \[reader\] running/);
+	assert.match(options[0], /^1\. scout \[reasoner\] running/);
 	assert.ok(options.some((option) => /^\d+\. scout \[reader\] done/.test(option)));
 	assert.ok(options.some((option) => /^\d+\. crew \[team\]/.test(option)));
 	assert.equal(overlay, true);
+	assert.match(component.render(80)[0], /scout \[reasoner\] running/);
 	assert.deepEqual(component.render(80).slice(1, -2), ["> find the bug", "Looking.", "\u2192 bash: rg bug", "  a", "  b", "  c", "  d", "  ... 2 more lines"]);
 	seedOf(files, [...LEAD, ...own, message("f4", { role: "assistant", content: [{ type: "text", text: "progress" }] })]);
 	component.refresh();

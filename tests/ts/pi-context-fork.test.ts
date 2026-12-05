@@ -1737,12 +1737,14 @@ describe("fork tool", () => {
 			const run = () => registryOf().all().find((candidate) => candidate.name === "upgrade")!;
 			await eventually(() => !isLive(run()));
 			const { files } = run();
+			registryOf().update(run().id, { agent: "reasoner" });
 			assert.equal((await tools.fork_resume.execute("r", { name: "upgrade", task: "STUB_INSPECT", role: "writer" }, undefined, undefined, ctx)).content[0].text, "continued fork upgrade (background) as a writer");
 			await eventually(() => appended.length > 1);
 			const seen = JSON.parse((appended.at(-1)![1] as { text: string }).text.split("\n")[0].replace(/^echo: /, ""));
 			assert.equal(seen.handshake.role, "writer");
 			assert.equal(seen.handshake.worktree, run().worktree);
 			assert.equal(run().branch, "fork/upgrade");
+			assert.equal(run().agent, undefined);
 			assert.equal(seen.args[seen.args.indexOf("--session") + 1], path.join(files!, "seed.jsonl"));
 		});
 
