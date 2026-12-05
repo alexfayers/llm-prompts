@@ -1,4 +1,4 @@
-// Shows each markdown link or URL too long for the terminal to open as its label and the path of a file holding the URL, in chat and in ask_user dialogs.
+// Shows each markdown link or URL too long for the terminal to open as its label and the path of a file holding the URL, in chat, ask_user dialogs, custom messages and summaries.
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import { join } from "node:path";
@@ -72,6 +72,7 @@ function shortenLongLinks(markdown: string, isStreaming = false): string {
 	});
 }
 
+export const MESSAGE_TYPES = ["user", "assistant", "assistant-thinking", "custom", "summary"] as const;
 const ASK_USER_TEXT_FIELDS = new Set(["question", "context", "description"]);
 
 function shortenAskUserText(value: Record<string, unknown> | unknown[]): void {
@@ -82,7 +83,7 @@ function shortenAskUserText(value: Record<string, unknown> | unknown[]): void {
 }
 
 export default function (pi: ExtensionAPI) {
-	pi.registerMarkdownTransformer((markdown, { isStreaming }) => shortenLongLinks(markdown, isStreaming), { messageTypes: ["user", "assistant", "assistant-thinking", "custom", "summary"] });
+	pi.registerMarkdownTransformer((markdown, { isStreaming }) => shortenLongLinks(markdown, isStreaming), { messageTypes: MESSAGE_TYPES });
 	pi.on("tool_call", (event) => {
 		if (event.toolName === "ask_user") shortenAskUserText(event.input);
 	});

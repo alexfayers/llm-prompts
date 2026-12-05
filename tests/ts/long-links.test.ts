@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { loadExtension } from "./helpers.ts";
+import { MESSAGE_TYPES } from "../../src/llm_prompts/prompts/pi/extensions/long-links.ts";
 
 const LONG_URL = `https://example.com/?q=${"x".repeat(3000)}`;
 
@@ -122,6 +123,6 @@ describe("long-links", () => {
 
 	test("shortens links in custom messages and summaries too", async () => {
 		const ext = await loadExtension("long-links", { agentDir });
-		assert.deepEqual(ext.pi.markdownTransformerOptions, { messageTypes: ["user", "assistant", "assistant-thinking", "custom", "summary"] });
+		assert.deepEqual(ext.pi.markdownTransformerOptions, { messageTypes: MESSAGE_TYPES });
 	});
 });

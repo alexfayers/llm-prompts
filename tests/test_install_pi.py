@@ -477,6 +477,7 @@ class TestPiPackages:
                     "enableInstallTelemetry": True,
                     "notices": {"cacheMisses": False},
                     "markdown": {"mermaid": "off"},
+                    "$schema": "https://example.com/user.schema.json",
                 }
             ),
             encoding="utf-8",
@@ -489,6 +490,7 @@ class TestPiPackages:
         assert settings["enableInstallTelemetry"] is True
         assert settings["notices"] == {"cacheMisses": False}
         assert settings["markdown"] == {"mermaid": "off"}
+        assert settings["$schema"] == "https://example.com/user.schema.json"
 
     @pytest.mark.parametrize(
         ("user_notices", "expected_cache_misses"),
