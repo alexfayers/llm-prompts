@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { test } from "node:test";
+import { afterEach, beforeEach, describe, mock, test } from "node:test";
 import { tempDir } from "./helpers.ts";
-import { Background } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/background.ts";
+import { Background, registerBackgroundHooks } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/background.ts";
 import { LiveView, registerLiveView } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/live-view.ts";
 import { MEMBERS_FILE, Registry, type Run } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/registry.ts";
 
@@ -302,4 +302,79 @@ test("the fork list collapses to one summary line on its shortcut and expands on
 	shortcuts.get("ctrl+shift+b")?.handler();
 	for (const id of ["w1", "r1", "r2", "a1"]) registry.update(id, { state: "done" });
 	assert.deepEqual(view.lines(62_000), ["1 done \u00b7 ctrl+shift+b expands"]);
+});
+
+describe("check-in note", () => {
+	const MINUTE = 60_000;
+	let handlers: Record<string, (event: any, ctx: any) => any>;
+	let registry: Registry;
+	let background: Background;
+	let listeners: ((record: any) => void)[];
+	const emit = (record: object) => listeners.forEach((listener) => listener(record));
+	const call = (command: string) => emit({ type: "tool_execution_start", toolName: "bash", args: { command } });
+	const turn = (count = 1) => { for (let i = 0; i < count; i++) emit({ type: "message_end", message: { role: "assistant", content: [] } }); };
+	const register = (forks?: object) => registerBackgroundHooks({ on: (event: string, handler: any) => (handlers[event] = handler), getSettings: () => ({ llmPrompts: { forks } }) } as any, background, registry);
+	const notes = () => handlers.tool_result({ content: [{ type: "text", text: "out" }] }, { isIdle: () => true })?.content.slice(1).map((block: { text: string }) => block.text);
+	beforeEach(() => {
+		mock.timers.enable({ apis: ["Date"], now: 100 * MINUTE });
+		handlers = {};
+		listeners = [];
+		registry = new Registry();
+		background = new Background({ sendMessage: () => undefined, appendEntry: () => undefined } as any, registry);
+		background.view = new LiveView(registry);
+		registry.start(run({ id: "a", name: "a", startedAt: 100 * MINUTE }));
+		registry.start(run({ id: "b", name: "b", state: "done" }));
+		register();
+		background.attach("a", { steer: async () => undefined, watch: (listener) => (listeners.push(listener), () => undefined) });
+		turn();
+		call("git diff --stat");
+	});
+	afterEach(() => mock.timers.reset());
+
+	test("a fork past the 15-minute default is named with its turns and last call on a tool result, once per interval", () => {
+		mock.timers.setTime(110 * MINUTE);
+		assert.equal(notes(), undefined);
+		mock.timers.setTime(115 * MINUTE);
+		assert.deepEqual(notes(), ["[fork a] still running after 15m, 1 turn, last call bash: git diff --stat. Check on it with fork_steer, or stop it with fork_cancel."]);
+		assert.equal(notes(), undefined);
+		mock.timers.setTime(130 * MINUTE);
+		assert.match(notes()?.[0], /after 30m/);
+	});
+
+	test("a fork is named each time its turns pass a multiple of the 25-turn default, before the time interval", () => {
+		mock.timers.setTime(102 * MINUTE);
+		turn(23);
+		assert.equal(notes(), undefined);
+		turn();
+		assert.deepEqual(notes(), ["[fork a] past 25 turns after 2m, last call bash: git diff --stat. Steer it with a turn budget through fork_steer, or split the task."]);
+		turn(10);
+		assert.equal(notes(), undefined);
+		turn(15);
+		assert.match(notes()?.[0], /past 50 turns/);
+	});
+
+	test("a queued fork is not noted while it waits for a slot", () => {
+		registry.update("a", { queued: { message: "m", resume: false } });
+		mock.timers.setTime(120 * MINUTE);
+		assert.equal(notes(), undefined);
+	});
+
+	test("a fork is not noted while an llm-prompts watch call runs, and is again once it ends", () => {
+		emit({ type: "tool_execution_start", toolCallId: "w1", toolName: "bash", args: { command: "timeout 540 llm-prompts watch gh-pr fayers-ai/prompts#1 --until merged" } });
+		call("git status");
+		mock.timers.setTime(120 * MINUTE);
+		assert.equal(notes(), undefined);
+		emit({ type: "tool_execution_end", toolCallId: "w1", toolName: "bash" });
+		assert.match(notes()?.[0], /after 20m, 1 turn, last call bash: git status/);
+	});
+
+	test("the llmPrompts.forks checkInMinutes and checkInTurns settings set the interval and turn limit, and 0 turns each off", () => {
+		register({ checkInMinutes: 2, checkInTurns: 0 });
+		turn(30);
+		mock.timers.setTime(103 * MINUTE);
+		assert.match(notes()?.[0], /still running after 3m/);
+		register({ checkInMinutes: 0, checkInTurns: 5 });
+		mock.timers.setTime(200 * MINUTE);
+		assert.match(notes()?.[0], /past 30 turns/);
+	});
 });

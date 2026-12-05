@@ -1,5 +1,5 @@
 // Tracks background fork runs: wakes an idle main session when one finishes, delivers results that arrive during a run at the end of its turn, holds a session without a UI until they finish and notes a fork that runs long.
-// Config: llmPrompts.forks.checkInMinutes in pi settings (minutes a fork runs before the next tool result names it, default 15; 0 turns the note off)
+// Config: llmPrompts.forks.checkInMinutes in pi settings (minutes a fork runs before the next tool result names it, default 15; 0 turns the note off) and llmPrompts.forks.checkInTurns (the next tool result names a fork each time its turns pass a multiple of this, default 25; 0 turns the note off)
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -35,7 +35,8 @@ type Steerable = Watchable & { steer(text: string): Promise<string | undefined>;
 const DROPPED_PREVIEW_CHARS = 80;
 const MAX_HOLD_MS = 2 * 60 * 60 * 1000;
 const MINUTE_MS = 60_000;
-const DEFAULT_CHECK_IN_MINUTES = 15;
+const CHECK_IN_DEFAULTS = { checkInMinutes: 15, checkInTurns: 25 };
+const checkInLine = (name: string, minutes: number, turns: number, passed: number | false, lastCall?: string) => `[fork ${name}] ${passed ? `past ${passed} turns after ${minutes}m` : `still running after ${minutes}m, ${turns} turn${turns === 1 ? "" : "s"}`}${lastCall ? `, last call ${lastCall}` : ""}. ${passed ? "Steer it with a turn budget through fork_steer, or split the task." : "Check on it with fork_steer, or stop it with fork_cancel."}`;
 
 /** The fork limit, the forks running in the whole delegate tree when known, the work note, and whether AFK is on, for the digest's slots note. */
 export type Capacity = { limit: () => number; live?: () => number; workNote?: () => string; afk?: () => boolean };
@@ -234,7 +235,7 @@ export class Background {
 	/** The unread line of each run in a digest main has received but not yet settled on. */
 	private delivered = new Map<string, string>();
 	/** When each live fork was last noted as running long. */
-	private checkedInAt = new Map<string, number>();
+	private checkedIn = new Map<string, { at: number; turns: number }>();
 	private pi: Pick<ExtensionAPI, "sendMessage" | "appendEntry">;
 	private registry: Registry;
 	/** Shows the run's activity in the UI once its child is attached. */
@@ -366,16 +367,16 @@ export class Background {
 		return ` [slots: ${free} free${free && this.capacity.afk?.() ? ": staff open work per the afk skill" : ""}]`;
 	}
 
-	/** One line per live fork that ran `intervalMs` since it started or was last noted, with its turns and last tool call. A queued fork, or one with an `llm-prompts watch` call still running, is skipped. Undefined when none. */
-	checkIns(intervalMs: number, now = Date.now()): string | undefined {
+	/** One line per live fork whose turns passed a further multiple of `turnLimit` (0 for none), or that ran `intervalMs` (0 for none) since it started or was last noted, with its turns and last tool call. A queued fork, or one with an `llm-prompts watch` call still running, is skipped. Undefined when none. */
+	checkIns(intervalMs: number, turnLimit: number, now = Date.now()): string | undefined {
 		const live = this.registry.live();
-		for (const id of this.checkedInAt.keys()) if (!live.some((run) => run.id === id)) this.checkedInAt.delete(id);
+		for (const id of this.checkedIn.keys()) if (!live.some((run) => run.id === id)) this.checkedIn.delete(id);
 		const lines = live.flatMap((run) => {
-			const { turns, lastCall, watching } = this.view?.progress(run.id) ?? { turns: 0, watching: false };
-			if (run.queued || watching || now - (this.checkedInAt.get(run.id) ?? run.startedAt) < intervalMs) return [];
-			this.checkedInAt.set(run.id, now);
-			const last = lastCall ? `, last call ${lastCall}` : "";
-			return [`[fork ${run.name}] still running after ${Math.floor((now - run.startedAt) / MINUTE_MS)}m, ${turns} turn${turns === 1 ? "" : "s"}${last}. Check on it with fork_steer, or stop it with fork_cancel.`];
+			const [{ turns, lastCall, watching }, checked] = [this.view?.progress(run.id) ?? { turns: 0, watching: false }, this.checkedIn.get(run.id) ?? { at: run.startedAt, turns: 0 }];
+			const passed = turnLimit > 0 ? turns - (turns % turnLimit) : 0;
+			if (run.queued || watching || (passed <= checked.turns && (intervalMs <= 0 || now - checked.at < intervalMs))) return [];
+			this.checkedIn.set(run.id, { at: now, turns: Math.max(passed, checked.turns) });
+			return [checkInLine(run.name, Math.floor((now - run.startedAt) / MINUTE_MS), turns, passed > checked.turns && passed, lastCall)];
 		});
 		return lines.length ? lines.join("\n") : undefined;
 	}
@@ -497,9 +498,8 @@ export function registerBackgroundHooks(pi: ExtensionAPI, background: Background
 	});
 
 	pi.on("tool_result", (event) => {
-		const settings = (pi.getSettings?.() as { llmPrompts?: { forks?: { checkInMinutes?: number } } } | undefined)?.llmPrompts?.forks;
-		const minutes = settings?.checkInMinutes ?? DEFAULT_CHECK_IN_MINUTES;
-		const note = minutes > 0 ? background.checkIns(minutes * MINUTE_MS) : undefined;
+		const { checkInMinutes, checkInTurns } = { ...CHECK_IN_DEFAULTS, ...(pi.getSettings?.() as { llmPrompts?: { forks?: { checkInMinutes?: number; checkInTurns?: number } } } | undefined)?.llmPrompts?.forks };
+		const note = background.checkIns(checkInMinutes * MINUTE_MS, checkInTurns);
 		return note ? { content: [...event.content, { type: "text" as const, text: note }] } : undefined;
 	});
 
