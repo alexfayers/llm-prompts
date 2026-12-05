@@ -93,4 +93,4 @@ fi
 
 echo ""
 echo "Done! Run \`llm-prompts settings\` to customise the config, then run:"
-echo "  llm-prompts install {agent}    # kiro, claude-code, codex, antigravity, opencode, pi, or all"
+echo "  llm-prompts install <agent>    # see \`llm-prompts install --help\` for the agents"
