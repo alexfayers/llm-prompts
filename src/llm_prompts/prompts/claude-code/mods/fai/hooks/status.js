@@ -1,6 +1,6 @@
-// Shows context use, the prompt cache and the pending asks as rows of the status line, and adds the asks tool to pin and resolve them.
+// Shows context use, the prompt cache and the pending asks as rows of the status line, adds the asks tool to pin and resolve them, and answers /asks and /state without a model turn.
 import { askEvent, askLines, listAsks, openAsks } from '../core/asks.js'
-import { usageRow } from '../core/status.js'
+import { askRows, formatGit, GIT_STATUS_ARGS, group, usageRow } from '../core/status.js'
 
 const events = []
 
@@ -10,6 +10,17 @@ function statusRows(usage, now) {
   if (asks.length > 0) rows.push('asks: ' + askLines(asks).join(' | '))
   return rows
 }
+
+async function readGit($) {
+  try {
+    const result = await $.process.run(GIT_STATUS_ARGS, { cwd: await $.session.root() })
+    return result.exitCode === 0 ? result.stdout : undefined
+  } catch {
+    return undefined
+  }
+}
+
+const stateView = async ($) => [`git: ${formatGit(await readGit($))}`, ...group('waiting on you', askRows(openAsks(events)))].join('\n')
 
 export async function registerTools($) {
   await $.tool.register({
@@ -27,10 +38,12 @@ export async function registerTools($) {
     },
   })
   await $.command.register({ name: 'asks', description: 'List the pending asks' })
+  await $.command.register({ name: 'state', description: 'Show the git branch and the pending asks' })
 }
 
 export function register(on) {
   on('command.run', { command: 'asks' }, async () => ({ text: listAsks(events) }))
+  on('command.run', { command: 'state' }, async ($) => ({ text: await stateView($) }))
 
   on('tool.call', { tool: 'mcp__fai__asks' }, async ($, e) => {
     try {

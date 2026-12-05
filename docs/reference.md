@@ -138,7 +138,12 @@ claude_plugin_skills = false
 
 ### Claude Code mods
 
-Installs the `fai` plugin into `~/.claude/skills/fai` as a Claude Code skills-directory plugin (default off). Its mod adds the context use, the prompt cache and the pending asks to the status line, and an `asks` tool to pin and resolve them. It needs Claude Code 2.1.287 or newer, and `update` skips it with a warning on an older version:
+Installs the `fai` plugin into `~/.claude/skills/fai` as a Claude Code skills-directory plugin (default off). Its mod adds the context use, the prompt cache and the pending asks to the status line, and an `asks` tool to pin and resolve them. It also adds two commands that answer without a model turn:
+
+- `/asks` lists the pending asks.
+- `/state` shows the git branch, its tracking state, the dirty file count and the pending asks.
+
+The mod needs Claude Code 2.1.287 or newer, and `update` skips it with a warning on an older version:
 
 ```toml
 [claude]

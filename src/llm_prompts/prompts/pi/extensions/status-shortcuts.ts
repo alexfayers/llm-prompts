@@ -5,21 +5,13 @@ import { maxWork } from "./pi-context/fork.ts";
 import { forkRegistry } from "./pi-context/registry.ts";
 import { ownForks, sessionWork, type WorkRow } from "./work.ts";
 import { branchOf } from "./pi-context/branch.ts";
+import { askRows, formatGit, GIT_STATUS_ARGS, group } from "./core/status.js";
 
 type Fork = { name: string; state: string; task: string };
 type Ask = ReturnType<typeof openAsks>[number];
 
-const UNAVAILABLE = "unavailable";
 const liveForks = (): Fork[] => forkRegistry()?.live() ?? [];
-const group = (title: string, lines: string[]) => (lines.length ? [`${title}:`, ...lines.map((line) => `  ${line}`)] : [`${title}: none`]);
 const line = (row: WorkRow) => `${row.key}: ${row.text}`;
-
-function formatGit(porcelain: string | undefined): string {
-	if (porcelain === undefined) return UNAVAILABLE;
-	const [header = "", ...changes] = porcelain.split("\n").filter(Boolean);
-	const [, branch, tracking] = /^## (.+?)(?:\.\.\.\S+)?(?: \[(.+)\])?$/.exec(header) ?? [];
-	return `${branch ?? header}${tracking ? ` [${tracking}]` : ""}, ${changes.length} dirty`;
-}
 
 /** The git line, a `work A/N` header, then the doing asks with their live forks, the queued asks, and the waiting asks with the pinned asks. A fork goes under the ask named after it, else under each ask its task names. */
 function formatStatus(porcelain: string | undefined, rows: WorkRow[], asks: Ask[], forks: Fork[]): string {
@@ -35,13 +27,14 @@ function formatStatus(porcelain: string | undefined, rows: WorkRow[], asks: Ask[
 		`work ${of("doing").length}/${maxWork()}`,
 		...group("doing", [...doing, ...forks.filter((fork) => !linked.has(fork)).map(({ name, state }) => `fork ${name} ${state}`)]),
 		...group("queued", of("queued").map(line)),
-		...group("waiting on you", [...of("waiting").map(line), ...asks.map(({ id, text }) => `ask ${id}: ${text}`)]),
+		...group("waiting on you", [...of("waiting").map(line), ...askRows(asks)]),
 	].join("\n");
 }
 
 async function readGit(pi: ExtensionAPI): Promise<string | undefined> {
 	try {
-		const result = await pi.exec("git", ["status", "--short", "--branch"]);
+		const [command, ...args] = GIT_STATUS_ARGS;
+		const result = await pi.exec(command, args);
 		return result.code === 0 ? result.stdout : undefined;
 	} catch {
 		return undefined;
