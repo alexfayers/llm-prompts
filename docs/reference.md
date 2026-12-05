@@ -104,6 +104,8 @@ max_test_ratio = 3
 "owner/repo" = true
 ```
 
+A file over `max_file_lines` is flagged only when the change grows it. A Python file grows when it gains statements other than imports. Any other file grows when it gains lines.
+
 ### No-yap mode
 
 The `no-yap` skill makes the agent tell you only what you must decide, answer or do. Say "use no-yap" or run the `no-yap` skill to turn it on for a session, and say "stop no-yap" to turn it off. Pi keeps that choice after compaction. Other agents may lose it after compaction. Turn it on in every session with:

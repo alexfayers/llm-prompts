@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import io
 import re
 import shutil
@@ -24,24 +25,38 @@ _PYLINT_MESSAGE = re.compile(r"^\S+:\d+: R0801 ")
 _PYLINT_START = re.compile(r"^\S+:\d+: ")
 
 
-def _base_length(repo: Path, path: str, base: str) -> int:
-    """Return the line count of ``path`` at ``base``, 0 when it is new."""
+def _size(path: str, source: str) -> int:
+    """Return the statements of Python ``source`` that are not imports, else its lines."""
+    if path.endswith(".py"):
+        try:
+            tree = ast.parse(source)
+        except (SyntaxError, ValueError):
+            pass
+        else:
+            return sum(
+                isinstance(node, ast.stmt)
+                and not isinstance(node, (ast.Import, ast.ImportFrom))
+                for node in ast.walk(tree)
+            )
+    return len(source.splitlines())
+
+
+def _base_size(repo: Path, path: str, base: str) -> int:
+    """Return the size of ``path`` at ``base``, 0 when it is new."""
     shown = run_git(repo, "show", f"{base}:{path}")
-    return 0 if shown.returncode else len(shown.stdout.splitlines())
+    return 0 if shown.returncode else _size(path, shown.stdout)
 
 
 def long_files(repo: Path, files: list[str], base: str) -> list[str]:
-    """Flag each file over the limit that the change made longer."""
+    """Flag each file over the limit that the change grew, by non-import statements for Python."""
     limit = int(configured("quality.max_file_lines"))
     old = renamed_from(repo, base)
-    lengths = {
-        name: len((repo / name).read_text(encoding="utf-8").splitlines())
-        for name in files
-    }
+    sources = {name: (repo / name).read_text(encoding="utf-8") for name in files}
     return [
         f"{name}: file has {length} lines, over the limit of {limit}"
-        for name, length in lengths.items()
-        if length > limit and length > _base_length(repo, old.get(name, name), base)
+        for name, source in sources.items()
+        if (length := len(source.splitlines())) > limit
+        and _size(name, source) > _base_size(repo, old.get(name, name), base)
     ]
 
 
