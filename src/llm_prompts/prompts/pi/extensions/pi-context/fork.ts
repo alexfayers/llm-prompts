@@ -783,7 +783,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 			const cold = tooLarge ? `fork ${name} cold on ${model} with a summary${params.mode === "cold" ? "" : mainTokens > WARM_FORK_MAX_TOKENS ? `: context over ${WARM_FORK_MAX_TOKENS} tokens` : ": cheaper than a copy"}` : params.model && model ? coldLabel(name, params.model, model) : undefined;
 			const hint = source ? undefined : cachedHint(registry.all(), role.name, target ?? ctx.cwd, (run) => savedPrice(ctx, run), freshStartCost(ctx, role, params.task, model));
 			const withHint = (text: string) => (hint ? `${text}\n${hint}` : text);
-			let queued = false;
+			let [queued, busy] = [false, false];
 			const launch = async (summary?: string, cancelled?: AbortSignal, summaryUsage?: Usage) => {
 				if (cancelled?.aborted) return false;
 				const files = path.join(getAgentDir(), "pi-context", randomUUID());
@@ -811,7 +811,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 			};
 			if (tooLarge) {
 				signal?.throwIfAborted();
-				queued = slots.full(role.name === "team");
+				busy = slots.full(role.name === "team");
 				registry.start({ id: runId, name, role: role.name, cacheRetention: cacheRetentionOf(role.name), model, state: "running", task: params.task, target, cwd: ctx.cwd, startedAt: Date.now() });
 				const cancelled = background.track(runId);
 				const cancelOnAbort = () => void background.cancelRun(runId);
@@ -820,7 +820,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 				let summaryUsage: Usage | undefined;
 				void summaryOf(ctx, entries, (usage) => (summaryUsage = usage)).then((summary) => launch(summary, cancelled, summaryUsage)).catch(onFail).finally(() => signal?.removeEventListener("abort", cancelOnAbort));
 			} else queued = await launch();
-			return { content: [{ type: "text", text: withHint(`${queued ? "queued" : "started"} ${cold ?? `fork ${name}`} (background)${queued ? ": starts when a running fork finishes" : ""}`) }], details: { name, runId } };
+			return { content: [{ type: "text", text: withHint(`${queued ? "queued" : "started"} ${cold ?? `fork ${name}`} (background)${queued ? ": starts when a running fork finishes" : busy ? ": no slot is free now, so it may wait for one once its summary is built" : ""}`) }], details: { name, runId } };
 		},
 	});
 	/** Starts a cold worker as a copy of the stub shared by the cold workers of its model, effort, role, directory and prompt files. The first worker without one builds it under a lock file, and the others, in any session, wait for it to be published. */
@@ -894,7 +894,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 				}
 			}
 			void awaitStub(dir, lock).then((ready) => (ready ? startChild(child) : Promise.reject(new Error(`stub ${stub} was not published: its build ended without publishing`)))).catch((error) => failTask(ctx, params.role, child, error));
-			return labelled(`${started}\n${child.name} starts when ${stub} finishes`, "waiting");
+			return labelled(`${started}\n${child.name} starts when ${stub} finishes${started.startsWith("queued ") ? ", and the stub waits for a free slot" : ""}`, "waiting");
 		},
 	};
 	pi.registerTool(coldTool);

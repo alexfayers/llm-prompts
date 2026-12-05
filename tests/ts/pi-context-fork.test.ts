@@ -410,13 +410,13 @@ describe("fork tool", () => {
 		for (const reply of [first, other]) assert.match(JSON.parse(reply.content[0].text.split("\n")[0].replace(/^echo: /, "")).prompt, /SHARED SUMMARY/);
 	});
 
-	test("a large fork called while every slot is held replies queued", async () => {
+	test("a large fork called while every slot is held says it may wait for a slot once its summary is built", async () => {
 		limit(1);
 		const gate = path.join(agentDir, "gate-large-queue");
 		const { launch } = await start({ task: `STUB_GATE:${gate}`, name: "hold" }, process.cwd(), undefined, undefined, WARM_FORK_MAX_TOKENS + 1);
 		await new Promise((resolve) => setTimeout(resolve, 150));
 		const queued = await launch({ task: "STUB_REPORT", name: "big" });
-		assert.match(queued.content[0].text, /^queued fork big cold on .* with a summary: context over 150000 tokens \(background\): starts when a running fork finishes/);
+		assert.match(queued.content[0].text, /^started fork big cold on .* with a summary: context over 150000 tokens \(background\): no slot is free now, so it may wait for one once its summary is built/);
 		fs.writeFileSync(gate, "");
 		await eventually(() => registryOf().all().find((run) => run.name === "big")?.state === "done");
 	});
@@ -985,10 +985,10 @@ describe("fork tool", () => {
 			limit(1);
 			const gate = path.join(agentDir, "gate-cold-queue");
 			await launch({ task: `STUB_GATE:${gate}`, name: "holder" });
-			const queued = await launch({ task: "STUB_REPORT", name: "later", model: "prov/cheap" });
-			assert.match(queued.content[0].text, /^queued cold worker later on prov\/cheap \(no shared context\) \(background\): starts when a running fork finishes/);
+			assert.match((await launch({ task: "STUB_REPORT", name: "later", model: "prov/cheap" })).content[0].text, /^queued cold worker later on prov\/cheap \(no shared context\) \(background\): starts when a running fork finishes/);
+			assert.match((await launch({ task: "STUB_REPORT", name: "blocked", model: "prov/other" })).content[0].text, /^waiting cold worker blocked on prov\/other \(no shared context\) \(background\)\nblocked starts when stub-\w+ finishes, and the stub waits for a free slot$/);
 			fs.writeFileSync(gate, "");
-			await eventually(() => registryOf().all().find((run) => run.name === "later")?.state === "done");
+			await eventually(() => ["later", "blocked"].every((name) => registryOf().all().find((run) => run.name === name)?.state === "done"));
 		});
 
 		test("a queued team that fails when maxLive drops below 2 is not kept as queued", async () => {

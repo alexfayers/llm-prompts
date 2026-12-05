@@ -250,9 +250,9 @@ function forkSessionFile({ files = "", model }: Run): string {
 	return (model && coldSessionFile(files)) || path.join(files, "seed.jsonl");
 }
 
-/** Records each fork run that is not queued, and each member of a live team, as a child of the root, a finished one with its last sampled context. */
+/** Records each fork run and team member that is not queued as a child of the root, a finished one with its last sampled context. A member of a team that is no longer live counts as finished, and an ended team's members are read only on the first sample that finds it ended. */
 export function addForkChildren(root: Scan, scans: Map<string, Scan>, runs: Run[]): void {
-	const members = runs.flatMap((run) => (run.role === "team" && run.files && isLive(run) ? membersOf(run.files) : []));
+	const members = runs.flatMap((run) => (run.role === "team" && run.files && !root.children.get(run.id)?.done ? membersOf(run.files).map((member) => (isLive(run) ? member : { ...member, state: "done" as const })) : []));
 	for (const run of [...runs, ...members].filter((candidate) => !candidate.queued)) {
 		const done = !isLive(run);
 		const scan = scans.get(run.id);
