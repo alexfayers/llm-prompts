@@ -62,6 +62,19 @@ describe("work", () => {
 		assert.match(await work({ action: "drop", key: "a" }), /dropped a\. Next queued: c/);
 	});
 
+	test("move puts a queued ask first, or before another queued ask, and done then names it next", async () => {
+		const { work, widgets } = await load(1);
+		for (const key of ["a", "b", "c", "d"]) await work({ action: "add", key, text: `fix ${key}` });
+		assert.equal(await work({ action: "move", key: "d" }), "queue: d, b, c");
+		assert.equal(await work({ action: "move", key: "b", before: "d" }), "queue: b, d, c");
+		assert.equal(await work({ action: "move", key: "b", before: "c" }), "queue: d, b, c");
+		assert.deepEqual(widgets.at(-1), ["Work 1/1 - doing: a | queued: d, b, c"]);
+		assert.match(await work({ action: "done", key: "a" }), /Next queued: d\./);
+		await assert.rejects(work({ action: "move", key: "a" }), /a is done, not queued/);
+		await assert.rejects(work({ action: "move", key: "b", before: "a" }), /a is done, not queued/);
+		await assert.rejects(work({ action: "move", key: "b", before: "b" }), /itself/);
+	});
+
 	test("the cap is per session", async () => {
 		const { work, ctxFor } = await load(1);
 		await work({ action: "add", key: "a", text: "fix a" });

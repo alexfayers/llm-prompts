@@ -137,12 +137,13 @@ export default function (pi: ExtensionAPI) {
 	pi.registerTool({
 		name: "work",
 		label: "Work",
-		description: `Track the user's asks of this session, at most the installed cap (maxWork) in progress. add <key> <text> [task] starts an ask, or queues it at the cap and returns the line to tell the user. start <key> claims a queued or waiting ask. start, done and drop also act on an ask an ended session left. done <key> ends an ask and names the next queued one. wait <key> marks an ask as blocked on the user. drop <key> removes it. list shows every ask.`,
+		description: `Track the user's asks of this session, at most the installed cap (maxWork) in progress. add <key> <text> [task] starts an ask, or queues it at the cap and returns the line to tell the user. start <key> claims a queued or waiting ask. start, done and drop also act on an ask an ended session left. done <key> ends an ask and names the next queued one. wait <key> marks an ask as blocked on the user. drop <key> removes it. move <key> [before] puts a queued ask first in the queue, or just before the queued ask named in before. list shows every ask.`,
 		parameters: Type.Object({
-			action: Type.Union([Type.Literal("add"), Type.Literal("start"), Type.Literal("done"), Type.Literal("wait"), Type.Literal("drop"), Type.Literal("list")]),
+			action: Type.Union([Type.Literal("add"), Type.Literal("start"), Type.Literal("done"), Type.Literal("wait"), Type.Literal("drop"), Type.Literal("move"), Type.Literal("list")]),
 			key: Type.Optional(Type.String({ description: "Short slug, such as fix-login. Required except for list" })),
 			text: Type.Optional(Type.String({ description: "What the user asked, for add" })),
 			task: Type.Optional(Type.String({ description: "The planned memory task/ name, for add" })),
+			before: Type.Optional(Type.String({ description: "The queued ask to move key in front of, for move. Omit to move key first" })),
 		}),
 		async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
 			const file = fileOf(ctx.cwd, ctx.sessionManager.getSessionId());
@@ -165,7 +166,7 @@ export default function (pi: ExtensionAPI) {
 				save();
 				return reply(status === "doing" ? `started ${key} (${active(rows)}/${cap})` : capLine(rows, key));
 			}
-			const source = row || params.action === "wait" ? undefined : endedWork(ctx).find((ended) => ended.rows.some((candidate) => candidate.key === key && candidate.status !== "done"));
+			const source = row || params.action === "wait" || params.action === "move" ? undefined : endedWork(ctx).find((ended) => ended.rows.some((candidate) => candidate.key === key && candidate.status !== "done"));
 			if (source) {
 				const adopted = source.rows.find((candidate) => candidate.key === key)!;
 				writeFile(source.file, source.rows.filter((candidate) => candidate !== adopted), source.pid);
@@ -179,6 +180,22 @@ export default function (pi: ExtensionAPI) {
 				rows.push(row);
 			}
 			if (!row) throw new Error(`unknown ask "${key}"`);
+			if (params.action === "move") {
+				const queued = (name: string) => {
+					const found = rows.find((candidate) => candidate.key === name);
+					if (found?.status !== "queued") throw new Error(found ? `${name} is ${found.status}, not queued` : `unknown ask "${name}"`);
+					return found;
+				};
+				queued(key);
+				if (params.before === key) throw new Error("cannot move an ask before itself");
+				const anchor = params.before ? queued(params.before) : rows.find((candidate) => candidate.status === "queued")!;
+				if (anchor !== row) {
+					rows.splice(rows.indexOf(row), 1);
+					rows.splice(rows.indexOf(anchor), 0, row);
+				}
+				save();
+				return reply(`queue: ${keysOf(rows, "queued").join(", ")}`);
+			}
 			if (params.action === "drop") rows.splice(rows.indexOf(row), 1);
 			else if (params.action === "start") {
 				if (row.status !== "doing" && active(rows) >= cap) {
