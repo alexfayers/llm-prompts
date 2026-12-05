@@ -17,8 +17,8 @@ allowed_subagents: Explore, worker, surveyor, reasoner, reviewer
 allowed_subagents: Explore
 {% endif %}
 {% endif %}
-generate_variants: sonnet-low
-pi_extra_variants: terra-low
+generate_variants: sonnet-low,sonnet-medium,opus-medium,opus-high
+pi_extra_variants: terra-low,terra-medium,sol-medium,sol-high
 color: purple
 ---
 

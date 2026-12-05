@@ -35,7 +35,7 @@ from urllib.request import url2pathname
 
 from jinja2 import TemplateError
 
-from . import console, pi_models, skill_owner, telemetry_core
+from . import agent_levels, console, pi_models, skill_owner, telemetry_core
 from .claude_models import catalogue
 from .colors import paint
 from .console import LogLevel, log
@@ -2101,6 +2101,7 @@ def _apply_variant_frontmatter(
     effort_value: str = "",
     note: str = "",
     main: str = "",
+    name: str = "",
 ) -> str:
     """Rewrite a template's frontmatter for one generated model/effort variant.
 
@@ -2124,6 +2125,7 @@ def _apply_variant_frontmatter(
         effort_value: Value to emit as the ``effort`` key; defaults to ``effort``.
         note: Description suffix of a role spawned by name instead.
         main: Name of the variant that carries the role's full description.
+        name: Name that replaces the variant's own name.
 
     Returns:
         Content with the variant's frontmatter applied.
@@ -2161,7 +2163,8 @@ def _apply_variant_frontmatter(
 
         key = line.partition(": ")[0].strip()
         if key == "name":
-            lines.append(f"name: {stem if note else f'{stem}-{model}-{effort}'}")
+            own = stem if note else f"{stem}-{model}-{effort}"
+            lines.append(f"name: {name or own}")
         elif key == "description" and main:
             lines.append(f"description: Same role as {main}. {suffix}")
             skip_description_block = True
@@ -2333,21 +2336,18 @@ def _expand_agent_variants(
         listed = ", ".join(f"{model} {'/'.join(e)}" for model, e in efforts.items())
         note = f"[spawn as {stem}@<model>:<effort> - {listed}]"
         return [(f"{stem}.md", _apply_variant_frontmatter(stripped, stem, note=note))]
-    return [
-        (
-            f"{stem}-{spec.model}-{spec.effort}.md",
-            _apply_variant_frontmatter(
-                stripped,
-                stem,
-                spec.model,
-                spec.effort,
-                spec.model_value,
-                spec.effort_value,
-                main=f"{stem}-{specs[0].model}-{specs[0].effort}" if i else "",
-            ),
-        )
-        for i, spec in enumerate(specs)
+    variants = {f"{spec.model}-{spec.effort}": spec for spec in specs}
+    main = f"{stem}-{next(iter(variants), '')}"
+    named = [
+        (f"{stem}-{t}", s, main if i else "")
+        for i, (t, s) in enumerate(variants.items())
     ]
+    named += [
+        (f"{stem}-{level}", variants[t], f"{stem}-{t}")
+        for level, t in agent_levels.levels_of(variants)
+    ]
+    apply = partial(_apply_variant_frontmatter, stripped, stem)
+    return [(f"{n}.md", apply(*s, main=m, name=n)) for n, s, m in named]
 
 
 _ROLE_VARIANTS_FILE = "agent-role-variants.json"

@@ -341,13 +341,13 @@ class TestExpandAgentVariants:
         self, tmp_path: Path
     ) -> None:
         src = _make_variant_template(
-            tmp_path, "worker.md", "worker", "sonnet-low,sonnet-medium"
+            tmp_path, "worker.md", "worker", "sonnet-low,sonnet-high"
         )
 
         generated = _expand_agent_variants(src)
 
         names = {name for name, _ in generated}
-        assert names == {"worker-sonnet-low.md", "worker-sonnet-medium.md"}
+        assert names == {"worker-sonnet-low.md", "worker-sonnet-high.md"}
         by_name = dict(generated)
         _, frontmatter = parse_frontmatter(by_name["worker-sonnet-low.md"])
         assert frontmatter["name"] == "worker-sonnet-low"
