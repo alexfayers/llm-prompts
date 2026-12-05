@@ -18,6 +18,8 @@ def changed_files(
 ) -> tuple[Path, list[str]]:
     """Return the repo root and its changed and untracked files ending in ``suffixes``, or just ``only`` when given.
 
+    Files that the repo's .gitattributes marks ``linguist-generated`` are left out.
+
     Changes are measured against ``base``.
 
     The list is empty when ``cwd`` is not in a repo or the repo is not opted in.
@@ -32,7 +34,21 @@ def changed_files(
     wanted = {name for name in names if name.endswith(suffixes)}
     if only is not None:
         wanted &= {Path(only).resolve().relative_to(repo.resolve()).as_posix()}
-    return repo, sorted(wanted)
+    return repo, sorted(wanted - _generated(repo, wanted))
+
+
+def _generated(repo: Path, names: set[str]) -> set[str]:
+    """Return the paths among ``names`` that the repo's .gitattributes marks ``linguist-generated``."""
+    if not names:
+        return set()
+    fields = run_git(
+        repo, "check-attr", "-z", "linguist-generated", "--", *names
+    ).stdout.split("\0")
+    return {
+        path
+        for path, value in zip(fields[0::3], fields[2::3], strict=False)
+        if value in {"set", "true"}
+    }
 
 
 def _worktree_diff(repo: Path, base: str, *args: str) -> list[str]:
