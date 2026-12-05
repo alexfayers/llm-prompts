@@ -546,6 +546,16 @@ describe("renderFold", () => {
 		assert.deepEqual(renderFold(message, options(false), theme)?.render(80).map((line) => line.trimEnd()), ['checkpoint summary to "a" (ctrl+o to expand)']);
 	});
 
+	test("a click opens a collapsed fold to its full text, and a second click closes it", () => {
+		const msg = { ...message };
+		const shown = () => renderFold(msg, options(false), theme)!.render(80).map((line) => line.trimEnd());
+		const click = () => renderFold(msg, options(false), theme)!.handleMouse!({ type: "click", button: "left", x: 0, y: 0, width: 40, height: 1 } as any);
+		assert.deepEqual(click(), { handled: true });
+		assert.ok(shown().some((line) => line.includes("Long outcome")));
+		click();
+		assert.deepEqual(shown(), ['checkpoint summary to "a" (ctrl+o to expand)']);
+	});
+
 	test("expanded, a fold falls back to pi's full-text view", () => {
 		assert.equal(renderFold(message, options(true), theme), undefined);
 	});

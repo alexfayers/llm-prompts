@@ -1,4 +1,4 @@
-// Adds the checkpoint tool: mark a point, then rewind to replace the work since a mark, an earlier tool call, the last user message, the previous exchange or a fork's start with a summary or the raw tool results. A new summary fold replaces earlier folds it removes, and a raw fold keeps their text. A fold shows collapsed to one line until expanded.
+// Adds the checkpoint tool: mark a point, then rewind to replace the work since a mark, an earlier tool call, the last user message, the previous exchange or a fork's start with a summary or the raw tool results. A new summary fold replaces earlier folds it removes, and a raw fold keeps their text. A fold shows collapsed to one line until expanded or clicked.
 // Also appends a short checkpoint reminder to a tool result each time another threshold of tool-result tokens builds up since the last checkpoint call, across user messages. Only the first reminder after a checkpoint call carries the advice.
 // Once per run it also names the mark or tool call to rewind to, when the run's tokens cost more to carry than a rewind costs.
 // Config: settings.json llmPrompts.checkpoint.shape (set to "result" to carry the fold in the rewind tool result instead of a separate message)
@@ -11,6 +11,7 @@ import { Box, Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { recordMainTools } from "./pi-context/registry.ts";
 import { branchOf, projectedOf } from "./pi-context/branch.ts";
+import { clickToOpen, forgetClick } from "./pi-context/click-open.ts";
 
 type Block = { type: string; id?: string; name?: string; text?: string; arguments?: unknown };
 type Details = { action?: "mark" | "rewind"; name?: string; target?: string; mode?: "summary" | "raw"; summary?: string };
@@ -251,13 +252,16 @@ function nudge(pi: ExtensionAPI) {
 	});
 }
 
-/** Shows a fold as one row naming its mode and target, and leaves the expanded view to pi. */
+/** Shows a fold as one row naming its mode and target, which a click toggles, and leaves the expanded view to pi. */
 export const renderFold: MessageRenderer = (message, { expanded, outputPad, keyHint }, theme) => {
-	if (expanded) return undefined;
+	if (expanded) {
+		forgetClick(message);
+		return undefined;
+	}
 	const header = typeof message.content === "string" ? message.content.match(FOLD_HEADER)?.[0].slice(1, -1) : undefined;
 	const row = new Box(outputPad, 0, (text) => theme.bg("customMessageBg", text));
 	row.addChild(new Text(`${theme.fg("customMessageText", header ?? FOLD_TYPE)} (${keyHint("app.tools.expand", "to expand")})`, 0, 0));
-	return row;
+	return clickToOpen(message, row, outputPad);
 };
 
 export default function (pi: ExtensionAPI) {
