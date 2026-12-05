@@ -21,5 +21,4 @@ Bugs and annoyances: `{{SKILL_DIR}}/report-issue.md`.
 
 {% set ISSUE_TYPE = "Feature" %}
 {% set ISSUE_LABEL = "enhancement" %}
-{% set STATUS_NOTE = "Set `Backlog` for a new idea or parked work, `Todo` when picked for now." %}
 {% include "shared/includes/issue-open.md" %}
