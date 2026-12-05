@@ -28,6 +28,12 @@ export function openAsks(events) {
 export const askLines = (asks) => asks.map((ask) => `${ask.id}: ${ask.text}`);
 
 /**
+ * The open asks, one per line.
+ * @param {AskEvent[]} events
+ */
+export const listAsks = (events) => askLines(openAsks(events)).join("\n") || "no pending asks";
+
+/**
  * Check an asks tool call against the log and build the event it appends.
  * @param {AskEvent[]} events
  * @param {AskEvent} call

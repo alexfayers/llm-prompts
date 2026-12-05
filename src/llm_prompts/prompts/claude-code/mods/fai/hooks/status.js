@@ -1,5 +1,5 @@
 // Shows context use, the prompt cache and the pending asks as rows of the status line, and adds the asks tool to pin and resolve them.
-import { askEvent, askLines, openAsks } from '../core/asks.js'
+import { askEvent, askLines, listAsks, openAsks } from '../core/asks.js'
 import { usageRow } from '../core/status.js'
 
 const events = []
@@ -27,8 +27,11 @@ export function register(on) {
         required: ['action'],
       },
     })
+    await $.command.register({ name: 'asks', description: 'List the pending asks' })
     return next(e)
   })
+
+  on('command.run', { command: 'asks' }, async () => ({ text: listAsks(events) }))
 
   on('tool.call', { tool: 'mcp__fai__asks' }, async ($, e) => {
     try {
