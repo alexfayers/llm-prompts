@@ -99,12 +99,13 @@ max_file_lines = 400
 max_function_size = 50
 max_complexity = 10
 max_test_ratio = 3
+min_test_ratio_lines = 10
 
 [quality.repos]
 "owner/repo" = true
 ```
 
-A file over `max_file_lines` is flagged only when the change grows it. A Python file grows when it gains statements other than imports. Any other file grows when it gains lines.
+A file over `max_file_lines` is flagged only when the change grows it. A Python file grows when it gains statements other than imports. Any other file grows when it gains lines. A change is flagged for having over `max_test_ratio` test lines per source line only when it adds at least `min_test_ratio_lines` source lines.
 
 ### No-yap mode
 

@@ -60,6 +60,7 @@ def test_check_prints_values_with_defaults(
         "quality.max_function_size = 50 (default)\n"
         "quality.max_complexity = 10 (default)\n"
         "quality.max_test_ratio = 3 (default)\n"
+        "quality.min_test_ratio_lines = 10 (default)\n"
         "work.max_in_flight = 3 (default)\n"
         "afk.limit_factor = 1.0 (default)\n"
         "maintenance.enabled = false (default)\n"
