@@ -56,7 +56,7 @@
 | src/llm\_prompts/config\_edit.py                                         |       65 |        3 |     95% | 50-51, 82 |
 | src/llm\_prompts/config\_file.py                                         |       12 |        0 |    100% |           |
 | src/llm\_prompts/console.py                                              |       18 |        1 |     94% |        48 |
-| src/llm\_prompts/contribute.py                                           |     1677 |       75 |     96% |135, 239, 279-280, 307-308, 508-509, 541-542, 736, 902-904, 927, 1151, 1154, 1211, 1222, 1332-1333, 1389, 1493, 1539-1540, 1553, 1982-1985, 1993, 1995, 2005-2006, 2048-2049, 2248-2249, 2270, 2286-2287, 2296-2297, 2316, 2327-2328, 2399, 2622-2627, 2631, 2669-2675, 2798, 2844-2845, 2879, 2920, 2929-2930, 2996, 3055-3077, 3190, 3335 |
+| src/llm\_prompts/contribute.py                                           |     1677 |       70 |     96% |135, 239, 279-280, 307-308, 508-509, 541-542, 736, 902-904, 927, 1151, 1154, 1211, 1222, 1332-1333, 1389, 1493, 1539-1540, 1553, 1985, 1993, 1995, 2005-2006, 2048-2049, 2248-2249, 2270, 2286-2287, 2296-2297, 2316, 2327-2328, 2399, 2622-2627, 2631, 2669-2675, 2798, 2844-2845, 2879, 2922, 3004, 3063-3085, 3198, 3343 |
 | src/llm\_prompts/exit\_reason.py                                         |        9 |        0 |    100% |           |
 | src/llm\_prompts/extension\_factories.py                                 |       12 |        0 |    100% |           |
 | src/llm\_prompts/fork\_limits.py                                         |        9 |        0 |    100% |           |
@@ -87,7 +87,7 @@
 | src/llm\_prompts/main\_sync.py                                           |      661 |       24 |     96% |244, 302-303, 315, 447-448, 533, 675-676, 823, 906, 933-934, 1090, 1171, 1190-1191, 1209, 1226, 1239, 1243, 1279, 1344, 1410 |
 | src/llm\_prompts/manifest.py                                             |      117 |        1 |     99% |        85 |
 | src/llm\_prompts/mcp.py                                                  |       85 |        1 |     99% |        91 |
-| src/llm\_prompts/network.py                                              |       36 |        0 |    100% |           |
+| src/llm\_prompts/network.py                                              |       41 |        0 |    100% |           |
 | src/llm\_prompts/overlay\_merge.py                                       |       52 |        2 |     96% |   71, 109 |
 | src/llm\_prompts/pi\_models.py                                           |       23 |        5 |     78% |15-16, 43-44, 46 |
 | src/llm\_prompts/plugins.py                                              |      198 |       14 |     93% |48, 135-136, 140-141, 165-169, 185, 215, 244, 302, 312, 420, 476 |
@@ -187,7 +187,7 @@
 | tests/test\_config\_edit.py                                              |       99 |        0 |    100% |           |
 | tests/test\_conftest.py                                                  |       94 |        4 |     96% |194-196, 209 |
 | tests/test\_contribute.py                                                |      507 |        0 |    100% |           |
-| tests/test\_contribute\_worktrees.py                                     |     2831 |        0 |    100% |           |
+| tests/test\_contribute\_worktrees.py                                     |     2812 |        0 |    100% |           |
 | tests/test\_e2e\_git.py                                                  |      450 |        0 |    100% |           |
 | tests/test\_extension\_factories.py                                      |       29 |        0 |    100% |           |
 | tests/test\_filter\_findings\_script.py                                  |       90 |        0 |    100% |           |
@@ -266,7 +266,7 @@
 | tests/watch/test\_runner.py                                              |      120 |        0 |    100% |           |
 | tests/watch/test\_watch\_cli.py                                          |       57 |        0 |    100% |           |
 | tests/worker\_share.py                                                   |       66 |        1 |     98% |       122 |
-| **TOTAL**                                                                | **46663** |  **851** | **98%** |           |
+| **TOTAL**                                                                | **46649** |  **846** | **98%** |           |
 
 
 ## Setup coverage badge
