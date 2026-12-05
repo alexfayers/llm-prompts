@@ -42,12 +42,16 @@ test-scripts:
 check: _uv
     {{low}} uv run llm-prompts check
 
-# Validate the Claude Code mod plugins with claude. It skips where claude is not on PATH.
+# Validate the Claude Code mod plugins with claude, each with the shared core copied in as the installer does. It skips where claude is not on PATH.
 validate-mods:
     #!/usr/bin/env bash
     command -v claude > /dev/null || { echo 'validate-mods: claude is not on PATH, skipping.'; exit 0; }
+    scratch="$(mktemp -d)"
+    trap 'rm -r "$scratch"' EXIT
     for plugin in src/llm_prompts/prompts/claude-code/mods/*/; do
-        claude plugin validate --strict "$plugin" || exit 1
+        cp -r "$plugin" "$scratch/"
+        cp -r src/llm_prompts/prompts/pi/extensions/core "$scratch/$(basename "$plugin")/core"
+        claude plugin validate --strict "$scratch/$(basename "$plugin")" || exit 1
     done
 
 # Seed state for the upgrade smoke test. Setup of the latest release already seeds all of it.

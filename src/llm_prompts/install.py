@@ -3814,6 +3814,9 @@ def _pi_defaults(fragments: list[Path]) -> dict[str, Any]:
     return defaults
 
 
+_SHARED_CORE_DIR = "core"
+
+
 def _pi_extension_sources(source_dirs: Iterable[Path]) -> dict[str, Path]:
     """Map each pi extension name to its source in the ``pi/extensions`` directories; a later directory wins."""
     sources: dict[str, Path] = {}
@@ -3824,6 +3827,11 @@ def _pi_extension_sources(source_dirs: Iterable[Path]) -> dict[str, Path]:
                     path.name: path
                     for path in sorted(source_dir.glob("*.ts"))
                     + sorted(path.parent for path in source_dir.glob("*/index.ts"))
+                    + [
+                        path
+                        for path in [source_dir / _SHARED_CORE_DIR]
+                        if path.is_dir()
+                    ]
                 }
             )
     return sources
@@ -3835,6 +3843,7 @@ def _install_pi_extensions(
     """Copy every pi extension from the source directories into ``dest_dir``.
 
     An extension is a ``*.ts`` file or a subdirectory holding an ``index.ts``, copied whole.
+    The ``core`` subdirectory of shared modules is copied too.
     A destination file that exists but was not installed by llm-prompts is left alone.
     A file installed last time and no longer a source is removed.
 
@@ -3901,8 +3910,19 @@ def _plugin_files(plugin: Path) -> dict[Path, bytes]:
     }
 
 
+def _plugin_source_files(plugin: Path, core_dir: Path) -> dict[Path, bytes]:
+    """Map each file of a plugin source, with the shared core under ``core``, to its bytes."""
+    return {
+        **_plugin_files(plugin),
+        **{Path("core") / path: data for path, data in _plugin_files(core_dir).items()},
+    }
+
+
 def _install_claude_mods(
-    source_dirs: list[Path], skills_dir: Path, previous_files: Collection[str]
+    source_dirs: list[Path],
+    skills_dir: Path,
+    previous_files: Collection[str],
+    core_dir: Path,
 ) -> set[str]:
     """Copy every mods plugin of the source directories into Claude Code's skills directory.
 
@@ -3915,6 +3935,7 @@ def _install_claude_mods(
         source_dirs: Candidate ``claude-code/mods`` directories, core first, then overlays.
         skills_dir: Claude Code's skills directory.
         previous_files: File paths llm-prompts installed for Claude Code last time.
+        core_dir: The shared modules, copied into each plugin as ``core``.
 
     Returns:
         Names of the installed plugins; a later source wins on a name collision.
@@ -3948,9 +3969,12 @@ def _install_claude_mods(
                 f"[claude-code] Skipped mods plugin {name}: {dest} is not managed by llm-prompts.",
             )
             continue
-        if not dest.is_dir() or _plugin_files(dest) != _plugin_files(source):
+        if not dest.is_dir() or _plugin_files(dest) != _plugin_source_files(
+            source, core_dir
+        ):
             shutil.rmtree(dest, ignore_errors=True)
             shutil.copytree(source, dest)
+            shutil.copytree(core_dir, dest / "core")
             _record_change("Installed", "mods", name)
         installed.add(name)
     return installed
@@ -5812,6 +5836,7 @@ def main(
                 ],
                 skills_parent / "skills",
                 set(previous_manifest.get("claude-code", {}).get("files", [])),
+                root_dir / "pi" / "extensions" / _SHARED_CORE_DIR,
             )
         _check_unmanaged(
             skills_parent / "skills", managed, f"{skill_agent} skills", is_dir=True

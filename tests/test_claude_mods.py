@@ -53,6 +53,8 @@ def test_mods_setting_installs_and_removes_the_fai_plugin(
         json.loads((plugin / ".claude-plugin" / "plugin.json").read_text())["name"]
         == "fai"
     )
+    core = Path(__file__).parents[1] / "src/llm_prompts/prompts/pi/extensions/core"
+    assert (plugin / "core" / "asks.js").read_bytes() == (core / "asks.js").read_bytes()
     assert (
         str(plugin)
         in json.loads(manifest.read_text())["agents"]["claude-code"]["files"]

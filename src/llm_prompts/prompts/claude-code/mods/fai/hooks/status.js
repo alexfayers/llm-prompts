@@ -1,20 +1,13 @@
 // Shows context use, the prompt cache and the pending asks as rows of the status line, and adds the asks tool to pin and resolve them.
-const ASK_ID_PREFIX = 'a'
-const MS_PER_MINUTE = 60_000
+import { askEvent, askLines, openAsks } from '../core/asks.js'
+import { usageRow } from '../core/status.js'
 
-let asks = []
-let askCount = 0
-
-function cacheLabel(cache, now) {
-  if (!cache) return 'cache: none'
-  if (!cache.isWarm || cache.expiresAt === undefined) return 'cache: cold'
-  return 'cache: warm ' + Math.max(0, Math.ceil((cache.expiresAt - now) / MS_PER_MINUTE)) + 'm'
-}
+const events = []
 
 function statusRows(usage, now) {
-  const percent = usage.context.percent === undefined ? '-' : usage.context.percent + '%'
-  const rows = ['ctx ' + percent + ' | ' + cacheLabel(usage.promptCache, now)]
-  if (asks.length > 0) rows.push('asks: ' + asks.map((ask) => ask.id + ' ' + ask.text).join(' | '))
+  const asks = openAsks(events)
+  const rows = [usageRow(usage, now)]
+  if (asks.length > 0) rows.push('asks: ' + askLines(asks).join(' | '))
   return rows
 }
 
@@ -38,18 +31,14 @@ export function register(on) {
   })
 
   on('tool.call', { tool: 'mcp__fai__asks' }, async ($, e) => {
-    if (e.action === 'add') {
-      if (!e.text) return { result: 'add needs text' }
-      askCount += 1
-      const id = ASK_ID_PREFIX + askCount
-      asks.push({ id, text: e.text })
+    try {
+      const { event, confirmation } = askEvent(events, e)
+      events.push(event)
       $.ui.invalidate('ui.render')
-      return { result: 'ask ' + id + ' pinned' }
+      return { result: confirmation }
+    } catch (error) {
+      return { result: error.message }
     }
-    if (!asks.some((ask) => ask.id === e.id)) return { result: 'no pending ask ' + e.id }
-    asks = asks.filter((ask) => ask.id !== e.id)
-    $.ui.invalidate('ui.render')
-    return { result: 'ask ' + e.id + ' resolved' }
   })
 
   on('session.measure', async ($, e, next) => {

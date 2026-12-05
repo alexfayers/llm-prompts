@@ -2,6 +2,7 @@
 // Commands: /answer [<id> [<text>]] (also ctrl+shift+a)
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
+import { askEvent, askLines, openAsks as openAskEvents, type Ask, type AskEvent, type AskOption as Option } from "./core/asks.js";
 
 const ENTRY_TYPE = "pending-asks";
 const WIDGET_KEY = "pending-asks";
@@ -13,27 +14,15 @@ const ASK_USER_TOOL = "ask_user";
 const RESTATE_RULE = `Where something awaits the user's decision, MUST restate EVERY pending ask in full in each message until it is answered. MUST NOT back-reference them ("the two from earlier", "the previous proposal").`;
 
 type AskEntry = { type: string; customType?: string; message?: { role?: string }; data?: { action?: "add" | "resolve"; id?: string; text?: string; options?: Option[] } };
-type Option = { title: string; description?: string };
-type Ask = { id: string; text: string; options?: Option[] };
 const OWN_ANSWER = "Type my own answer";
 
-/** The asks added and not yet resolved on the branch, oldest first. */
-export function openAsks(entries: AskEntry[]): Ask[] {
-	const open = new Map<string, Ask>();
-	for (const { type, customType, data } of entries) {
-		if (type !== "custom" || customType !== ENTRY_TYPE || !data?.id) continue;
-		if (data.action === "add") open.set(data.id, { id: data.id, text: data.text ?? "", options: data.options });
-		else open.delete(data.id);
-	}
-	return [...open.values()];
-}
+const askEvents = (entries: AskEntry[]): AskEvent[] => entries.flatMap((entry) => (entry.type === "custom" && entry.customType === ENTRY_TYPE && entry.data ? [entry.data as AskEvent] : []));
 
-const lines = (asks: Ask[]): string[] => asks.map((ask) => `${ask.id}: ${ask.text}`);
+/** The asks added and not yet resolved on the branch, oldest first. */
+export const openAsks = (entries: AskEntry[]): Ask[] => openAskEvents(askEvents(entries));
 
 /** The open asks of the branch, one per line, as the bare word `asks` shows them. */
-export const listAsks = (entries: AskEntry[]): string => lines(openAsks(entries)).join("\n") || "no pending asks";
-
-const nextId = (entries: AskEntry[]): string => `a${entries.filter((entry) => entry.customType === ENTRY_TYPE && entry.data?.action === "add").length + 1}`;
+export const listAsks = (entries: AskEntry[]): string => askLines(openAsks(entries)).join("\n") || "no pending asks";
 
 type AskContext = Pick<ExtensionContext, "hasUI" | "ui" | "sessionManager">;
 const branchEntries = (ctx: Pick<ExtensionContext, "sessionManager">) => ctx.sessionManager.getBranch() as unknown as AskEntry[];
@@ -41,13 +30,8 @@ const branchEntries = (ctx: Pick<ExtensionContext, "sessionManager">) => ctx.ses
 const refresh = (ctx: AskContext) => {
 	if (!ctx.hasUI) return;
 	const asks = openAsks(branchEntries(ctx));
-	ctx.ui.setWidget(WIDGET_KEY, asks.length ? [`Pending asks - /answer or ${ANSWER_SHORTCUT}`, ...lines(asks)] : undefined);
+	ctx.ui.setWidget(WIDGET_KEY, asks.length ? [`Pending asks - /answer or ${ANSWER_SHORTCUT}`, ...askLines(asks)] : undefined);
 };
-
-function pinAsk(pi: Pick<ExtensionAPI, "appendEntry">, ctx: AskContext, id: string, text: string, options?: Option[]): void {
-	pi.appendEntry(ENTRY_TYPE, { action: "add", id, text, ...(options?.length && { options }) });
-	refresh(ctx);
-}
 
 const resolveAsk = (pi: Pick<ExtensionAPI, "appendEntry">, ctx: AskContext, id: string) => {
 	pi.appendEntry(ENTRY_TYPE, { action: "resolve", id });
@@ -72,7 +56,7 @@ async function answer(pi: ExtensionAPI, ctx: AskContext, args: string): Promise<
 	const [, id = "", given = ""] = args.trim().match(/^(\S*)\s*([\s\S]*)$/) ?? [];
 	let ask = asks.find((open) => open.id === id);
 	if (id && !ask) return ctx.ui.notify(`unknown ask "${id}"`, "error");
-	if (!ask) ask = asks[lines(asks).indexOf((await ctx.ui.select("Answer which ask?", lines(asks))) ?? "")];
+	if (!ask) ask = asks[askLines(asks).indexOf((await ctx.ui.select("Answer which ask?", askLines(asks))) ?? "")];
 	if (!ask) return;
 	const prompt = `Answer to ${ask.id}: ${ask.text}`;
 	const choices = (ask.options ?? []).map((option) => (option.description ? `${option.title} - ${option.description}` : option.title));
@@ -128,19 +112,10 @@ export default function (pi: ExtensionAPI) {
 			id: Type.Optional(Type.String({ description: "The ask to resolve. Not allowed with add" })),
 		}),
 		async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
-			const entries = branchEntries(ctx);
-			let id = params.id ?? "";
-			if (params.action === "add") {
-				if (!params.text) throw new Error("add needs text");
-				if (id) throw new Error("add assigns its own id: drop id, and resolve with the id that add returns");
-				id = nextId(entries);
-				pinAsk(pi, ctx, id, params.text, params.options);
-			} else {
-				if (params.options) throw new Error("options are only for add");
-				if (!openAsks(entries).some((ask) => ask.id === id)) throw new Error(`unknown ask "${id}"`);
-				resolveAsk(pi, ctx, id);
-			}
-			return { content: [{ type: "text" as const, text: `ask ${id} ${params.action === "add" ? "pinned" : "resolved"}` }], details: {} };
+			const { event, confirmation } = askEvent(askEvents(branchEntries(ctx)), params);
+			pi.appendEntry(ENTRY_TYPE, event);
+			refresh(ctx);
+			return { content: [{ type: "text" as const, text: confirmation }], details: {} };
 		},
 	});
 
