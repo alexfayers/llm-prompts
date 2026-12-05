@@ -35,7 +35,7 @@ from urllib.request import url2pathname
 
 from jinja2 import TemplateError
 
-from . import console, telemetry_core
+from . import console, pi_models, telemetry_core
 from .claude_models import catalogue
 from .colors import paint
 from .console import LogLevel, log
@@ -2018,7 +2018,6 @@ def _install_plugin_skills(
 
 
 _LONG_CONTEXT_SUFFIX = "[1m]"
-_PI_LIST_MODELS_TIMEOUT_SECONDS = 30
 
 
 def _resolve_variant_model(alias: str, catalogue: dict[str, str]) -> str:
@@ -2069,32 +2068,6 @@ def _newest_variant_model(
     return resolved
 
 
-def _pi_model_catalogue() -> dict[str, str]:
-    """Map every ``provider/model`` pi lists to itself, empty when pi is unavailable.
-
-    Returns:
-        Mapping of ``provider/model`` to the value to request.
-    """
-    pi = shutil.which("pi")
-    if pi is None:
-        return {}
-    try:
-        listing = subprocess.run(
-            [pi, "--offline", "--list-models"],
-            env=_pi_env(),
-            capture_output=True,
-            text=True,
-            timeout=_PI_LIST_MODELS_TIMEOUT_SECONDS,
-            check=False,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return {}
-    if listing.returncode:
-        return {}
-    columns = (line.split() for line in listing.stdout.splitlines()[1:])
-    return {f"{c[0]}/{c[1]}": f"{c[0]}/{c[1]}" for c in columns if len(c) > 1}
-
-
 def _resolve_pi_variant_model(
     tier: str, models: dict[str, str], catalogue: Callable[[], dict[str, str]]
 ) -> str:
@@ -2104,7 +2077,7 @@ def _resolve_pi_variant_model(
         tier: Tier alias from a variant token.
         models: Tier-to-model map; a value holding ``*`` selects the newest listed
             model with ``*`` standing for the version.
-        catalogue: Returns :func:`_pi_model_catalogue`, called only for a selector.
+        catalogue: Returns :func:`pi_models.catalogue`, called only for a selector.
 
     Returns:
         The newest match, else the mapped value, else the tier unchanged.
@@ -3259,8 +3232,9 @@ def _write_pi_fork_tiers(path: Path, root_dir: Path, overlay_dirs: list[Path]) -
         [root_dir / "pi" / "agent-models.json"]
         + [d / "pi" / "agent-models.json" for d in overlay_dirs]
     )
-    catalogue = cache(_pi_model_catalogue)
-    tiers = {t: _resolve_pi_variant_model(t, models, catalogue) for t in models}
+    tiers = {
+        t: _resolve_pi_variant_model(t, models, pi_models.catalogue) for t in models
+    }
     path.parent.mkdir(parents=True, exist_ok=True)
     _write_if_changed(path, json.dumps(tiers, indent=2) + "\n", path.name, "agents")
 
@@ -3300,7 +3274,7 @@ def _pi_agent_dialect(
     )
 
     resolve_model = partial(
-        _resolve_pi_variant_model, models=models, catalogue=cache(_pi_model_catalogue)
+        _resolve_pi_variant_model, models=models, catalogue=pi_models.catalogue
     )
 
     tool_names = {
@@ -5710,6 +5684,7 @@ def main(
     if root is not None:
         set_root(root)
     clear_read_cache()
+    pi_models.catalogue.cache_clear()
     root_dir = prompts_dir("llm_prompts")
     dirs = _get_dirs()
 
