@@ -78,6 +78,11 @@ def _is_local_path(source: str) -> bool:
     return source.startswith(("~/", "/", "./", "../"))
 
 
+_INDEX_SOURCE = re.compile(
+    r"(?P<name>[A-Za-z0-9][A-Za-z0-9._-]*)\s*(\[[\w.,\s-]+\])?\s*([<>=!~]=?[^@;]+)?"
+)
+
+
 def _extract_git_url(source: str) -> str | None:
     """Extract a usable git URL from a source string."""
     if source.startswith("git+"):
@@ -546,8 +551,10 @@ def _canonical_name(name: str) -> str:
 
 def package_name(tool: dict[str, Any]) -> str:
     """Return the canonical package name of a tool, falling back to its config name."""
+    index = _INDEX_SOURCE.fullmatch(str(tool.get("source", "")))
     project = (_read_pyproject(tool) or {}).get("project", {})
-    return _canonical_name(str(project.get("name", tool["name"])))
+    name = index["name"] if index else project.get("name", tool["name"])
+    return _canonical_name(str(name))
 
 
 def _install_source(source: str) -> str:
@@ -1141,10 +1148,10 @@ def _validate_paths(tools: list[dict[str, Any]]) -> list[str]:
                 errors.append(
                     f"[{tool.get('name')}] Path does not exist: {source}{hint}"
                 )
-        elif _extract_git_url(source) is None:
+        elif _extract_git_url(source) is None and not _INDEX_SOURCE.fullmatch(source):
             errors.append(
-                f"[{tool.get('name')}] Source must be a local path "
-                f"(an old git URL source moves to a clone on update): {source}"
+                f"[{tool.get('name')}] Source must be a local path or an index "
+                f"package (an old git URL source moves to a clone on update): {source}"
             )
     return [redact_credentials(error) for error in errors]
 
