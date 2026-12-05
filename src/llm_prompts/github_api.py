@@ -1,4 +1,4 @@
-"""Minimal GitHub API client, used by ``contribute`` when the gh CLI is not installed."""
+"""Minimal GitHub API client, used by ``contribute`` when the gh CLI is not installed or lacks a field."""
 
 from __future__ import annotations
 
@@ -6,14 +6,16 @@ import json
 import os
 import re
 import subprocess
+import sys
 from collections.abc import Sequence
-from functools import cache
+from functools import cache, partial
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from .exit_reason import ExitReason
+from .network import run_with_retries
 
 _CREDENTIAL_QUERY = "protocol=https\nhost=github.com\n\n"
 _REMOTE_REPO = re.compile(
@@ -150,6 +152,7 @@ def login() -> str:
 _FIELD_SELECTIONS = {
     "commits": _COMMITS_SELECTION,
     "autoMergeRequest": "autoMergeRequest { enabledAt }",
+    "mergeQueueEntry": "mergeQueueEntry { id }",
 }
 
 
@@ -157,26 +160,64 @@ def _selection(fields: Sequence[str]) -> str:
     return " ".join(_FIELD_SELECTIONS.get(field, field) for field in fields)
 
 
-def pr_list(repo: Path, qualifier: str, fields: Sequence[str]) -> list[dict[str, Any]]:
-    """List the authenticated user's PRs in ``repo`` matching the search ``qualifier``."""
-    owner, name = _canonical_repo(repo)
+def _gh_graphql(repo: Path, query: str, variables: dict[str, Any]) -> Any:
+    """Run a GraphQL query through ``gh api graphql`` and return its ``data``."""
+    argv = ["gh", "api", "graphql", "-f", f"query={query}"]
+    for key, value in variables.items():
+        argv += [] if value is None else ["-f", f"{key}={value}"]
+    ran = run_with_retries(argv, cwd=repo, capture_output=True, text=True, check=True)
+    return json.loads(ran.stdout)["data"]
+
+
+def pr_list(
+    repo: Path, qualifier: str, fields: Sequence[str], gh_repo: str | None = None
+) -> list[dict[str, Any]]:
+    """List the authenticated user's PRs in ``repo`` matching the search ``qualifier``.
+
+    With ``gh_repo`` (``owner/name``) the search runs through gh instead of the API token.
+    """
+    if gh_repo is None:
+        owner, name = _canonical_repo(repo)
+        scope, run = f"repo:{owner}/{name} is:pr author:{login()}", graphql
+    else:
+        scope, run = f"repo:{gh_repo} is:pr author:@me", partial(_gh_graphql, repo)
     query = (
         "query($q: String!, $cursor: String) { search(query: $q, type: ISSUE, "
         f"first: {_PAGE_SIZE}, after: $cursor) {{ pageInfo {{ hasNextPage endCursor }} "
         f"nodes {{ ... on PullRequest {{ {_selection(fields)} }} }} }} }}"
     )
     variables: dict[str, Any] = {
-        "q": f"repo:{owner}/{name} is:pr author:{login()} {qualifier}".rstrip(),
+        "q": f"{scope} {qualifier}".rstrip(),
         "cursor": None,
     }
     prs: list[dict[str, Any]] = []
     while len(prs) < _MAX_LISTED_PRS:
-        search = graphql(query, variables)["search"]
+        search = run(query, variables)["search"]
         prs.extend(search["nodes"])
         if not search["pageInfo"]["hasNextPage"]:
             break
         variables["cursor"] = search["pageInfo"]["endCursor"]
     return prs
+
+
+def queued_numbers(repo: Path, gh_repo: str) -> frozenset[int]:
+    """Return the user's open PRs in ``gh_repo`` that are in the merge queue, where GitHub clears autoMergeRequest.
+
+    The search runs through gh, as gh pr list has no merge queue field. A failed search warns and returns no PRs.
+    """
+    try:
+        nodes = pr_list(repo, "is:open", ["number", "mergeQueueEntry"], gh_repo)
+        return frozenset(
+            node["number"] for node in nodes if node.get("mergeQueueEntry")
+        )
+    except (
+        subprocess.CalledProcessError,
+        json.JSONDecodeError,
+        KeyError,
+        TypeError,
+    ) as error:
+        print(f"warning: merge queue search failed: {error}", file=sys.stderr)
+        return frozenset()
 
 
 def pr_view(repo: Path, number: int, fields: Sequence[str]) -> dict[str, Any]:
