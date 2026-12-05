@@ -270,6 +270,7 @@ export function addForkChildren(root: Scan, scans: Map<string, Scan>, runs: Run[
 
 const TOKENS_PER_K = 1000;
 const TOKENS_PER_M = 1_000_000;
+const WHOLE_DOLLARS_FROM = 100;
 
 type LeadUsage = Pick<ContextUsage, "tokens" | "contextWindow" | "percent"> | undefined;
 
@@ -279,7 +280,7 @@ function formatTokens(tokens: number): string {
 }
 
 function formatDollars(cost: number): string {
-	return `$${cost.toFixed(2)}`;
+	return `$${cost.toFixed(cost < WHOLE_DOLLARS_FROM ? 2 : 0)}`;
 }
 
 function formatUsage(tokens: number | null, contextWindow: number | undefined, percent: number | null): string {
@@ -292,27 +293,23 @@ function sumTokens(values: (number | null)[]): { tokens: number; unknown: boolea
 	return { tokens: values.reduce<number>((sum, tokens) => sum + (tokens ?? 0), 0), unknown: values.includes(null) };
 }
 
-function liveNodeTokens(sample: Sample): (number | null)[] {
-	return sample.nodes.filter((node) => node.state === "live").map((node) => node.tokens);
+function liveTotal(lead: LeadUsage, sample: Sample): { tokens: number; sessions: number; unknown: boolean; agentTokens: { tokens: number; unknown: boolean } } {
+	const agents = sample.nodes.filter((node) => node.state === "live").map((node) => node.tokens);
+	return { ...sumTokens([lead?.tokens ?? null, ...agents]), sessions: agents.length + 1, agentTokens: sumTokens(agents) };
 }
 
-function liveTotal(lead: LeadUsage, sample: Sample): { tokens: number; sessions: number; unknown: boolean } {
-	const live = [lead?.tokens ?? null, ...liveNodeTokens(sample)];
-	return { ...sumTokens(live), sessions: live.length };
-}
-
-export function formatContext(sample: Sample): string {
-	const live = liveNodeTokens(sample);
-	const agents = live.length ? `agents ${live.length} \u00b7 ${formatTokens(sumTokens(live).tokens)}` : "agents 0";
-	return `${agents} \u00b7 tree ${formatTokens(sample.tree.tokens)}`;
+export function formatContext(lead: LeadUsage, sample: Sample): string {
+	const { tokens, sessions, unknown, agentTokens } = liveTotal(lead, sample);
+	const detail = sessions > 1 ? ` (${sessions - 1} agent${sessions === 2 ? "" : "s"} ${formatTokens(agentTokens.tokens)}${agentTokens.unknown ? "+" : ""})` : "";
+	return `\u03a3${formatTokens(tokens)}${unknown ? "+" : ""}${detail} tree ${formatTokens(sample.tree.tokens)}`;
 }
 
 export function formatCost(sample: Sample): string {
 	return `${formatDollars(sample.session.cost)}/${formatDollars(sample.tree.cost)}`;
 }
 
-export function formatFooter(sample: Sample): string {
-	return `${formatContext(sample)} ${formatCost(sample)}${sample.partial ? " partial" : ""}`;
+export function formatFooter(lead: LeadUsage, sample: Sample): string {
+	return `${formatContext(lead, sample)} ${formatCost(sample)}${sample.partial ? " partial" : ""}`;
 }
 
 type EventSource = Pick<ExtensionAPI, "events">;
@@ -324,15 +321,15 @@ function variableActive({ events }: EventSource, key: string): boolean {
 	return probe.active;
 }
 
-export function publishFooter(pi: EventSource, ui: StatusUi, sample: Sample): void {
-	const context = `${formatContext(sample)}${sample.partial ? " partial" : ""}`;
+export function publishFooter(pi: EventSource, ui: StatusUi, lead: LeadUsage, sample: Sample): void {
+	const context = `${formatContext(lead, sample)}${sample.partial ? " partial" : ""}`;
 	const cost = formatCost(sample);
 	if (variableActive(pi, CONTEXT_VARIABLE) && variableActive(pi, COST_VARIABLE)) {
 		pi.events.emit(VARIABLE_EVENT, { key: CONTEXT_VARIABLE, text: context });
 		pi.events.emit(VARIABLE_EVENT, { key: COST_VARIABLE, text: cost });
 		ui.setStatus(STATUS_KEY, undefined);
 	} else {
-		ui.setStatus(STATUS_KEY, formatFooter(sample));
+		ui.setStatus(STATUS_KEY, formatFooter(lead, sample));
 	}
 }
 
@@ -405,8 +402,8 @@ export default function (pi: ExtensionAPI) {
 			if (sampling) return;
 			sampling = true;
 			try {
-				const { sampled } = await sample(ctx);
-				publishFooter(pi, ctx.ui, sampled);
+				const { lead, sampled } = await sample(ctx);
+				publishFooter(pi, ctx.ui, lead, sampled);
 			} catch {
 				stopSampler();
 			} finally {
