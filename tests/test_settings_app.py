@@ -119,9 +119,9 @@ def test_other_config_errors_block_the_save_without_their_values(
     _write_config(
         isolated_config_dir,
         '[[tools]]\nname = "a"\nsource = "./no-such-dir-hunter2"\n'
-        '[[tools]]\nname = "b"\nsource = "pypi-hunter2"\n'
+        '[[tools]]\nname = "b"\nsource = "pypi/hunter2"\n'
         '[[tools]]\nname = "c"\nsource = 5\n'
-        '[[plugins]]\nname = "p"\nsource = "plain-hunter2"\n'
+        '[[plugins]]\nname = "p"\nsource = "plain/hunter2"\n'
         '[[plugins]]\nsource = "https://example.com/hunter2.git"\n'
         '[[plugins]]\nname = "q"\nsource = "https://example.com/q.git"\n'
         '[plugins.frontmatter_overrides.s]\nkey = ["hunter2"]\n'

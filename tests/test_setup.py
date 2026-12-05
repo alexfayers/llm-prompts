@@ -83,10 +83,26 @@ class TestScriptNames:
         assert not setup._script_names({"name": "x", "source": "some-package"})
 
 
+def test_an_index_source_names_its_package() -> None:
+    tool = {"name": "alias", "source": "Real_Pkg[extra]>=1.2"}
+    assert setup.package_name(tool) == "real-pkg"
+
+
 class TestValidatePaths:
     @pytest.mark.parametrize(
-        "source", ["some-bare-package-name", "pkg @ git+https://x.io/r.git"]
+        "source",
+        [
+            "some-bare-package-name",
+            "pkg>=1.2, <2",
+            "pkg >= 1.2",
+            "pkg[extra]>=1.2",
+        ],
     )
+    def test_an_index_package_source_is_accepted(self, source: str) -> None:
+        assert setup._validate_paths([{"name": "x", "source": source}]) == []
+        assert setup._install_source(source) == source
+
+    @pytest.mark.parametrize("source", ["pkg @ git+https://x.io/r.git", "not valid!"])
     def test_a_package_source_is_rejected(self, source: str) -> None:
         errors = setup._validate_paths([{"name": "x", "source": source}])
         assert len(errors) == 1
