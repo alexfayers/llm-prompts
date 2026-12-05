@@ -222,7 +222,7 @@ def _resolve_content_frontmatter(
     """
     split = split_frontmatter(content)
     if split is None:
-        return content, {}, True
+        return content, {}, not content.startswith("---\n")
     frontmatter_lines, body = split
     resolved = resolve_frontmatter(frontmatter_lines)
     return body, (resolved or {}), resolved is not None
