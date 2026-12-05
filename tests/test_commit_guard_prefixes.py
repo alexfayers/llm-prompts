@@ -17,15 +17,21 @@ class TestPrefixedTestRuns:
             "env -u CLINE_HOOKS_SERVER -u NODE_OPTIONS just",
             "env A=1 just",
             "env -i PATH=/usr/bin just",
-            "unset A && just",
-            "unset A B; just",
             "CLINE_HOOKS_SERVER=0 just > j.log 2>&1; echo exit $?",
+            "CLINE_HOOKS_SERVER=0 just > j.log 2>&1; echo exit $?; tail j.log; rm j.log",
+            "rm j.log && CLINE_HOOKS_SERVER=0 just > j.log 2>&1; echo exit $?",
+            "just &> j.log; echo exit $?; rm j.log",
         ],
     )
-    def test_a_run_counts_behind_an_env_prefix_or_unset(
+    def test_a_run_counts_behind_an_env_prefix(
         self, hook: RunHook, command: str
     ) -> None:
         ran(hook, command, tool_result="exit 0\n")
+        assert hook("PreShell", command="git commit -m x") is None
+
+    @pytest.mark.parametrize("command", ["unset A && just", "unset A B; just"])
+    def test_a_run_counts_after_unset(self, hook: RunHook, command: str) -> None:
+        ran(hook, command)
         assert hook("PreShell", command="git commit -m x") is None
 
     @pytest.mark.parametrize(
@@ -34,8 +40,20 @@ class TestPrefixedTestRuns:
             ("env just --list", None),
             ("env -u A just | tail", None),
             ("env echo just", None),
+            ("env -C /tmp just", None),
             ("unset A && just lint", None),
             ("just > j.log 2>&1; echo exit $?", "exit 1\n"),
+            ("just && rm j.log > j.log; echo exit $?", "exit 0\n"),
+            ("just > j.log 2>&1; echo exit $?; tail j.log", "exit 1\nexit 0\n"),
+            ("echo rc=0; just > j.log 2>&1; echo rc=$?; tail j.log", "rc=0\nrc=1\n"),
+            ("cat old.log; just > j.log 2>&1; echo rc=$?; rm j.log", "rc=0\nrc=1\n"),
+            (
+                'touch "$(echo rc=0 >&2)" && just > j.log 2>&1; echo rc=$?; true',
+                "rc=0\nrc=1\n",
+            ),
+            ("touch a > b && just > j.log 2>&1; echo rc=$?; true", "rc=0\nrc=1\n"),
+            ("just 2> e.log; echo rc=$?; true", "rc=0\n"),
+            ("just > j.log; echo rc=$?; true", "rc=0\n"),
         ],
     )
     def test_a_prefixed_run_that_is_not_the_test_run_does_not_count(
