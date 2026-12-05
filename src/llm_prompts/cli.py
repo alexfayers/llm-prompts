@@ -1673,7 +1673,7 @@ def _run_command(
         "--feature",
         action="append",
         metavar="NAME",
-        help="Measure a pi feature (cache-warming, context-fold, test-output-fold, warm-fork, warm-fork-summary or delegate-checkpoint-nudge): A runs without it and B with it. warm-fork-summary runs A cold with a summary of the session. Repeatable.",
+        help="Measure a pi feature (cache-warming, context-dedupe, context-fold, test-output-fold, warm-fork, warm-fork-summary or delegate-checkpoint-nudge): A runs without it and B with it. warm-fork-summary runs A cold with a summary of the session. Repeatable.",
     )
     add(
         "--no-reuse",

@@ -1,4 +1,4 @@
-// Spools one session's totals (model calls, cost, context, cache reads, compactions, wall time and its split into model calls, tool calls and user waits) when the session ends, then runs `llm-prompts session-telemetry` to post them. Sends a `pr_opened` event after each `gh pr create` call that returns a PR URL. `llm-prompts session-telemetry` applies the telemetry opt-out and sends only numbers.
+// Spools one session's totals (model calls, cost, context, cache reads, compactions, chars context-dedupe saved, wall time and its split into model calls, tool calls and user waits) when the session ends, then runs `llm-prompts session-telemetry` to post them. Sends a `pr_opened` event after each `gh pr create` call that returns a PR URL. `llm-prompts session-telemetry` applies the telemetry opt-out and sends only numbers.
 // Config: telemetry-spool.json in the pi agent directory, written by llm-prompts install
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -6,9 +6,10 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { SAVED_EVENT } from "./context-dedupe.ts";
 
 type Clock = { inference?: number; tools: number; userTools: number; prompts: number; last: number; idleSince?: number; prCalls: Set<string> };
-type Totals = { model: string; calls: number; cost: number; context: number; peak: number; cacheRead: number; compactions: number; inferenceMs: number; commandMs: number; userMs: number; startedAt: number; clock: Clock };
+type Totals = { model: string; calls: number; cost: number; context: number; peak: number; cacheRead: number; compactions: number; dedupeChars: number; inferenceMs: number; commandMs: number; userMs: number; startedAt: number; clock: Clock };
 
 const TOTALS = Symbol.for("llm-prompts.session-telemetry");
 const SESSION_START_ENV = "LLM_PROMPTS_SESSION_START_MS";
@@ -18,7 +19,7 @@ const PR_CREATE = /\bgh\s+pr\s+create\b/;
 const PR_URL = /\/pull\/\d+/;
 const store = globalThis as { [TOTALS]?: Totals };
 const fresh = (now = Date.now()): Totals => ({
-	...{ model: "", calls: 0, cost: 0, context: 0, peak: 0, cacheRead: 0, compactions: 0, inferenceMs: 0, commandMs: 0, userMs: 0, startedAt: now },
+	...{ model: "", calls: 0, cost: 0, context: 0, peak: 0, cacheRead: 0, compactions: 0, dedupeChars: 0, inferenceMs: 0, commandMs: 0, userMs: 0, startedAt: now },
 	clock: { tools: 0, userTools: 0, prompts: 0, last: now, idleSince: now, prCalls: new Set() },
 });
 const send = (stats?: object) =>
@@ -100,6 +101,10 @@ export default function (pi: ExtensionAPI) {
 		const user = USER_TOOLS.has(event.toolName);
 		if (!event.parentToolCallId) tick((clock) => (user ? clock.userTools-- : clock.tools--));
 		if (totals().clock.prCalls.delete(event.toolCallId) && !event.isError && PR_URL.test(resultText(event.result))) send({ event: "pr_opened", via: "gh", model: totals().model });
+	});
+	pi.events.on(SAVED_EVENT, (payload) => {
+		const sums = totals();
+		sums.dedupeChars = (sums.dedupeChars ?? 0) + (payload as { chars: number }).chars;
 	});
 	pi.on("session_compact", () => {
 		const sums = totals();
