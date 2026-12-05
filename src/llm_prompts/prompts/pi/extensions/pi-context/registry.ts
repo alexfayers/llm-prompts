@@ -9,10 +9,15 @@ export type ForkMode = "warm" | "cold" | "from" | "resume";
 
 export type RunState = "running" | "landing" | "done" | "found-it" | "blocked" | "failed" | "lost" | "cancelled";
 
+/** The kind a view shows for a run: its agent type, else its role. */
+export const kindOf = (run: Run): string => run.agent ?? run.role;
+
 export type Run = {
 	id: string;
 	name: string;
 	role: string;
+	/** The `agent` type a cold worker started as, such as reasoner. */
+	agent?: string;
 	state: RunState;
 	task: string;
 	outcome?: string;

@@ -212,6 +212,8 @@ const stubsDir = () => path.join(getAgentDir(), "pi-context", STUBS);
 const STUB_SOURCE = Symbol("stubSource");
 /** Marks the run that builds a stub, which no public fork control reaches. */
 const STUB_BUILD = Symbol("stubBuild");
+/** The agent type a cold worker started as, which the run records for the views. */
+const AGENT_TYPE = Symbol("agentType");
 
 /** The files a cold worker of `role` in `dir` reads into its prompt: the context files pi loads for `dir`, with the agent dir's AGENTS.md replaced by its delegate rules as the worker does, and the SYSTEM.md and APPEND_SYSTEM.md files. */
 function promptInputs(role: Role, dir: string): [string, string | undefined][] {
@@ -800,7 +802,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 				}
 				const placed = { worktree: tree?.path, branch: tree?.branch, tree };
 				if (tooLarge) registry.update(runId, placed);
-				else registry.start({ id: runId, name, role: role.name, cacheRetention: cacheRetentionOf(role.name), ...(source && { from: source.from ?? source.name, cacheKey: cacheKeyOf(files) }), ...((params as { [STUB_BUILD]?: true })[STUB_BUILD] && { stub: true }), model, state: "running", task: params.task, ...placed, target, cwd: ctx.cwd, startedAt: Date.now() });
+				else registry.start({ id: runId, name, role: role.name, cacheRetention: cacheRetentionOf(role.name), ...(source && { from: source.from ?? source.name, cacheKey: cacheKeyOf(files) }), ...((params as { [STUB_BUILD]?: true })[STUB_BUILD] && { stub: true }), agent: (params as { [AGENT_TYPE]?: string })[AGENT_TYPE], model, state: "running", task: params.task, ...placed, target, cwd: ctx.cwd, startedAt: Date.now() });
 				const message = `${worktreeLine(tree, role.writes ? home : undefined)}${summary ? `Summary of the session you fork from:\n${summary}\n\n` : ""}Task: ${withNamedRefs(branchOf(ctx.sessionManager), params.task, source || tooLarge || params.model ? [] : entries)}`;
 				const queued = slots.full(role.name === "team");
 				startRun(ctx, { id: runId, name, ref, role, tree, target, model, files, mode: tooLarge || params.model !== undefined || STUB_SOURCE in params ? "cold" : source ? "from" : "warm" }, { entries, message, resume: Boolean(source), stub: (params as { [STUB_BUILD]?: true })[STUB_BUILD] });
@@ -828,7 +830,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 				if (clash) throw new Error(`agent picks the model: drop ${clash}`);
 				const { agent, ...rest } = params;
 				const picked = resolveAgent(agent);
-				return coldTool.execute(toolCallId, { ...rest, model: picked.model, role: params.role ?? picked.role }, signal, onUpdate, ctx);
+				return coldTool.execute(toolCallId, { ...rest, model: picked.model, role: params.role ?? picked.role, [AGENT_TYPE]: agent.split(/[@:]/, 1)[0] } as Static<typeof forkParams>, signal, onUpdate, ctx);
 			}
 			if (process.env.PI_CONTEXT_CHILD || params.model === undefined || params.from !== undefined || params.mode !== undefined || params.branch !== undefined || params.base !== undefined) return forkTool.execute(toolCallId, params, signal, onUpdate, ctx);
 			const model = resolveModel(params.model);
@@ -840,7 +842,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 			const child = { name: params.name ?? `fork-${randomUUID().slice(0, 6)}`, task: params.task };
 			const common = { role: params.role, target: params.target };
 			const source: Run = { id: hash, name: stub, role: role.name, state: "done", task: "", model, files: dir, cwd: ctx.cwd, startedAt: 0 };
-			const startChild = (task: ForkTask) => forkTool.execute(toolCallId, { ...common, ...task, [STUB_SOURCE]: source } as Static<typeof forkParams>, signal, onUpdate, ctx);
+			const startChild = (task: ForkTask) => forkTool.execute(toolCallId, { ...common, ...task, [STUB_SOURCE]: source, [AGENT_TYPE]: (params as { [AGENT_TYPE]?: string })[AGENT_TYPE] } as Static<typeof forkParams>, signal, onUpdate, ctx);
 			const labelled = (text: string) => ({ content: [{ type: "text" as const, text: text.replace(/^[^\n]*/, `started ${coldLabel(child.name, params.model!, model)} (background)`) }], details: { name: child.name } });
 			sweepFinished();
 			if (fs.existsSync(dir)) return labelled(textOf(await startChild(child)));

@@ -1508,21 +1508,21 @@ describe("fork tool", () => {
 			const name = `typed-${registryOf().all().length}`;
 			await fork({ task: "STUB_REPORT", name, agent, target: agentDir, ...params });
 			const run = registryOf().all().find((run) => run.name === name)!;
-			return [run.model, run.role];
+			return [run.model, run.role, run.agent];
 		};
 		const refused = async (params: Record<string, unknown>) => String((await fork({ task: "hi", name: "typed", ...params })).tool);
 
 		test("starts the first alias and effort of a role, as a writer when the role may write", async () => {
-			assert.deepEqual(await started("worker"), ["prov/haiku:low", "writer"]);
+			assert.deepEqual(await started("worker"), ["prov/haiku:low", "writer", "worker"]);
 		});
 
 		test("starts the named alias and effort, as a reader when the role excludes write", async () => {
-			assert.deepEqual(await started("reasoner@opus:xhigh"), ["prov/opus:xhigh", "reader"]);
-			assert.deepEqual(await started("worker@sonnet"), ["prov/sonnet:med", "writer"]);
+			assert.deepEqual(await started("reasoner@opus:xhigh"), ["prov/opus:xhigh", "reader", "reasoner"]);
+			assert.deepEqual(await started("worker@sonnet"), ["prov/sonnet:med", "writer", "worker"]);
 		});
 
 		test("an explicit role overrides the role of the agent type", async () => {
-			assert.deepEqual(await started("worker@haiku:high", { role: "reader" }), ["prov/haiku:high", "reader"]);
+			assert.deepEqual(await started("worker@haiku:high", { role: "reader" }), ["prov/haiku:high", "reader", "worker"]);
 		});
 
 		test("refuses agent with model or from, and an unknown role, alias or effort", async () => {
