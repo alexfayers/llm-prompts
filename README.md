@@ -233,6 +233,7 @@
 | tests/test\_shell\_rules.py                                              |       61 |        0 |    100% |           |
 | tests/test\_size\_guard.py                                               |      168 |        0 |    100% |           |
 | tests/test\_size\_report.py                                              |      254 |        0 |    100% |           |
+| tests/test\_skill\_frontmatter.py                                        |       20 |        0 |    100% |           |
 | tests/test\_skill\_injection.py                                          |       36 |        0 |    100% |           |
 | tests/test\_squash\_subject.py                                           |        7 |        0 |    100% |           |
 | tests/test\_telemetry.py                                                 |      648 |        0 |    100% |           |
@@ -250,7 +251,7 @@
 | tests/watch/test\_runner.py                                              |      120 |        0 |    100% |           |
 | tests/watch/test\_watch\_cli.py                                          |       57 |        0 |    100% |           |
 | tests/worker\_share.py                                                   |       54 |        1 |     98% |        21 |
-| **TOTAL**                                                                | **46238** |  **835** | **98%** |           |
+| **TOTAL**                                                                | **46258** |  **835** | **98%** |           |
 
 
 ## Setup coverage badge
