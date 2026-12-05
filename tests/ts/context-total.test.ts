@@ -121,6 +121,16 @@ test("fork runs become children whose seed cost before the fork started is not c
 	assert.equal(tree.cost, 0.5);
 });
 
+test("fork children skip queued runs and add a live team's members, as the fork widget counts them", async () => {
+	const team = join(dir, "team");
+	writeFileSync(join(team, "members.json"), JSON.stringify([{ id: "m1", name: "member", role: "writer", state: "running", files: join(dir, "m"), startedAt: 0 }]));
+	ext.module.addForkChildren(scan, new Map(), [
+		{ id: "t1", name: "team", role: "team", state: "running", files: team, startedAt: 0 },
+		{ id: "q1", name: "waiting", role: "reader", state: "running", queued: { message: "m", resume: false }, startedAt: 0 },
+	]);
+	assert.deepEqual([...scan.children.values()].map((child: any) => child.label), ["team", "member"]);
+});
+
 test("a live cold worker's tokens come from its session directory", async () => {
 	writeFileSync(join(dir, "c", "session", "s.jsonl"), assistant(7000));
 	const run = { id: "r1", name: "cold", role: "reader", state: "running", model: "prov/mod", files: join(dir, "c"), startedAt: 0 };

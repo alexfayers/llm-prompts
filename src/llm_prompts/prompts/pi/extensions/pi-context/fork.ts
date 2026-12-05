@@ -807,6 +807,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 			};
 			if (tooLarge) {
 				signal?.throwIfAborted();
+				queued = slots.full(role.name === "team");
 				registry.start({ id: runId, name, role: role.name, cacheRetention: cacheRetentionOf(role.name), model, state: "running", task: params.task, target, cwd: ctx.cwd, startedAt: Date.now() });
 				const cancelled = background.track(runId);
 				const cancelOnAbort = () => void background.cancelRun(runId);
@@ -840,7 +841,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 			const common = { role: params.role, target: params.target };
 			const source: Run = { id: hash, name: stub, role: role.name, state: "done", task: "", model, files: dir, cwd: ctx.cwd, startedAt: 0 };
 			const startChild = (task: ForkTask) => forkTool.execute(toolCallId, { ...common, ...task, [STUB_SOURCE]: source, [AGENT_TYPE]: (params as { [AGENT_TYPE]?: string })[AGENT_TYPE] } as Static<typeof forkParams>, signal, onUpdate, ctx);
-			const labelled = (text: string) => ({ content: [{ type: "text" as const, text: text.replace(/^[^\n]*/, `started ${coldLabel(child.name, params.model!, model)} (background)`) }], details: { name: child.name } });
+			const labelled = (text: string, verb = text.startsWith("queued ") ? "queued" : "started") => ({ content: [{ type: "text" as const, text: text.replace(/^[^\n]*/, (line) => `${verb} ${coldLabel(child.name, params.model!, model)} (background)${verb === "queued" ? (line.split("(background)")[1] ?? "") : ""}`) }], details: { name: child.name } });
 			sweepFinished();
 			if (fs.existsSync(dir)) return labelled(textOf(await startChild(child)));
 			let started = "";
@@ -870,7 +871,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 				}
 			}
 			void awaitStub(dir, lock).then((ready) => (ready ? startChild(child) : Promise.reject(new Error(`stub ${stub} did not finish: its task did not start`)))).catch((error) => failTask(ctx, params.role, child, error));
-			return labelled(`${started}\n${child.name} starts when ${stub} finishes`);
+			return labelled(`${started}\n${child.name} starts when ${stub} finishes`, "waiting");
 		},
 	};
 	pi.registerTool(coldTool);

@@ -191,6 +191,13 @@ test("a fork running for over an hour shows its hours", () => {
 	assert.match(view.lines(1_000 + 3_725_000)?.[1] ?? "", / 1h02m /);
 });
 
+test("the collapsed fork list counts queued forks apart from running ones", () => {
+	const registry = new Registry();
+	const view = new LiveView(registry);
+	for (let index = 0; index < 9; index++) registry.start(run({ id: `r${index}`, name: `r${index}`, ...(index < 2 && { queued: { message: "m", resume: false } }) }));
+	assert.deepEqual(view.lines(62_000), ["7 forks running: 7 readers \u00b7 2 queued \u00b7 ctrl+shift+b expands"]);
+});
+
 test("a fork list taller than its row limit collapses until its shortcut expands it", () => {
 	const registry = new Registry();
 	const view = new LiveView(registry);
