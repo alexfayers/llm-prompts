@@ -21,3 +21,17 @@ def changed_files(cwd: str | Path, suffixes: tuple[str, ...]) -> tuple[Path, lis
     untracked = run_git(repo, "ls-files", "--others", "--exclude-standard")
     names = f"{changed.stdout}\n{untracked.stdout}".split()
     return repo, sorted({name for name in names if name.endswith(suffixes)})
+
+
+def added_lines(repo: Path, files: list[str]) -> dict[str, int]:
+    """Return the lines each of ``files`` adds: its diff against HEAD, or its length when untracked."""
+    counts: dict[str, int] = {}
+    for line in run_git(
+        repo, "diff", "--numstat", "HEAD", "--", *files
+    ).stdout.splitlines():
+        added, _, name = line.split("\t")
+        counts[name] = int(added) if added.isdigit() else 0
+    for name in files:
+        if name not in counts:
+            counts[name] = len((repo / name).read_text(encoding="utf-8").splitlines())
+    return counts

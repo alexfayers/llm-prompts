@@ -255,7 +255,7 @@ def test_the_save_key_on_the_entries_screen_keeps_its_edits(
 
     async def edit() -> None:
         app = SettingsApp(load_doc())
-        async with app.run_test(size=(160, 50)) as pilot:
+        async with app.run_test(size=(160, 60)) as pilot:
             await pilot.click("#tools")
             app.screen.query_one("#tools-0-ref", Input).value = "v1"
             await pilot.press("ctrl+s", "ctrl+s", "ctrl+s")
@@ -323,7 +323,7 @@ def _edit_entries(table: str, *steps: tuple[str, str]) -> str:
 
     async def edit() -> str:
         app = SettingsApp(load_doc())
-        async with app.run_test(size=(160, 50)) as pilot:
+        async with app.run_test(size=(160, 60)) as pilot:
             await pilot.click(f"#{table}")
             for action, arg in steps:
                 if action == "click":
