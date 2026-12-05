@@ -1,6 +1,8 @@
 ts_test_heap_mb := "4096"
 export LLM_PROMPTS_DEV_RUN := "1"
 ts_test_timeout_seconds := "900"
+low := `command -v nice > /dev/null && echo "nice -n 10"`
+cov := if env("CI", "") == "" { "" } else { "--cov=. --cov-report=xml" }
 
 @_default: lint _checks
 
@@ -21,25 +23,25 @@ lint-check: _uv
     uv run ruff check src/ tests/
 
 type-check: _uv
-    uv run mypy src/ tests/
+    {{low}} uv run mypy src/ tests/
 
 @_pnpm:
     pnpm install --frozen-lockfile
 
 type-check-ts: _pnpm
-    pnpm type-check
+    {{low}} pnpm type-check
 
 test alongside="0": _uv
-    TEST_RUNS_ALONGSIDE={{alongside}} uv run pytest -q --nf -n auto --dist worksteal --cov=. --cov-report=xml
+    TEST_RUNS_ALONGSIDE={{alongside}} {{low}} uv run pytest -q --nf -n auto --dist worksteal {{cov}}
 
 test-ts: _pnpm
-    NODE_OPTIONS=--max-old-space-size={{ts_test_heap_mb}} node tests/ts/run-with-timeout.mjs {{ts_test_timeout_seconds}} node --test --experimental-test-module-mocks --import ./tests/ts/clean-env.ts tests/ts/*.test.ts
+    NODE_OPTIONS=--max-old-space-size={{ts_test_heap_mb}} {{low}} node tests/ts/run-with-timeout.mjs {{ts_test_timeout_seconds}} node --test --experimental-test-module-mocks --import ./tests/ts/clean-env.ts tests/ts/*.test.ts
 
 test-scripts:
-    node --test .github/scripts/*.test.js
+    {{low}} node --test .github/scripts/*.test.js
 
 check: _uv
-    uv run llm-prompts check
+    {{low}} uv run llm-prompts check
 
 # Seed state for the upgrade smoke test. Setup of the latest release already seeds all of it.
 upgrade-seed:
