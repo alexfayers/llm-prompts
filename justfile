@@ -9,7 +9,7 @@ low := `command -v nice > /dev/null && echo "nice -n 10"`
 ci: lint-check _checks
 
 [parallel]
-_checks: type-check type-check-ts (test "1") test-ts test-scripts check validate-mods dead-code duplicates ascii-code
+_checks: type-check type-check-ts (test "1") test-ts test-scripts check validate-mods dead-code duplicates ascii-code file-length ts-lint
 
 @_uv:
     uv -V 2> /dev/null || { echo 'Please install uv: https://docs.astral.sh/uv/getting-started/installation/'; exit 1;}
@@ -27,6 +27,17 @@ dead-code: _uv
 
 duplicates: _uv
     uv run pylint --disable=all --enable=duplicate-code src/
+
+# Fail on a source file changed since the merge base with origin/main that is over quality.max_file_lines and longer than at that base.
+file-length: _uv
+    #!/usr/bin/env bash
+    git fetch -q origin main:refs/remotes/origin/main || exit 1
+    base="$(git merge-base origin/main HEAD)" || { git fetch -q --unshallow origin && base="$(git merge-base origin/main HEAD)"; } || exit 1
+    { git diff --name-only --diff-filter=d "$base"; git ls-files --others --exclude-standard; } | BASE="$base" uv run python -c 'import os, sys; from pathlib import Path; from llm_prompts.guards.quality_limits import SOURCE_SUFFIXES, long_files; found = long_files(Path.cwd(), [name for name in sys.stdin.read().split() if name.endswith(SOURCE_SUFFIXES)], os.environ["BASE"]); sys.exit("\n".join(found) or None)'
+
+# Lint the pi extensions.
+ts-lint: _pnpm
+    {{low}} pnpm exec biome lint --error-on-warnings
 
 # Fail on any non-ascii character in code. Write one as an escape such as \u00b7.
 ascii-code:

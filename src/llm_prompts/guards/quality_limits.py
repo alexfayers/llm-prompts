@@ -12,7 +12,7 @@ from ..settings import configured
 from .quality_eslint import SUFFIXES as JS_SUFFIXES
 from .quality_files import added_lines, changed_files, renamed_from
 
-_SOURCE_SUFFIXES = (".py", *JS_SUFFIXES)
+SOURCE_SUFFIXES = (".py", *JS_SUFFIXES)
 _TEST_PATH = re.compile(
     r"(^|/)(tests?|__tests__)/|(^|/)test_[^/]*\.py$|_test\.py$|\.(test|spec)\.[jt]sx?$"
 )
@@ -26,7 +26,7 @@ def _base_length(repo: Path, path: str, base: str) -> int:
     return 0 if shown.returncode else len(shown.stdout.splitlines())
 
 
-def _long_files(repo: Path, files: list[str], base: str) -> list[str]:
+def long_files(repo: Path, files: list[str], base: str) -> list[str]:
     """Flag each file over the limit that the change made longer."""
     limit = int(configured("quality.max_file_lines"))
     old = renamed_from(repo, base)
@@ -96,11 +96,11 @@ def limit_findings(
 
     Empty when the repo is not opted in or nothing changed.
     """
-    repo, files = changed_files(cwd, _SOURCE_SUFFIXES, only, base)
+    repo, files = changed_files(cwd, SOURCE_SUFFIXES, only, base)
     if not files:
         return []
     return [
-        *_long_files(repo, files, base),
+        *long_files(repo, files, base),
         *_test_heavy(repo, files, base),
         *_duplicates(repo, files),
     ]

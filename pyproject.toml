@@ -37,7 +37,7 @@ llm-prompts-quality-notes = "llm_prompts.guards.quality_notes:QualityNotes"
 llm-prompts-full-read = "llm_prompts.guards.full_read:FullReadGuard"
 
 [tool.ruff.lint]
-extend-select = ["ARG", "E702", "ERA"]
+extend-select = ["ARG", "C901", "E702", "ERA", "PLR0912", "PLR0915", "PLR2004"]
 ignore = [
     "BLE001",  # blind exception - intentional for resilient install
     "PLC0415", # import not at top level - lazy imports for performance
@@ -45,11 +45,44 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"src/llm_prompts/install.py" = ["T201"]
+# Files that held functions over the complexity limits, or magic numbers, when these rules were turned on. New files get no entry.
+"src/llm_prompts/benchmark/agents/claude.py" = ["C901", "PLR0912"]
+"src/llm_prompts/benchmark/agents/pi.py" = ["C901"]
+"src/llm_prompts/benchmark/cell/variants.py" = ["C901"]
+"src/llm_prompts/benchmark/command.py" = ["C901"]
+"src/llm_prompts/benchmark/report/fork_cost.py" = ["PLR2004"]
+"src/llm_prompts/benchmark/report/terminal.py" = ["PLR2004"]
+"src/llm_prompts/cli.py" = ["C901", "PLR0912", "PLR0915", "PLR2004"]
+"src/llm_prompts/clones.py" = ["C901", "PLR0912", "PLR2004"]
+"src/llm_prompts/contribute.py" = ["C901", "PLR0912", "PLR0915"]
+"src/llm_prompts/guards/commit_guard.py" = ["C901", "PLR0912", "PLR2004"]
+"src/llm_prompts/guards/options.py" = ["C901"]
+"src/llm_prompts/guards/receipts.py" = ["C901"]
+"src/llm_prompts/guards/review_limit.py" = ["PLR2004"]
+"src/llm_prompts/hooks.py" = ["C901", "PLR0912", "PLR0915"]
+"src/llm_prompts/install.py" = ["T201", "C901", "PLR0912", "PLR0915", "PLR2004"]
+"src/llm_prompts/main_sync.py" = ["C901", "PLR0912", "PLR0915", "PLR2004"]
+"src/llm_prompts/manifest.py" = ["C901"]
+"src/llm_prompts/plugins.py" = ["C901"]
+"src/llm_prompts/prompts/shared/skills/eagle-vision/focus.py" = ["C901"]
+"src/llm_prompts/prompts/shared/skills/pr-review/filter_findings.py" = ["PLR2004"]
+"src/llm_prompts/prompts/shared/skills/refine-plan/score.py" = ["PLR2004"]
+"src/llm_prompts/prompts/shared/skills/retrospective/extract_signals.py" = ["C901", "PLR2004"]
+"src/llm_prompts/prompts/shared/skills/tidy-code/check_reduction.py" = ["PLR2004"]
+"src/llm_prompts/settings_app.py" = ["C901", "PLR0912"]
+"src/llm_prompts/setup.py" = ["C901", "PLR0912", "PLR0915"]
+"src/llm_prompts/size_guard.py" = ["C901", "PLR2004"]
+"src/llm_prompts/size_report.py" = ["PLR2004"]
+"src/llm_prompts/watch/core/runner.py" = ["C901", "PLR0912"]
+"src/llm_prompts/watch/sources/github_triage.py" = ["PLR2004"]
+"src/llm_prompts/watch/sources/rest.py" = ["PLR2004"]
 "tests/**" = [
-    "ARG", # pytest fixtures are requested by argument name and fakes match real signatures
+    "ARG",     # pytest fixtures are requested by argument name and fakes match real signatures
+    "PLR2004", # tests compare against literal expected values
 ]
-"src/llm_prompts/benchmark/scenarios/fixtures/**" = ["ARG"] # scenario fixtures hold deliberate defects for agents to find
+"tests/fake_gh.py" = ["C901", "PLR0912"]
+"tests/test_install_pi.py" = ["C901"]
+"src/llm_prompts/benchmark/scenarios/fixtures/**" = ["ARG", "PLR2004"] # scenario fixtures hold deliberate defects for agents to find
 
 [tool.coverage.run]
 relative_files = true

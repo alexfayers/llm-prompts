@@ -1,0 +1,202 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
+  "files": {
+    "includes": [
+      "src/llm_prompts/prompts/pi/extensions/**/*.ts",
+      "src/llm_prompts/prompts/pi/extensions/**/*.js"
+    ]
+  },
+  "formatter": {
+    "enabled": false
+  },
+  "assist": {
+    "enabled": false
+  },
+  "linter": {
+    "rules": {
+      "complexity": {
+        "noExcessiveCognitiveComplexity": "error",
+        "noExcessiveLinesPerFunction": "error"
+      }
+    }
+  },
+  "overrides": [
+    {
+      "includes": [
+        "src/llm_prompts/prompts/pi/extensions/checkpoint.ts",
+        "src/llm_prompts/prompts/pi/extensions/pi-context/background.ts",
+        "src/llm_prompts/prompts/pi/extensions/pi-context/bridge.ts",
+        "src/llm_prompts/prompts/pi/extensions/pi-context/click-open.ts",
+        "src/llm_prompts/prompts/pi/extensions/pi-context/fork.ts",
+        "src/llm_prompts/prompts/pi/extensions/pi-context/ghost/model.ts",
+        "src/llm_prompts/prompts/pi/extensions/pi-context/registry.ts",
+        "src/llm_prompts/prompts/pi/extensions/pi-context/runner.ts"
+      ],
+      "linter": { "rules": { "complexity": { "noCommaOperator": "off" } } }
+    },
+    {
+      "includes": [
+        "src/llm_prompts/prompts/pi/extensions/checkpoint.ts",
+        "src/llm_prompts/prompts/pi/extensions/consult.ts",
+        "src/llm_prompts/prompts/pi/extensions/context-fold.ts",
+        "src/llm_prompts/prompts/pi/extensions/diff-preview.ts",
+        "src/llm_prompts/prompts/pi/extensions/herdr-prompt-queue.ts",
+        "src/llm_prompts/prompts/pi/extensions/pane-reaper.ts",
+        "src/llm_prompts/prompts/pi/extensions/pending-asks.ts",
+        "src/llm_prompts/prompts/pi/extensions/pi-context/bridge.ts",
+        "src/llm_prompts/prompts/pi/extensions/pi-context/fork.ts",
+        "src/llm_prompts/prompts/pi/extensions/pi-context/ghost/run.ts",
+        "src/llm_prompts/prompts/pi/extensions/pi-context/live-view.ts",
+        "src/llm_prompts/prompts/pi/extensions/pi-context/merge.ts",
+        "src/llm_prompts/prompts/pi/extensions/pi-context/roles.ts",
+        "src/llm_prompts/prompts/pi/extensions/pi-context/runner.ts",
+        "src/llm_prompts/prompts/pi/extensions/pi-context/usage-sessions.ts",
+        "src/llm_prompts/prompts/pi/extensions/popup-defer.ts",
+        "src/llm_prompts/prompts/pi/extensions/prompt-cache-stabilizer.ts",
+        "src/llm_prompts/prompts/pi/extensions/result-cap.ts",
+        "src/llm_prompts/prompts/pi/extensions/test-output-fold.ts",
+        "src/llm_prompts/prompts/pi/extensions/transcript.ts",
+        "src/llm_prompts/prompts/pi/extensions/work.ts"
+      ],
+      "linter": { "rules": { "complexity": { "noExcessiveCognitiveComplexity": "off" } } }
+    },
+    {
+      "includes": [
+        "src/llm_prompts/prompts/pi/extensions/checkpoint.ts",
+        "src/llm_prompts/prompts/pi/extensions/compact-now.ts",
+        "src/llm_prompts/prompts/pi/extensions/context-fold.ts",
+        "src/llm_prompts/prompts/pi/extensions/context-total.ts",
+        "src/llm_prompts/prompts/pi/extensions/diff-preview.ts",
+        "src/llm_prompts/prompts/pi/extensions/herdr-forks-working.ts",
+        "src/llm_prompts/prompts/pi/extensions/herdr-prompt-queue.ts",
+        "src/llm_prompts/prompts/pi/extensions/pane-reaper.ts",
+        "src/llm_prompts/prompts/pi/extensions/pi-context/background.ts",
+        "src/llm_prompts/prompts/pi/extensions/pi-context/fork.ts",
+        "src/llm_prompts/prompts/pi/extensions/pi-context/live-view.ts",
+        "src/llm_prompts/prompts/pi/extensions/pi-context/transcript-view.ts",
+        "src/llm_prompts/prompts/pi/extensions/popup-defer.ts",
+        "src/llm_prompts/prompts/pi/extensions/result-cap.ts",
+        "src/llm_prompts/prompts/pi/extensions/session-telemetry.ts",
+        "src/llm_prompts/prompts/pi/extensions/work.ts"
+      ],
+      "linter": { "rules": { "complexity": { "noExcessiveLinesPerFunction": "off" } } }
+    },
+    {
+      "includes": [
+        "src/llm_prompts/prompts/pi/extensions/pi-context/roles.ts"
+      ],
+      "linter": { "rules": { "complexity": { "noUselessEscapeInRegex": "off" } } }
+    },
+    {
+      "includes": [
+        "src/llm_prompts/prompts/pi/extensions/long-links.ts"
+      ],
+      "linter": { "rules": { "complexity": { "noUselessStringRaw": "off" } } }
+    },
+    {
+      "includes": [
+        "src/llm_prompts/prompts/pi/extensions/context-fold.ts"
+      ],
+      "linter": { "rules": { "complexity": { "useOptionalChain": "off" } } }
+    },
+    {
+      "includes": [
+        "src/llm_prompts/prompts/pi/extensions/pi-context/roles.ts"
+      ],
+      "linter": { "rules": { "correctness": { "noEmptyCharacterClassInRegex": "off" } } }
+    },
+    {
+      "includes": [
+        "src/llm_prompts/prompts/pi/extensions/pi-context/background.ts",
+        "src/llm_prompts/prompts/pi/extensions/work.ts"
+      ],
+      "linter": { "rules": { "correctness": { "noVoidTypeReturn": "off" } } }
+    },
+    {
+      "includes": [
+        "src/llm_prompts/prompts/pi/extensions/pi-context/background.ts"
+      ],
+      "linter": { "rules": { "correctness": { "useParseIntRadix": "off" } } }
+    },
+    {
+      "includes": [
+        "src/llm_prompts/prompts/pi/extensions/cache-miss-notice.ts",
+        "src/llm_prompts/prompts/pi/extensions/cd.ts",
+        "src/llm_prompts/prompts/pi/extensions/codemode-error-header.ts",
+        "src/llm_prompts/prompts/pi/extensions/mcp-hints.ts",
+        "src/llm_prompts/prompts/pi/extensions/pane-reaper.ts",
+        "src/llm_prompts/prompts/pi/extensions/pi-context/background.ts",
+        "src/llm_prompts/prompts/pi/extensions/pi-context/branch.ts",
+        "src/llm_prompts/prompts/pi/extensions/pi-context/fork.ts",
+        "src/llm_prompts/prompts/pi/extensions/pi-context/ghost/model.ts",
+        "src/llm_prompts/prompts/pi/extensions/pi-context/usage-sessions.ts",
+        "src/llm_prompts/prompts/pi/extensions/prompt-cache-stabilizer.ts",
+        "src/llm_prompts/prompts/pi/extensions/restart.ts",
+        "src/llm_prompts/prompts/pi/extensions/work.ts"
+      ],
+      "linter": { "rules": { "style": { "noNonNullAssertion": "off" } } }
+    },
+    {
+      "includes": [
+        "src/llm_prompts/prompts/pi/extensions/permission-box.ts",
+        "src/llm_prompts/prompts/pi/extensions/pi-context/usage-sessions.ts"
+      ],
+      "linter": { "rules": { "style": { "useTemplate": "off" } } }
+    },
+    {
+      "includes": [
+        "src/llm_prompts/prompts/pi/extensions/cache-miss-notice.ts",
+        "src/llm_prompts/prompts/pi/extensions/checkpoint.ts",
+        "src/llm_prompts/prompts/pi/extensions/context-fold.ts",
+        "src/llm_prompts/prompts/pi/extensions/context-total.ts",
+        "src/llm_prompts/prompts/pi/extensions/diff-preview.ts",
+        "src/llm_prompts/prompts/pi/extensions/load-when.ts",
+        "src/llm_prompts/prompts/pi/extensions/mcp-hints.ts",
+        "src/llm_prompts/prompts/pi/extensions/permission-box.ts",
+        "src/llm_prompts/prompts/pi/extensions/pi-context/background.ts",
+        "src/llm_prompts/prompts/pi/extensions/pi-context/click-open.ts",
+        "src/llm_prompts/prompts/pi/extensions/pi-context/ghost/model.ts",
+        "src/llm_prompts/prompts/pi/extensions/pi-context/ghost/recorder.ts",
+        "src/llm_prompts/prompts/pi/extensions/pi-context/live-view.ts",
+        "src/llm_prompts/prompts/pi/extensions/pi-context/registry.ts",
+        "src/llm_prompts/prompts/pi/extensions/pi-context/roles.ts",
+        "src/llm_prompts/prompts/pi/extensions/reload-now.ts",
+        "src/llm_prompts/prompts/pi/extensions/session-telemetry.ts",
+        "src/llm_prompts/prompts/pi/extensions/transcript.ts"
+      ],
+      "linter": { "rules": { "suspicious": { "noAssignInExpressions": "off" } } }
+    },
+    {
+      "includes": [
+        "src/llm_prompts/prompts/pi/extensions/herdr-prompt-queue.ts",
+        "src/llm_prompts/prompts/pi/extensions/permission-box.ts",
+        "src/llm_prompts/prompts/pi/extensions/popup-defer.ts"
+      ],
+      "linter": { "rules": { "suspicious": { "noControlCharactersInRegex": "off" } } }
+    },
+    {
+      "includes": [
+        "src/llm_prompts/prompts/pi/extensions/context-usage-cache.ts",
+        "src/llm_prompts/prompts/pi/extensions/pi-context/live-view.ts",
+        "src/llm_prompts/prompts/pi/extensions/pi-context/registry.ts",
+        "src/llm_prompts/prompts/pi/extensions/pi-context/roles.ts",
+        "src/llm_prompts/prompts/pi/extensions/pi-context/runner.ts",
+        "src/llm_prompts/prompts/pi/extensions/reload-now.ts"
+      ],
+      "linter": { "rules": { "suspicious": { "noExplicitAny": "off" } } }
+    },
+    {
+      "includes": [
+        "src/llm_prompts/prompts/pi/extensions/codemode-wait-until.ts",
+        "src/llm_prompts/prompts/pi/extensions/pi-context/roles.ts"
+      ],
+      "linter": { "rules": { "suspicious": { "noTemplateCurlyInString": "off" } } }
+    },
+    {
+      "includes": [
+        "src/llm_prompts/prompts/pi/extensions/mcp-hints.ts"
+      ],
+      "linter": { "rules": { "suspicious": { "useIterableCallbackReturn": "off" } } }
+    }
+  ]
+}
