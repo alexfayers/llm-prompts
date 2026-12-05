@@ -66,6 +66,17 @@ class TestSubstituteVariables:
             == expected
         )
 
+    @pytest.mark.parametrize(("env", "expected"), [({"FLAG": "1"}, "yes\n"), ({}, "")])
+    def test_env_set_branches_on_the_env_var(
+        self, tmp_path: Path, env: dict[str, str], expected: str
+    ) -> None:
+        template = '{% if env_set("FLAG") %}\nyes\n{% endif %}\n'
+        with (
+            patch.dict("os.environ", env, clear=True),
+            patch.object(Path, "home", return_value=tmp_path),
+        ):
+            assert substitute_variables(template, {}) == expected
+
     def test_max_files_per_folder_reads_the_file_structure_limit(self) -> None:
         assert substitute_variables("{{ max_files_per_folder }}", {}) == str(
             MAX_FILES_PER_FOLDER

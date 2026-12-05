@@ -28,7 +28,6 @@ from llm_prompts.install import (
     _carry_forward,
     _cleanup_stale,
     _collect_content_srcs,
-    _env_var_set,
     _get_dirs,
     _install_agents,
     _install_content,
@@ -61,6 +60,7 @@ from llm_prompts.install import main as install_main
 from llm_prompts.manifest import AgentManifest
 from llm_prompts.render_template import (
     _read_text,
+    env_set,
     render_template,
     resolve_frontmatter,
     split_frontmatter,
@@ -82,14 +82,24 @@ def _make_rule(directory: Path, name: str, body: str = "body") -> Path:
 class TestEnvVarSet:
     def test_true_when_set_in_os_environ(self) -> None:
         with patch.dict("os.environ", {"MY_FLAG": "1"}):
-            assert _env_var_set("MY_FLAG") is True
+            assert env_set("MY_FLAG") is True
+
+    @pytest.mark.parametrize("value", ["0", "false", "off", "2"])
+    def test_false_when_claude_reads_the_value_as_off(
+        self, tmp_path: Path, value: str
+    ) -> None:
+        with (
+            patch.dict("os.environ", {"MY_FLAG": value}),
+            patch.object(Path, "home", return_value=tmp_path),
+        ):
+            assert env_set("MY_FLAG") is False
 
     def test_false_when_unset_and_no_settings_file(self, tmp_path: Path) -> None:
         with (
             patch.dict("os.environ", {}, clear=True),
-            patch("llm_prompts.install.Path.home", return_value=tmp_path),
+            patch.object(Path, "home", return_value=tmp_path),
         ):
-            assert _env_var_set("MY_FLAG") is False
+            assert env_set("MY_FLAG") is False
 
     def test_true_when_set_in_claude_settings_env_block(self, tmp_path: Path) -> None:
         settings_dir = tmp_path / ".claude"
@@ -99,9 +109,9 @@ class TestEnvVarSet:
         )
         with (
             patch.dict("os.environ", {}, clear=True),
-            patch("llm_prompts.install.Path.home", return_value=tmp_path),
+            patch.object(Path, "home", return_value=tmp_path),
         ):
-            assert _env_var_set("MY_FLAG") is True
+            assert env_set("MY_FLAG") is True
 
     def test_false_when_settings_json_is_malformed(self, tmp_path: Path) -> None:
         settings_dir = tmp_path / ".claude"
@@ -109,9 +119,9 @@ class TestEnvVarSet:
         (settings_dir / "settings.json").write_text("not json", encoding="utf-8")
         with (
             patch.dict("os.environ", {}, clear=True),
-            patch("llm_prompts.install.Path.home", return_value=tmp_path),
+            patch.object(Path, "home", return_value=tmp_path),
         ):
-            assert _env_var_set("MY_FLAG") is False
+            assert env_set("MY_FLAG") is False
 
 
 class TestPassesGate:
@@ -136,7 +146,7 @@ class TestPassesGate:
         )
         with (
             patch.dict("os.environ", {}, clear=True),
-            patch("llm_prompts.install.Path.home", return_value=tmp_path),
+            patch.object(Path, "home", return_value=tmp_path),
         ):
             assert _passes_gate(rule) is False
 
@@ -2533,6 +2543,32 @@ class TestShippedTestingRule:
         assert "inclusion: fileMatch" in output
         for glob in self._globs():
             assert f"'{glob}'" in output
+
+
+class TestShippedCodingShellRule:
+    RULE = (
+        Path(__file__).parent.parent
+        / "src/llm_prompts/prompts/shared/rules/coding-shell.md"
+    )
+
+    @pytest.mark.parametrize(
+        "code_mode", [{}, {"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "1"}]
+    )
+    @pytest.mark.parametrize("target", ["claude-code", "pi", "kiro"])
+    def test_the_sleep_bullet_keeps_its_line_breaks(
+        self, tmp_path: Path, target: str, code_mode: dict[str, str]
+    ) -> None:
+        vars_file = tmp_path / "vars.json"
+        vars_file.write_text("{}", encoding="utf-8")
+        with (
+            patch.dict("os.environ", code_mode, clear=True),
+            patch.object(Path, "home", return_value=tmp_path),
+        ):
+            lines = render_template(str(self.RULE), str(vars_file), target).splitlines()
+
+        assert (
+            "  Run long commands in the foreground with an explicit `timeout`." in lines
+        )
 
 
 class TestGetSourceForManagedFile:

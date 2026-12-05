@@ -20,7 +20,8 @@ python3 "{{SKILL_DIR}}/checklist.py" --agent {{AGENT}} [--outstanding] [--everyw
 If the script prints nothing, reply as normal.
 
 Call memory tools (`read_graph`, `search_all_projects`, `search_nodes`, etc.) directly{% if AGENT == "pi" %} - they are MCP tools, which pi runs in codemode. Call them through it{% else %} -
-ordinary tools in your catalog{% endif %}.
+ordinary tools in your catalog{% if AGENT == "claude-code" and env_set("CLAUDE_CODE_EXPERIMENTAL_CODE_MODE") %}, or `REPL` globals where Code Mode
+routes MCP tools through the `REPL`{% endif %}{% endif %}.
 Do NOT run a tool-discovery step first (e.g. `list_mcp_resources`,
 listing servers).{% if AGENT != "pi" %} Only if your harness hides tool schemas behind an explicit `ToolSearch`/deferred-tools step (Claude Code), pre-load once with `select:SendMessage,TaskStop`,
 appending the tool names from the tool-usage startup block if present. Every deferred tool the session will reliably need goes in this one call. Otherwise just call the tools.{% endif +%}
