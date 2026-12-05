@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from llm_prompts import install
-from llm_prompts.overlay_merge import merge_agent_text
+from llm_prompts.render.overlay import merge_agent_text
 
 
 def test_seed_json_deep_merges_overlay_over_core(

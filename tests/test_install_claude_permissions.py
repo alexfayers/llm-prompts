@@ -8,7 +8,6 @@ from unittest.mock import patch
 
 import pytest
 
-from llm_prompts import manifest
 from llm_prompts.install import (
     _claude_default_permissions,
     _seed_claude_permissions,
@@ -16,7 +15,8 @@ from llm_prompts.install import (
     uninstall,
 )
 from llm_prompts.install import main as install_main
-from llm_prompts.manifest import (
+from llm_prompts.render import manifest
+from llm_prompts.render.manifest import (
     ClaudePermissionState,
     read_manifest,
     record_claude_permissions,
@@ -286,7 +286,7 @@ class TestInstallAndUninstall:
         with (
             patch("llm_prompts.install.Path.home", return_value=home),
             patch(
-                "llm_prompts.manifest.record_claude_permissions",
+                "llm_prompts.render.manifest.record_claude_permissions",
                 side_effect=record_then_interrupt,
             ),
             pytest.raises(KeyboardInterrupt),
@@ -322,7 +322,9 @@ class TestInstallAndUninstall:
             recorded = _owned(home, allow=["Bash(ls *)"])
             settings.write_text("{oops", encoding="utf-8")
             saves.clear()
-            with patch("llm_prompts.manifest._save", side_effect=second_save_fails):
+            with patch(
+                "llm_prompts.render.manifest._save", side_effect=second_save_fails
+            ):
                 uninstall(["claude-code"])
 
         assert read_manifest()["claude-code"]["claude_permissions"] == recorded
@@ -400,7 +402,10 @@ class TestInstallAndUninstall:
             patch(
                 "llm_prompts.install._discover_overlay_paths", return_value=[overlay]
             ),
-            patch("llm_prompts.manifest.write_manifest", side_effect=OSError("disk")),
+            patch(
+                "llm_prompts.render.manifest.write_manifest",
+                side_effect=OSError("disk"),
+            ),
         ):
             install_main(["claude-code"])
 
@@ -492,7 +497,7 @@ class TestInterruptedSeeding:
         write_manifest("claude-code", [])
         with (
             patch("llm_prompts.install.Path.home", return_value=home),
-            patch("llm_prompts.manifest.record_claude_permissions") as patched,
+            patch("llm_prompts.render.manifest.record_claude_permissions") as patched,
             pytest.raises(KeyboardInterrupt),
         ):
             patched.side_effect = record_then_interrupt

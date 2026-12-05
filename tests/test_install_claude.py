@@ -12,7 +12,7 @@ import pytest
 
 from llm_prompts.install import _AllExcept, _ClaudeAgent
 from llm_prompts.install import main as install_main
-from llm_prompts.manifest import read_manifest, write_manifest
+from llm_prompts.render.manifest import read_manifest, write_manifest
 
 pytestmark = pytest.mark.usefixtures("bare_tree")
 
@@ -182,7 +182,8 @@ class TestClaudeUpgradeWithHeldBackRule:
     @pytest.fixture(autouse=True)
     def _cache(self, tmp_path: Path) -> Iterator[None]:
         with patch(
-            "llm_prompts.manifest.rendered_rules_dir", return_value=tmp_path / "cache"
+            "llm_prompts.render.manifest.rendered_rules_dir",
+            return_value=tmp_path / "cache",
         ):
             yield
 
@@ -329,7 +330,8 @@ class TestClaudeOnlyInstall:
     @pytest.fixture(autouse=True)
     def _cache(self, tmp_path: Path) -> Iterator[None]:
         with patch(
-            "llm_prompts.manifest.rendered_rules_dir", return_value=tmp_path / "cache"
+            "llm_prompts.render.manifest.rendered_rules_dir",
+            return_value=tmp_path / "cache",
         ):
             yield
 

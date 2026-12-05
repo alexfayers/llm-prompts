@@ -24,7 +24,7 @@ from llm_prompts.install import (
     uninstall,
 )
 from llm_prompts.install import main as install_main
-from llm_prompts.manifest import read_manifest, write_manifest
+from llm_prompts.render.manifest import read_manifest, write_manifest
 
 
 class TestRemoveManifestFiles:

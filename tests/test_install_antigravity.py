@@ -10,7 +10,7 @@ import pytest
 
 from llm_prompts.install import get_managed_dirs
 from llm_prompts.install import main as install_main
-from llm_prompts.render_template import render_template
+from llm_prompts.render.template import render_template
 
 pytestmark = pytest.mark.usefixtures("bare_tree")
 

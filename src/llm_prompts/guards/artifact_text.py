@@ -10,7 +10,7 @@ from cline_hooks.core.plugin import HookResult, HooksPlugin
 from cline_hooks.core.vocabulary import PluginScope
 from cline_hooks.handlers.search_scope import effective_cwd
 
-from ..prompt_lint import lint_text
+from ..size.prompt_lint import lint_text
 from .commit_guard import _HEREDOC_BODY, _parse
 from .gate import guards_active
 

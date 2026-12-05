@@ -6,12 +6,12 @@ from pathlib import Path
 
 import pytest
 
-from llm_prompts.render_template import (
+from llm_prompts.render.template import (
     resolve_frontmatter,
     split_frontmatter,
     substitute_template,
 )
-from llm_prompts.size_guard import _resolve_content_frontmatter
+from llm_prompts.size.guard import _resolve_content_frontmatter
 
 PROMPTS = Path(__file__).parent.parent / "src/llm_prompts/prompts"
 TARGETS = sorted(

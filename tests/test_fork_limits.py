@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from llm_prompts.fork_limits import fork_limits_json
+from llm_prompts.pi.fork_limits import fork_limits_json
 
 
 @pytest.mark.parametrize(

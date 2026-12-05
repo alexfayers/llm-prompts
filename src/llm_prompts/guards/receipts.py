@@ -13,7 +13,7 @@ from functools import partial
 from pathlib import Path
 
 from .. import home
-from ..jsonfile import write_json_atomic
+from ..common.jsonfile import write_json_atomic
 
 PROBE_TIMEOUT_SECONDS = 5
 REVIEWED = "\0reviewed"

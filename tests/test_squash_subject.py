@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from llm_prompts.squash_subject import squash_pr_number
+from llm_prompts.git.squash_subject import squash_pr_number
 
 
 class TestSquashPrNumber:

@@ -11,10 +11,11 @@ from unittest.mock import MagicMock, patch
 import pytest
 from conftest import FakeSubprocess, spooled_events
 
-from llm_prompts import pr, telemetry_core
+from llm_prompts import telemetry_core
 from llm_prompts.benchmark.scenarios.checks.judge import JudgeMissing
-from llm_prompts.contribute import Checkout
-from llm_prompts.size_guard import CheckResult
+from llm_prompts.github import pr
+from llm_prompts.github.contribute import Checkout
+from llm_prompts.size.guard import CheckResult
 from llm_prompts.watch.core.runner import watch
 
 REPO = Path("/repo")
@@ -43,26 +44,32 @@ def _run(
 ) -> tuple[int, MagicMock, MagicMock]:
     with (
         patch(
-            "llm_prompts.pr.checkouts", return_value=[Checkout(Path("/wt"), "feat/x")]
+            "llm_prompts.github.pr.checkouts",
+            return_value=[Checkout(Path("/wt"), "feat/x")],
         ),
         patch(
-            "llm_prompts.pr.size_guard.check",
+            "llm_prompts.github.pr.size_guard.check",
             return_value=CheckResult(size_passed, [], [], "size report"),
         ) as size,
-        patch("llm_prompts.pr.require_judge"),
-        patch("llm_prompts.pr.review_and_fix", return_value=clean),
+        patch("llm_prompts.github.pr.require_judge"),
+        patch("llm_prompts.github.pr.review_and_fix", return_value=clean),
         patch(
-            "llm_prompts.pr._require_pr_head",
+            "llm_prompts.github.pr._require_pr_head",
             return_value="aaa",
             side_effect=pr.StaleCheckout("stale") if stale else None,
         ),
-        patch("llm_prompts.pr._pr_head", return_value="bbb" if rebased else "aaa"),
-        patch("llm_prompts.pr.run_update", return_value=update_status) as update,
-        patch("llm_prompts.pr.github_api.base_repo", return_value=("octo", "widgets")),
-        patch("llm_prompts.pr.watch", wraps=watch)
+        patch(
+            "llm_prompts.github.pr._pr_head", return_value="bbb" if rebased else "aaa"
+        ),
+        patch("llm_prompts.github.pr.run_update", return_value=update_status) as update,
+        patch(
+            "llm_prompts.github.pr.github_api.base_repo",
+            return_value=("octo", "widgets"),
+        ),
+        patch("llm_prompts.github.pr.watch", wraps=watch)
         if ci_status is None
-        else patch("llm_prompts.pr.watch", return_value=ci_status) as ci_watch,
-        patch("llm_prompts.pr.run_ready", return_value=0) as ready,
+        else patch("llm_prompts.github.pr.watch", return_value=ci_status) as ci_watch,
+        patch("llm_prompts.github.pr.run_ready", return_value=0) as ready,
     ):
         status = pr.run_pr(REPO, PREFIX, 7, "agent")
     size.assert_called_once_with([Path("/wt") / PREFIX])
@@ -169,7 +176,7 @@ def test_a_blocked_label_ends_the_ci_wait_and_leaves_ready_to_refuse(
         "head": "aaa",
     }
 
-    with patch("llm_prompts.pr.GithubPrSource.poll", return_value=fields):
+    with patch("llm_prompts.github.pr.GithubPrSource.poll", return_value=fields):
         status, _, ready = _run(ci_status=None)
 
     assert status == 0
@@ -183,10 +190,11 @@ def test_a_missing_judge_harness_is_refused(
 
     with (
         patch(
-            "llm_prompts.pr.checkouts", return_value=[Checkout(Path("/wt"), "feat/x")]
+            "llm_prompts.github.pr.checkouts",
+            return_value=[Checkout(Path("/wt"), "feat/x")],
         ),
-        patch("llm_prompts.pr.require_judge", side_effect=JudgeMissing("no pi")),
-        patch("llm_prompts.pr.size_guard.check") as size,
+        patch("llm_prompts.github.pr.require_judge", side_effect=JudgeMissing("no pi")),
+        patch("llm_prompts.github.pr.size_guard.check") as size,
     ):
         assert pr.run_pr(REPO, PREFIX, 7, "agent") == 1
     size.assert_not_called()
@@ -208,7 +216,7 @@ def test_a_pr_that_is_not_open_is_refused(
 ) -> None:
     _view(fake_subprocess, state)
 
-    with patch("llm_prompts.pr.checkouts") as checkouts:
+    with patch("llm_prompts.github.pr.checkouts") as checkouts:
         assert pr.run_pr(REPO, PREFIX, 7, "agent") == 1
     checkouts.assert_not_called()
     assert f"#7 is {state.lower()}" in capsys.readouterr().out
@@ -219,7 +227,7 @@ def test_a_pr_branch_with_no_worktree_is_refused(
 ) -> None:
     _view(fake_subprocess)
 
-    with patch("llm_prompts.pr.checkouts", return_value=[]):
+    with patch("llm_prompts.github.pr.checkouts", return_value=[]):
         assert pr.run_pr(REPO, PREFIX, 7, "agent") == 1
     assert "feat/x" in capsys.readouterr().out
 
@@ -236,22 +244,23 @@ def _review(
     asked = MagicMock(side_effect=replies)
     after = MagicMock(return_value=after_fix)
     with (
-        patch("llm_prompts.pr.judge_harness", return_value="pi"),
-        patch("llm_prompts.pr.AGENTS", {"pi": MagicMock(judge_model="m")}),
-        patch("llm_prompts.pr._brief", return_value="brief"),
+        patch("llm_prompts.github.pr.judge_harness", return_value="pi"),
+        patch("llm_prompts.github.pr.AGENTS", {"pi": MagicMock(judge_model="m")}),
+        patch("llm_prompts.github.pr._brief", return_value="brief"),
         patch(
-            "llm_prompts.pr._gh", return_value=json.dumps({"title": "t", "body": "b"})
+            "llm_prompts.github.pr._gh",
+            return_value=json.dumps({"title": "t", "body": "b"}),
         ),
         patch(
-            "llm_prompts.pr._git",
+            "llm_prompts.github.pr._git",
             side_effect=lambda _p, *a: dirty if a[0] == "status" else "local diff",
         ),
-        patch("llm_prompts.pr._require_pr_head"),
-        patch("llm_prompts.pr._ask", asked),
-        patch("llm_prompts.pr._commit_fixes", return_value=committed),
-        patch("llm_prompts.pr._push") as push,
-        patch("llm_prompts.pr.review_key", return_value="fixed diff"),
-        patch("llm_prompts.pr.add_review", recorded or MagicMock()),
+        patch("llm_prompts.github.pr._require_pr_head"),
+        patch("llm_prompts.github.pr._ask", asked),
+        patch("llm_prompts.github.pr._commit_fixes", return_value=committed),
+        patch("llm_prompts.github.pr._push") as push,
+        patch("llm_prompts.github.pr.review_key", return_value="fixed diff"),
+        patch("llm_prompts.github.pr.add_review", recorded or MagicMock()),
     ):
         clean = pr.review_and_fix(Path("/wt"), 7, "feat/x", "origin/main", after)
     return clean, asked, push
@@ -306,7 +315,7 @@ def test_a_clean_line_beside_numbered_findings_is_not_clean() -> None:
 
 
 def test_the_brief_tells_the_reviewer_the_verdict_format() -> None:
-    with patch("llm_prompts.pr.render_template", return_value="loop"):
+    with patch("llm_prompts.github.pr.render_template", return_value="loop"):
         assert pr.VERDICT_FORMAT in pr._brief(Path("/wt"))
 
 
@@ -352,11 +361,14 @@ def test_a_checkout_that_is_not_the_pr_head_is_refused_before_any_review() -> No
     asked = MagicMock()
     with (
         patch(
-            "llm_prompts.pr._git",
+            "llm_prompts.github.pr._git",
             side_effect=lambda _p, *a: "" if a[0] == "status" else "aaa111\n",
         ),
-        patch("llm_prompts.pr._gh", return_value=json.dumps({"headRefOid": "bbb222"})),
-        patch("llm_prompts.pr._ask", asked),
+        patch(
+            "llm_prompts.github.pr._gh",
+            return_value=json.dumps({"headRefOid": "bbb222"}),
+        ),
+        patch("llm_prompts.github.pr._ask", asked),
         pytest.raises(pr.StaleCheckout),
     ):
         pr.review_and_fix(Path("/wt"), 7, "feat/x", "origin/main", MagicMock())
@@ -366,8 +378,8 @@ def test_a_checkout_that_is_not_the_pr_head_is_refused_before_any_review() -> No
 def test_a_dirty_worktree_is_refused_before_any_review() -> None:
     asked = MagicMock()
     with (
-        patch("llm_prompts.pr._git", return_value=" M other.py\n"),
-        patch("llm_prompts.pr._ask", asked),
+        patch("llm_prompts.github.pr._git", return_value=" M other.py\n"),
+        patch("llm_prompts.github.pr._ask", asked),
         pytest.raises(pr.DirtyWorktree),
     ):
         pr.review_and_fix(Path("/wt"), 7, "feat/x", "origin/main", MagicMock())

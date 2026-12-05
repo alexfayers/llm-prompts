@@ -8,9 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from llm_prompts import config_edit
-from llm_prompts.exit_reason import ExitReason
-from llm_prompts.setup import config_errors
+from llm_prompts.common.exit_reason import ExitReason
+from llm_prompts.config import edit as config_edit
+from llm_prompts.tools.setup import config_errors
 
 _CONFIG = """\
 # my tools

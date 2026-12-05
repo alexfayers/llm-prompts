@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 from conftest import FakeSubprocess, run_cli
 
-from llm_prompts import contribute
+from llm_prompts.github import contribute
 from llm_prompts.home import live_dir
 from llm_prompts.watch.core.runner import watch
 from llm_prompts.watch.core.store import Persisted

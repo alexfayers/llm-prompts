@@ -29,7 +29,7 @@ with contextlib.suppress(ValueError):
         resource.RLIMIT_DATA,
         ({_HOOK_DATA_BYTES}, resource.getrlimit(resource.RLIMIT_DATA)[1]),
     )
-from llm_prompts.pi_models import catalogue
+from llm_prompts.pi.models import catalogue
 print(json.dumps([catalogue(), catalogue()]))
 """
 

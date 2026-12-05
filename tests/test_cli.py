@@ -41,11 +41,13 @@ from llm_prompts.cli import (
     _update_sources,
     main,
 )
-from llm_prompts.contribute import SyncOptions
-from llm_prompts.exit_reason import Reason
-from llm_prompts.hooks import _ReinstallDebouncer
-from llm_prompts.main_sync import RESOLVE_WORKTREE, SyncResult
-from llm_prompts.setup import (
+from llm_prompts.common.exit_reason import Reason
+from llm_prompts.git.main_sync import RESOLVE_WORKTREE, SyncResult
+from llm_prompts.github.contribute import SyncOptions
+from llm_prompts.hooks.reinstall import _ReinstallDebouncer
+from llm_prompts.size.guard import ALLOWANCES_FILENAME, CHECKED_TARGETS, Artifact
+from llm_prompts.size.limits import FINALS, RULE_BYTES
+from llm_prompts.tools.setup import (
     _UPDATE_INSTRUCTION,
     SHIPPED_PATHS,
     TEST_TIMEOUT,
@@ -56,15 +58,13 @@ from llm_prompts.setup import (
     run_setup,
     write_pyproject_stamp,
 )
-from llm_prompts.size_guard import ALLOWANCES_FILENAME, CHECKED_TARGETS, Artifact
-from llm_prompts.size_limits import FINALS, RULE_BYTES
 
 
 @pytest.fixture(autouse=True)
 def no_changed_local_checkouts(monkeypatch: pytest.MonkeyPatch) -> None:
     """Report no changed local tool checkouts, so `update` reads no config for them."""
     monkeypatch.setattr(
-        "llm_prompts.setup.detect_changed_configured_tools", lambda: set()
+        "llm_prompts.tools.setup.detect_changed_configured_tools", lambda: set()
     )
 
 
@@ -293,9 +293,9 @@ class TestPullLocalSources:
         fake_subprocess.on("rebase", "--quiet", returncode=0)
 
         config = [{"name": "core", "source": str(clone)}]
-        with patch("llm_prompts.setup.config_path") as mock_config:
+        with patch("llm_prompts.tools.setup.config_path") as mock_config:
             mock_config.return_value.exists.return_value = True
-            with patch("llm_prompts.setup._load_config", return_value=config):
+            with patch("llm_prompts.tools.setup._load_config", return_value=config):
                 _pull_local_sources()
 
         fake_subprocess.assert_sequence(
@@ -398,9 +398,9 @@ class TestPullLocalSources:
         fake_subprocess.on("merge", "--ff-only", returncode=0)
 
         config = [{"name": "core", "source": str(clone)}]
-        with patch("llm_prompts.setup.config_path") as mock_config:
+        with patch("llm_prompts.tools.setup.config_path") as mock_config:
             mock_config.return_value.exists.return_value = True
-            with patch("llm_prompts.setup._load_config", return_value=config):
+            with patch("llm_prompts.tools.setup._load_config", return_value=config):
                 _pull_local_sources()
 
         assert fake_subprocess.matching("rebase") == []
@@ -414,9 +414,9 @@ class TestPullLocalSources:
         fake_subprocess.on("rev-list", "--count", stdout="1\n")
 
         config = [{"name": "core", "source": str(clone)}]
-        with patch("llm_prompts.setup.config_path") as mock_config:
+        with patch("llm_prompts.tools.setup.config_path") as mock_config:
             mock_config.return_value.exists.return_value = True
-            with patch("llm_prompts.setup._load_config", return_value=config):
+            with patch("llm_prompts.tools.setup._load_config", return_value=config):
                 assert _pull_local_sources(hold={"core"}) == set()
 
         assert fake_subprocess.matching("fetch") == []
@@ -435,9 +435,9 @@ class TestPullLocalSources:
         failed: dict[str, Reason] = {}
 
         config = [{"name": "core", "source": str(clone)}]
-        with patch("llm_prompts.setup.config_path") as mock_config:
+        with patch("llm_prompts.tools.setup.config_path") as mock_config:
             mock_config.return_value.exists.return_value = True
-            with patch("llm_prompts.setup._load_config", return_value=config):
+            with patch("llm_prompts.tools.setup._load_config", return_value=config):
                 _pull_local_sources(failed)
 
         assert failed == {"core": "source_merge_failed"}
@@ -501,9 +501,9 @@ class TestPullLocalSources:
         fake_subprocess.on("merge-base", returncode=1)
 
         config = [{"name": "core", "source": str(clone)}]
-        with patch("llm_prompts.setup.config_path") as mock_config:
+        with patch("llm_prompts.tools.setup.config_path") as mock_config:
             mock_config.return_value.exists.return_value = True
-            with patch("llm_prompts.setup._load_config", return_value=config):
+            with patch("llm_prompts.tools.setup._load_config", return_value=config):
                 _pull_local_sources()
 
         fake_subprocess.assert_sequence(
@@ -550,9 +550,9 @@ class TestPullLocalSources:
         config = [
             {"name": name, "source": str(clone)} for name, clone in clones.items()
         ]
-        with patch("llm_prompts.setup.config_path") as mock_config:
+        with patch("llm_prompts.tools.setup.config_path") as mock_config:
             mock_config.return_value.exists.return_value = True
-            with patch("llm_prompts.setup._load_config", return_value=config):
+            with patch("llm_prompts.tools.setup._load_config", return_value=config):
                 _pull_local_sources()
 
         assert capsys.readouterr().out.splitlines() == [
@@ -576,9 +576,9 @@ class TestPullLocalSources:
             {"name": "changed", "source": str(changed)},
             {"name": "current", "source": str(current)},
         ]
-        with patch("llm_prompts.setup.config_path") as mock_config:
+        with patch("llm_prompts.tools.setup.config_path") as mock_config:
             mock_config.return_value.exists.return_value = True
-            with patch("llm_prompts.setup._load_config", return_value=config):
+            with patch("llm_prompts.tools.setup._load_config", return_value=config):
                 assert _pull_local_sources() == {"changed"}
 
     def test_rebase_failure_lines_stay_adjacent_and_ordered(
@@ -602,9 +602,9 @@ class TestPullLocalSources:
             {"name": "conflict", "source": str(conflict)},
             {"name": "ff", "source": str(ff)},
         ]
-        with patch("llm_prompts.setup.config_path") as mock_config:
+        with patch("llm_prompts.tools.setup.config_path") as mock_config:
             mock_config.return_value.exists.return_value = True
-            with patch("llm_prompts.setup._load_config", return_value=config):
+            with patch("llm_prompts.tools.setup._load_config", return_value=config):
                 _pull_local_sources()
 
         lines = capsys.readouterr().out.splitlines()
@@ -651,9 +651,9 @@ class TestPullLocalSources:
 
         config = [{"name": "core", "source": str(clone)}]
         with (
-            patch("llm_prompts.setup.config_path") as mock_config,
-            patch("llm_prompts.setup._load_config", return_value=config),
-            patch("llm_prompts.main_sync.sync_diverged", return_value=result),
+            patch("llm_prompts.tools.setup.config_path") as mock_config,
+            patch("llm_prompts.tools.setup._load_config", return_value=config),
+            patch("llm_prompts.git.main_sync.sync_diverged", return_value=result),
         ):
             mock_config.return_value.exists.return_value = True
             assert _pull_local_sources() == {"core"}
@@ -683,7 +683,7 @@ class TestPullLocalSources:
         fake_subprocess.on("merge", "--ff-only", returncode=1)
         fake_subprocess.on("just", "test", returncode=test_returncode)
 
-        with patch("llm_prompts.main_sync.sync_diverged", return_value=result):
+        with patch("llm_prompts.git.main_sync.sync_diverged", return_value=result):
             outcome = cli._pull_one_local_source("core", str(clone), "just test")
 
         assert outcome.changed
@@ -708,7 +708,7 @@ class TestPullLocalSources:
         )
 
         with patch(
-            "llm_prompts.main_sync.sync_diverged",
+            "llm_prompts.git.main_sync.sync_diverged",
             return_value=SyncResult("squash-synced", replayed=1),
         ):
             outcome = cli._pull_one_local_source("core", str(clone), "just test")
@@ -729,7 +729,7 @@ class TestPullLocalSources:
         fake_subprocess.on("merge", "--ff-only", returncode=1)
 
         with patch(
-            "llm_prompts.main_sync.sync_diverged",
+            "llm_prompts.git.main_sync.sync_diverged",
             return_value=SyncResult("squash-synced", replayed=1),
         ):
             outcome = cli._pull_one_local_source("core", str(clone), test)
@@ -754,10 +754,10 @@ class TestPullLocalSources:
 
         config = [{"name": "core", "source": str(clone), "test": "just test"}]
         with (
-            patch("llm_prompts.setup.config_path") as mock_config,
-            patch("llm_prompts.setup._load_config", return_value=config),
+            patch("llm_prompts.tools.setup.config_path") as mock_config,
+            patch("llm_prompts.tools.setup._load_config", return_value=config),
             patch(
-                "llm_prompts.main_sync.sync_diverged",
+                "llm_prompts.git.main_sync.sync_diverged",
                 return_value=SyncResult("squash-synced", replayed=1),
             ),
         ):
@@ -775,10 +775,10 @@ class TestPullLocalSources:
 
         config = [{"name": "core", "source": str(clone)}]
         with (
-            patch("llm_prompts.setup.config_path") as mock_config,
-            patch("llm_prompts.setup.read_config", return_value={}),
-            patch("llm_prompts.setup._load_config", return_value=config),
-            patch("llm_prompts.plugins._load_plugins", return_value=[]),
+            patch("llm_prompts.tools.setup.config_path") as mock_config,
+            patch("llm_prompts.tools.setup.read_config", return_value={}),
+            patch("llm_prompts.tools.setup._load_config", return_value=config),
+            patch("llm_prompts.tools.plugins._load_plugins", return_value=[]),
         ):
             mock_config.return_value.exists.return_value = True
             _print_update_status()
@@ -799,10 +799,10 @@ class TestPullLocalSources:
 
         config = [{"name": "core", "source": str(clone)}]
         with (
-            patch("llm_prompts.setup.config_path") as mock_config,
-            patch("llm_prompts.setup._load_config", return_value=config),
+            patch("llm_prompts.tools.setup.config_path") as mock_config,
+            patch("llm_prompts.tools.setup._load_config", return_value=config),
             patch(
-                "llm_prompts.main_sync.sync_diverged",
+                "llm_prompts.git.main_sync.sync_diverged",
                 return_value=SyncResult("failed", detail="conflict"),
             ),
         ):
@@ -817,7 +817,7 @@ class TestPullLocalSources:
 
 class TestCollectUpdateMessages:
     def test_no_config(self) -> None:
-        with patch("llm_prompts.setup.config_path") as mock_config:
+        with patch("llm_prompts.tools.setup.config_path") as mock_config:
             mock_config.return_value.exists.return_value = False
             assert _collect_update_messages() == []
 
@@ -826,10 +826,10 @@ class TestCollectUpdateMessages:
     ) -> None:
         config = [{"name": "pkg", "source": "git+https://x.io/r.git"}]
         with (
-            patch("llm_prompts.setup.config_path") as mock_config,
-            patch("llm_prompts.setup._load_config", return_value=config),
-            patch("llm_prompts.setup.read_config", return_value={}),
-            patch("llm_prompts.plugins._load_plugins", return_value=[]),
+            patch("llm_prompts.tools.setup.config_path") as mock_config,
+            patch("llm_prompts.tools.setup._load_config", return_value=config),
+            patch("llm_prompts.tools.setup.read_config", return_value={}),
+            patch("llm_prompts.tools.plugins._load_plugins", return_value=[]),
         ):
             mock_config.return_value.exists.return_value = True
             assert _collect_update_messages() == [
@@ -845,12 +845,12 @@ class TestCollectUpdateMessages:
                 "ref": "main",
             },
         ]
-        with patch("llm_prompts.setup.config_path") as mock_config:
+        with patch("llm_prompts.tools.setup.config_path") as mock_config:
             mock_config.return_value.exists.return_value = True
             with (
-                patch("llm_prompts.setup._load_config", return_value=config),
-                patch("llm_prompts.setup.read_config", return_value={}),
-                patch("llm_prompts.plugins._load_plugins", return_value=[]),
+                patch("llm_prompts.tools.setup._load_config", return_value=config),
+                patch("llm_prompts.tools.setup.read_config", return_value={}),
+                patch("llm_prompts.tools.plugins._load_plugins", return_value=[]),
                 patch(
                     "llm_prompts.cli._local_source_messages",
                     return_value=["[core] 2 new commit(s) available"],
@@ -899,10 +899,10 @@ class TestCollectUpdateMessages:
             _UPDATE_INSTRUCTION,
         ]
         with (
-            patch("llm_prompts.setup.config_path") as mock_config,
-            patch("llm_prompts.setup.read_config", return_value={}),
-            patch("llm_prompts.setup._load_config", return_value=config),
-            patch("llm_prompts.plugins._load_plugins", return_value=[]),
+            patch("llm_prompts.tools.setup.config_path") as mock_config,
+            patch("llm_prompts.tools.setup.read_config", return_value={}),
+            patch("llm_prompts.tools.setup._load_config", return_value=config),
+            patch("llm_prompts.tools.plugins._load_plugins", return_value=[]),
             patch("llm_prompts.cli._get_installed_commit", return_value=installed),
         ):
             mock_config.return_value.exists.return_value = True
@@ -933,10 +933,10 @@ class TestCollectUpdateMessages:
         tool = {"name": "pkg", "source": "git+https://github.com/user/repo.git"}
         fingerprint = json.dumps([[*_source_identity(tool), sha] for sha in recorded])
         with (
-            patch("llm_prompts.setup.config_path") as mock_config,
-            patch("llm_prompts.setup.read_config", return_value={}),
-            patch("llm_prompts.setup._load_config", return_value=[tool]),
-            patch("llm_prompts.plugins._load_plugins", return_value=[]),
+            patch("llm_prompts.tools.setup.config_path") as mock_config,
+            patch("llm_prompts.tools.setup.read_config", return_value={}),
+            patch("llm_prompts.tools.setup._load_config", return_value=[tool]),
+            patch("llm_prompts.tools.plugins._load_plugins", return_value=[]),
             patch("llm_prompts.cli._get_installed_commit", return_value=None),
         ):
             mock_config.return_value.exists.return_value = True
@@ -964,10 +964,10 @@ class TestCollectUpdateMessages:
             UpdateCheckFailure("[plug] update check failed: offline", identities[1]),
         ]
         with (
-            patch("llm_prompts.setup.config_path") as mock_config,
-            patch("llm_prompts.setup.read_config", return_value={}),
-            patch("llm_prompts.setup._load_config", return_value=[core]),
-            patch("llm_prompts.plugins._load_plugins", return_value=[plug]),
+            patch("llm_prompts.tools.setup.config_path") as mock_config,
+            patch("llm_prompts.tools.setup.read_config", return_value={}),
+            patch("llm_prompts.tools.setup._load_config", return_value=[core]),
+            patch("llm_prompts.tools.plugins._load_plugins", return_value=[plug]),
         ):
             mock_config.return_value.exists.return_value = True
             result = _collect_update_messages(
@@ -989,10 +989,10 @@ class TestCollectUpdateMessages:
         fake_subprocess.on("fetch", returncode=128, stderr="offline")
         cache = _ReinstallDebouncer(tmp_path / "stamp")
         with (
-            patch("llm_prompts.setup.config_path") as mock_config,
-            patch("llm_prompts.setup.read_config", return_value={}),
-            patch("llm_prompts.setup._load_config", return_value=[same]),
-            patch("llm_prompts.plugins._load_plugins", return_value=[same]),
+            patch("llm_prompts.tools.setup.config_path") as mock_config,
+            patch("llm_prompts.tools.setup.read_config", return_value={}),
+            patch("llm_prompts.tools.setup._load_config", return_value=[same]),
+            patch("llm_prompts.tools.plugins._load_plugins", return_value=[same]),
         ):
             mock_config.return_value.exists.return_value = True
             fingerprint = _installed_fingerprint()
@@ -1013,8 +1013,8 @@ class TestCollectUpdateMessages:
         first = {"tools": [{"name": "a"}], "plugins": [{"name": "p"}]}
         second = {"tools": [{"name": "b"}], "plugins": [{"name": "q"}]}
         with (
-            patch("llm_prompts.setup.config_path") as mock_config,
-            patch("llm_prompts.setup.read_config", side_effect=[first, second]),
+            patch("llm_prompts.tools.setup.config_path") as mock_config,
+            patch("llm_prompts.tools.setup.read_config", side_effect=[first, second]),
         ):
             mock_config.return_value.exists.return_value = True
             assert _update_sources() == (first["tools"], first["plugins"])
@@ -1036,13 +1036,13 @@ class TestCollectUpdateMessages:
             check=True,
         )
         with (
-            patch("llm_prompts.setup.config_path") as mock_config,
-            patch("llm_prompts.setup.read_config", return_value={}),
+            patch("llm_prompts.tools.setup.config_path") as mock_config,
+            patch("llm_prompts.tools.setup.read_config", return_value={}),
             patch(
-                "llm_prompts.setup._load_config",
+                "llm_prompts.tools.setup._load_config",
                 return_value=[{"name": "core", "source": str(clone)}],
             ),
-            patch("llm_prompts.plugins._load_plugins", return_value=[]),
+            patch("llm_prompts.tools.plugins._load_plugins", return_value=[]),
         ):
             mock_config.return_value.exists.return_value = True
             result = _collect_update_messages()
@@ -1076,13 +1076,13 @@ class TestCollectUpdateMessages:
         git(upstream, "commit", "-q", "--allow-empty", "-m", "two")
         git(upstream, "tag", "-f", "v0.1.0")
         with (
-            patch("llm_prompts.setup.config_path") as mock_config,
-            patch("llm_prompts.setup.read_config", return_value={}),
+            patch("llm_prompts.tools.setup.config_path") as mock_config,
+            patch("llm_prompts.tools.setup.read_config", return_value={}),
             patch(
-                "llm_prompts.setup._load_config",
+                "llm_prompts.tools.setup._load_config",
                 return_value=[{"name": "core", "source": str(clone)}],
             ),
-            patch("llm_prompts.plugins._load_plugins", return_value=[]),
+            patch("llm_prompts.tools.plugins._load_plugins", return_value=[]),
         ):
             mock_config.return_value.exists.return_value = True
             result = _collect_update_messages()
@@ -1115,13 +1115,13 @@ class TestCollectUpdateMessages:
         git(clone, "worktree", "add", "-q", "--detach", str(work), "main")
         git(work, "cherry-pick", "--no-commit", "other")
         with (
-            patch("llm_prompts.setup.config_path") as mock_config,
-            patch("llm_prompts.setup.read_config", return_value={}),
+            patch("llm_prompts.tools.setup.config_path") as mock_config,
+            patch("llm_prompts.tools.setup.read_config", return_value={}),
             patch(
-                "llm_prompts.setup._load_config",
+                "llm_prompts.tools.setup._load_config",
                 return_value=[{"name": "core", "source": str(clone)}],
             ),
-            patch("llm_prompts.plugins._load_plugins", return_value=[]),
+            patch("llm_prompts.tools.plugins._load_plugins", return_value=[]),
         ):
             mock_config.return_value.exists.return_value = True
             result = _collect_update_messages()
@@ -1133,12 +1133,12 @@ class TestCollectUpdateMessages:
             {"name": "pkg-a", "source": "~/git/pkg-a"},
             {"name": "pkg-b", "source": "~/git/pkg-b"},
         ]
-        with patch("llm_prompts.setup.config_path") as mock_config:
+        with patch("llm_prompts.tools.setup.config_path") as mock_config:
             mock_config.return_value.exists.return_value = True
             with (
-                patch("llm_prompts.setup._load_config", return_value=config),
-                patch("llm_prompts.setup.read_config", return_value={}),
-                patch("llm_prompts.plugins._load_plugins", return_value=[]),
+                patch("llm_prompts.tools.setup._load_config", return_value=config),
+                patch("llm_prompts.tools.setup.read_config", return_value={}),
+                patch("llm_prompts.tools.plugins._load_plugins", return_value=[]),
                 patch(
                     "llm_prompts.cli._local_source_messages",
                     side_effect=lambda name, _source, _ref, _fetch: (
@@ -1157,18 +1157,18 @@ class TestCollectUpdateMessages:
     def test_plugin_messages_appended_after_tools(self) -> None:
         config = [{"name": "core", "source": "~/git/llm-prompts"}]
         plugin = {"name": "p", "source": "https://github.com/u/r.git"}
-        with patch("llm_prompts.setup.config_path") as mock_config:
+        with patch("llm_prompts.tools.setup.config_path") as mock_config:
             mock_config.return_value.exists.return_value = True
             with (
-                patch("llm_prompts.setup._load_config", return_value=config),
-                patch("llm_prompts.setup.read_config", return_value={}),
+                patch("llm_prompts.tools.setup._load_config", return_value=config),
+                patch("llm_prompts.tools.setup.read_config", return_value={}),
                 patch(
                     "llm_prompts.cli._local_source_messages",
                     return_value=["[core] 1 new commit(s) available"],
                 ),
-                patch("llm_prompts.plugins._load_plugins", return_value=[plugin]),
+                patch("llm_prompts.tools.plugins._load_plugins", return_value=[plugin]),
                 patch(
-                    "llm_prompts.plugins.plugin_source_messages",
+                    "llm_prompts.tools.plugins.plugin_source_messages",
                     return_value=["[p] update available (aa -> bb)"],
                 ) as mock_plugin,
             ):
@@ -1187,17 +1187,21 @@ class TestUpdateCommandPullsPlugins:
         with (
             patch("sys.argv", ["llm-prompts", "update"]),
             patch(
-                "llm_prompts.manifest.read_manifest",
+                "llm_prompts.render.manifest.read_manifest",
                 return_value={"kiro": {"files": []}},
             ),
             patch("llm_prompts.cli._pull_local_sources"),
-            patch("llm_prompts.setup.config_path") as mock_config,
-            patch("llm_prompts.setup.detect_stale_local_tools", return_value=set()),
-            patch("llm_prompts.setup.run_setup", return_value=False) as mock_setup,
+            patch("llm_prompts.tools.setup.config_path") as mock_config,
+            patch(
+                "llm_prompts.tools.setup.detect_stale_local_tools", return_value=set()
+            ),
+            patch(
+                "llm_prompts.tools.setup.run_setup", return_value=False
+            ) as mock_setup,
             patch("llm_prompts.install.main", return_value=frozenset()) as mock_install,
             patch("llm_prompts.cli._restart_memory_service"),
-            patch("llm_prompts.plugins.pull_plugin_sources") as mock_pull,
-            patch("llm_prompts.size_guard.snapshot_sources", return_value={}),
+            patch("llm_prompts.tools.plugins.pull_plugin_sources") as mock_pull,
+            patch("llm_prompts.size.guard.snapshot_sources", return_value={}),
         ):
             mock_config.return_value.exists.return_value = False
             main()
@@ -1225,16 +1229,20 @@ class TestUpdateCommandPullsPlugins:
         with (
             patch("sys.argv", ["llm-prompts", "update"]),
             patch(
-                "llm_prompts.manifest.read_manifest",
+                "llm_prompts.render.manifest.read_manifest",
                 return_value={"kiro": {"files": []}},
             ),
-            patch("llm_prompts.setup.config_path") as mock_config,
-            patch("llm_prompts.setup._load_config", return_value=config),
-            patch("llm_prompts.setup.detect_stale_local_tools", return_value=set()),
-            patch("llm_prompts.setup.run_setup", return_value=False) as mock_setup,
+            patch("llm_prompts.tools.setup.config_path") as mock_config,
+            patch("llm_prompts.tools.setup._load_config", return_value=config),
+            patch(
+                "llm_prompts.tools.setup.detect_stale_local_tools", return_value=set()
+            ),
+            patch(
+                "llm_prompts.tools.setup.run_setup", return_value=False
+            ) as mock_setup,
             patch("llm_prompts.install.main", return_value=None) as mock_install,
-            patch("llm_prompts.plugins.pull_plugin_sources") as mock_pull,
-            patch("llm_prompts.size_guard.snapshot_sources", return_value={}),
+            patch("llm_prompts.tools.plugins.pull_plugin_sources") as mock_pull,
+            patch("llm_prompts.size.guard.snapshot_sources", return_value={}),
         ):
             mock_config.return_value.exists.return_value = True
             mock_pull.return_value = {"p": "source_merge_failed"}
@@ -1266,18 +1274,22 @@ class TestUpdateCommandPullsPlugins:
         with (
             patch("sys.argv", ["llm-prompts", "update"]),
             patch(
-                "llm_prompts.manifest.read_manifest",
+                "llm_prompts.render.manifest.read_manifest",
                 return_value={"kiro": {"files": []}},
             ),
-            patch("llm_prompts.setup.config_path") as mock_config,
+            patch("llm_prompts.tools.setup.config_path") as mock_config,
             patch(
-                "llm_prompts.setup._load_config",
+                "llm_prompts.tools.setup._load_config",
                 return_value=[{"name": "core", "source": str(core)}],
             ),
-            patch("llm_prompts.setup.detect_stale_local_tools", return_value=set()),
-            patch("llm_prompts.setup.run_setup", side_effect=RuntimeError("boom")),
-            patch("llm_prompts.plugins.pull_plugin_sources", return_value={}),
-            patch("llm_prompts.size_guard.snapshot_sources", return_value={}),
+            patch(
+                "llm_prompts.tools.setup.detect_stale_local_tools", return_value=set()
+            ),
+            patch(
+                "llm_prompts.tools.setup.run_setup", side_effect=RuntimeError("boom")
+            ),
+            patch("llm_prompts.tools.plugins.pull_plugin_sources", return_value={}),
+            patch("llm_prompts.size.guard.snapshot_sources", return_value={}),
         ):
             mock_config.return_value.exists.return_value = True
             with pytest.raises(RuntimeError):
@@ -1291,16 +1303,18 @@ class TestUpdateCommandPullsPlugins:
         with (
             patch("sys.argv", ["llm-prompts", "update", "--verbose"]),
             patch(
-                "llm_prompts.manifest.read_manifest",
+                "llm_prompts.render.manifest.read_manifest",
                 return_value={"kiro": {"files": []}},
             ),
             patch("llm_prompts.cli._pull_local_sources"),
-            patch("llm_prompts.setup.detect_stale_local_tools", return_value=set()),
-            patch("llm_prompts.setup.run_setup", return_value=False),
+            patch(
+                "llm_prompts.tools.setup.detect_stale_local_tools", return_value=set()
+            ),
+            patch("llm_prompts.tools.setup.run_setup", return_value=False),
             patch("llm_prompts.install.main", return_value=frozenset()) as mock_install,
             patch("llm_prompts.cli._restart_memory_service"),
-            patch("llm_prompts.plugins.pull_plugin_sources"),
-            patch("llm_prompts.size_guard.snapshot_sources", return_value={}),
+            patch("llm_prompts.tools.plugins.pull_plugin_sources"),
+            patch("llm_prompts.size.guard.snapshot_sources", return_value={}),
         ):
             main()
 
@@ -1311,18 +1325,18 @@ class TestUpdateCommandPullsPlugins:
         with (
             patch("sys.argv", ["llm-prompts", "update"]),
             patch(
-                "llm_prompts.manifest.read_manifest",
+                "llm_prompts.render.manifest.read_manifest",
                 return_value={"kiro": {"files": []}},
             ),
             patch("llm_prompts.cli._print_update_status") as mock_status,
             patch(
                 "llm_prompts.cli._pull_local_sources", return_value=set()
             ) as mock_pull,
-            patch("llm_prompts.setup.config_path") as mock_config,
+            patch("llm_prompts.tools.setup.config_path") as mock_config,
             patch("llm_prompts.install.main", return_value=frozenset()),
             patch("llm_prompts.cli._restart_memory_service"),
-            patch("llm_prompts.plugins.pull_plugin_sources"),
-            patch("llm_prompts.size_guard.snapshot_sources", return_value={}),
+            patch("llm_prompts.tools.plugins.pull_plugin_sources"),
+            patch("llm_prompts.size.guard.snapshot_sources", return_value={}),
         ):
             order.attach_mock(mock_status, "status")
             order.attach_mock(mock_pull, "pull")
@@ -1335,17 +1349,19 @@ class TestUpdateCommandPullsPlugins:
         with (
             patch("sys.argv", ["llm-prompts", "update"]),
             patch(
-                "llm_prompts.manifest.read_manifest",
+                "llm_prompts.render.manifest.read_manifest",
                 return_value={"cline": {"files": []}, "kiro": {"files": []}},
             ),
             patch("llm_prompts.cli._pull_local_sources"),
-            patch("llm_prompts.setup.config_path") as mock_config,
-            patch("llm_prompts.setup.detect_stale_local_tools", return_value=set()),
-            patch("llm_prompts.setup.run_setup", return_value=False),
+            patch("llm_prompts.tools.setup.config_path") as mock_config,
+            patch(
+                "llm_prompts.tools.setup.detect_stale_local_tools", return_value=set()
+            ),
+            patch("llm_prompts.tools.setup.run_setup", return_value=False),
             patch("llm_prompts.install.main", return_value=frozenset()) as mock_install,
             patch("llm_prompts.cli._restart_memory_service"),
-            patch("llm_prompts.plugins.pull_plugin_sources"),
-            patch("llm_prompts.size_guard.snapshot_sources", return_value={}),
+            patch("llm_prompts.tools.plugins.pull_plugin_sources"),
+            patch("llm_prompts.size.guard.snapshot_sources", return_value={}),
         ):
             mock_config.return_value.exists.return_value = False
             main()
@@ -1356,19 +1372,21 @@ class TestUpdateCommandPullsPlugins:
         with (
             patch("sys.argv", ["llm-prompts", "update"]),
             patch(
-                "llm_prompts.manifest.read_manifest",
+                "llm_prompts.render.manifest.read_manifest",
                 return_value={"kiro": {"files": []}},
             ),
             patch("llm_prompts.cli._pull_local_sources"),
-            patch("llm_prompts.setup.config_path") as mock_config,
+            patch("llm_prompts.tools.setup.config_path") as mock_config,
             patch(
-                "llm_prompts.setup.detect_stale_local_tools",
+                "llm_prompts.tools.setup.detect_stale_local_tools",
                 return_value={"cline-hooks"},
             ),
-            patch("llm_prompts.setup.run_setup", return_value=False) as mock_setup,
+            patch(
+                "llm_prompts.tools.setup.run_setup", return_value=False
+            ) as mock_setup,
             patch("llm_prompts.install.main", return_value=frozenset()),
             patch("llm_prompts.cli._restart_memory_service"),
-            patch("llm_prompts.plugins.pull_plugin_sources"),
+            patch("llm_prompts.tools.plugins.pull_plugin_sources"),
         ):
             mock_config.return_value.exists.return_value = True
             main()
@@ -1381,16 +1399,20 @@ class TestUpdateCommandPullsPlugins:
         with (
             patch("sys.argv", ["llm-prompts", "update"]),
             patch(
-                "llm_prompts.manifest.read_manifest",
+                "llm_prompts.render.manifest.read_manifest",
                 return_value={"kiro": {"files": []}},
             ),
             patch("llm_prompts.cli._pull_local_sources"),
-            patch("llm_prompts.setup.config_path") as mock_config,
-            patch("llm_prompts.setup.detect_stale_local_tools", return_value=set()),
-            patch("llm_prompts.setup.run_setup", return_value=False) as mock_setup,
+            patch("llm_prompts.tools.setup.config_path") as mock_config,
+            patch(
+                "llm_prompts.tools.setup.detect_stale_local_tools", return_value=set()
+            ),
+            patch(
+                "llm_prompts.tools.setup.run_setup", return_value=False
+            ) as mock_setup,
             patch("llm_prompts.install.main", return_value=frozenset()),
             patch("llm_prompts.cli._restart_memory_service"),
-            patch("llm_prompts.plugins.pull_plugin_sources"),
+            patch("llm_prompts.tools.plugins.pull_plugin_sources"),
         ):
             mock_config.return_value.exists.return_value = True
             main()
@@ -1402,16 +1424,20 @@ class TestUpdateCommandPullsPlugins:
         with (
             patch("sys.argv", argv),
             patch(
-                "llm_prompts.manifest.read_manifest",
+                "llm_prompts.render.manifest.read_manifest",
                 return_value={"kiro": {"files": []}},
             ),
             patch("llm_prompts.cli._pull_local_sources") as mock_pull,
-            patch("llm_prompts.setup.config_path") as mock_config,
-            patch("llm_prompts.setup.detect_stale_local_tools", return_value=set()),
-            patch("llm_prompts.setup.run_setup", return_value=False) as mock_setup,
+            patch("llm_prompts.tools.setup.config_path") as mock_config,
+            patch(
+                "llm_prompts.tools.setup.detect_stale_local_tools", return_value=set()
+            ),
+            patch(
+                "llm_prompts.tools.setup.run_setup", return_value=False
+            ) as mock_setup,
             patch("llm_prompts.install.main", return_value=frozenset()),
             patch("llm_prompts.cli._restart_memory_service"),
-            patch("llm_prompts.plugins.pull_plugin_sources") as mock_plugins,
+            patch("llm_prompts.tools.plugins.pull_plugin_sources") as mock_plugins,
         ):
             mock_config.return_value.exists.return_value = True
             main()
@@ -1430,17 +1456,19 @@ class TestUpdateReexecsAfterUpgradingItself:
         with (
             patch("sys.argv", ["llm-prompts", "update"]),
             patch(
-                "llm_prompts.manifest.read_manifest",
+                "llm_prompts.render.manifest.read_manifest",
                 return_value={"kiro": {"files": []}},
             ),
             patch("llm_prompts.cli._pull_local_sources", return_value={"core"}),
-            patch("llm_prompts.setup.config_path") as mock_config,
-            patch("llm_prompts.setup.detect_stale_local_tools", return_value=set()),
-            patch("llm_prompts.setup.run_setup", return_value=True),
+            patch("llm_prompts.tools.setup.config_path") as mock_config,
+            patch(
+                "llm_prompts.tools.setup.detect_stale_local_tools", return_value=set()
+            ),
+            patch("llm_prompts.tools.setup.run_setup", return_value=True),
             patch("llm_prompts.install.main", return_value=False) as mock_install,
             patch("llm_prompts.cli._reconfigure_agents"),
-            patch("llm_prompts.plugins.pull_plugin_sources"),
-            patch("llm_prompts.size_guard.snapshot_sources", return_value=baseline),
+            patch("llm_prompts.tools.plugins.pull_plugin_sources"),
+            patch("llm_prompts.size.guard.snapshot_sources", return_value=baseline),
             patch("os.execvp", side_effect=SystemExit) as mock_exec,
             patch.dict("os.environ"),
         ):
@@ -1585,13 +1613,15 @@ class TestFlushMemoryTelemetry:
         with (
             patch("sys.argv", ["llm-prompts", "update"]),
             patch(
-                "llm_prompts.manifest.read_manifest",
+                "llm_prompts.render.manifest.read_manifest",
                 return_value={"kiro": {"files": []}},
             ),
             patch("llm_prompts.cli._pull_local_sources", return_value=set()),
-            patch("llm_prompts.setup.config_path") as mock_config,
-            patch("llm_prompts.setup.detect_stale_local_tools", return_value=set()),
-            patch("llm_prompts.setup.run_setup", return_value=False),
+            patch("llm_prompts.tools.setup.config_path") as mock_config,
+            patch(
+                "llm_prompts.tools.setup.detect_stale_local_tools", return_value=set()
+            ),
+            patch("llm_prompts.tools.setup.run_setup", return_value=False),
             patch("llm_prompts.install.main", return_value=frozenset()),
             patch(
                 "llm_prompts.cli._flush_memory_telemetry",
@@ -1604,11 +1634,11 @@ class TestFlushMemoryTelemetry:
             patch("llm_prompts.cli._auto_migrate_memory_db"),
             patch("llm_prompts.cli._reconfigure_agents"),
             patch(
-                "llm_prompts.setup.detect_changed_configured_tools",
+                "llm_prompts.tools.setup.detect_changed_configured_tools",
                 return_value={"mcp-memory"},
             ),
-            patch("llm_prompts.plugins.pull_plugin_sources"),
-            patch("llm_prompts.size_guard.snapshot_sources", return_value={}),
+            patch("llm_prompts.tools.plugins.pull_plugin_sources"),
+            patch("llm_prompts.size.guard.snapshot_sources", return_value={}),
         ):
             mock_config.return_value.exists.return_value = True
             main()
@@ -1619,24 +1649,26 @@ class TestFlushMemoryTelemetry:
         with (
             patch("sys.argv", ["llm-prompts", "update"]),
             patch(
-                "llm_prompts.manifest.read_manifest",
+                "llm_prompts.render.manifest.read_manifest",
                 return_value={"kiro": {"files": []}},
             ),
             patch("llm_prompts.cli._pull_local_sources", return_value=set()),
-            patch("llm_prompts.setup.config_path") as mock_config,
-            patch("llm_prompts.setup.detect_stale_local_tools", return_value=set()),
-            patch("llm_prompts.setup.run_setup", return_value=False),
+            patch("llm_prompts.tools.setup.config_path") as mock_config,
+            patch(
+                "llm_prompts.tools.setup.detect_stale_local_tools", return_value=set()
+            ),
+            patch("llm_prompts.tools.setup.run_setup", return_value=False),
             patch("llm_prompts.install.main", return_value=frozenset()),
             patch("llm_prompts.cli._flush_memory_telemetry") as flush,
             patch("llm_prompts.cli._restart_memory_service"),
             patch("llm_prompts.cli._auto_migrate_memory_db"),
             patch("llm_prompts.cli._reconfigure_agents"),
             patch(
-                "llm_prompts.setup.detect_changed_configured_tools",
+                "llm_prompts.tools.setup.detect_changed_configured_tools",
                 return_value=set(),
             ),
-            patch("llm_prompts.plugins.pull_plugin_sources"),
-            patch("llm_prompts.size_guard.snapshot_sources", return_value={}),
+            patch("llm_prompts.tools.plugins.pull_plugin_sources"),
+            patch("llm_prompts.size.guard.snapshot_sources", return_value={}),
         ):
             mock_config.return_value.exists.return_value = True
             main()
@@ -1717,16 +1749,18 @@ class TestUpdateRestartsMemoryOnlyWhenItChanged:
         with (
             patch("sys.argv", ["llm-prompts", "update"]),
             patch(
-                "llm_prompts.manifest.read_manifest",
+                "llm_prompts.render.manifest.read_manifest",
                 return_value={"kiro": {"files": []}},
             ),
             patch("llm_prompts.cli._pull_local_sources", return_value=changed),
-            patch("llm_prompts.setup.detect_stale_local_tools", return_value=set()),
-            patch("llm_prompts.setup.run_setup", return_value=False),
+            patch(
+                "llm_prompts.tools.setup.detect_stale_local_tools", return_value=set()
+            ),
+            patch("llm_prompts.tools.setup.run_setup", return_value=False),
             patch("llm_prompts.install.main", return_value=frozenset()),
             patch("llm_prompts.cli._auto_migrate_memory_db") as mock_migrate,
             patch("llm_prompts.cli._restart_memory_service") as mock_restart,
-            patch("llm_prompts.plugins.pull_plugin_sources"),
+            patch("llm_prompts.tools.plugins.pull_plugin_sources"),
         ):
             main()
         return mock_migrate, mock_restart
@@ -1743,13 +1777,15 @@ class TestUpdateRestartsMemoryOnlyWhenItChanged:
         with (
             patch("sys.argv", ["llm-prompts", "update"]),
             patch(
-                "llm_prompts.manifest.read_manifest",
+                "llm_prompts.render.manifest.read_manifest",
                 return_value={"kiro": {"files": []}},
             ),
             patch("llm_prompts.cli._pull_local_sources", return_value=set()),
-            patch("llm_prompts.setup.config_path") as mock_config,
-            patch("llm_prompts.setup.detect_stale_local_tools", return_value=set()),
-            patch("llm_prompts.setup.run_setup", return_value=False),
+            patch("llm_prompts.tools.setup.config_path") as mock_config,
+            patch(
+                "llm_prompts.tools.setup.detect_stale_local_tools", return_value=set()
+            ),
+            patch("llm_prompts.tools.setup.run_setup", return_value=False),
             patch("llm_prompts.install.main", return_value=frozenset()),
             patch(
                 "llm_prompts.cli._get_installed_dist",
@@ -1762,7 +1798,7 @@ class TestUpdateRestartsMemoryOnlyWhenItChanged:
             ),
             patch("llm_prompts.cli._auto_migrate_memory_db"),
             patch("llm_prompts.cli._restart_memory_service") as mock_restart,
-            patch("llm_prompts.plugins.pull_plugin_sources"),
+            patch("llm_prompts.tools.plugins.pull_plugin_sources"),
         ):
             mock_config.return_value.exists.return_value = True
             main()
@@ -1785,7 +1821,7 @@ class TestUpdateReconfiguresOnlyAfterASuccessfulPull:
         with (
             patch("sys.argv", ["llm-prompts", "update"]),
             patch(
-                "llm_prompts.manifest.read_manifest",
+                "llm_prompts.render.manifest.read_manifest",
                 return_value={
                     "claude-code": {"files": []},
                     "codex": {"files": []},
@@ -1795,11 +1831,13 @@ class TestUpdateReconfiguresOnlyAfterASuccessfulPull:
             ),
             patch("llm_prompts.cli._pull_local_sources", return_value=changed),
             patch(
-                "llm_prompts.setup.detect_changed_configured_tools",
+                "llm_prompts.tools.setup.detect_changed_configured_tools",
                 return_value=set(local_changes),
             ),
-            patch("llm_prompts.setup.detect_stale_local_tools", return_value=set()),
-            patch("llm_prompts.setup.run_setup", return_value=False),
+            patch(
+                "llm_prompts.tools.setup.detect_stale_local_tools", return_value=set()
+            ),
+            patch("llm_prompts.tools.setup.run_setup", return_value=False),
             patch("llm_prompts.install.main", return_value=frozenset()),
             patch("llm_prompts.cli._get_installed_dist", return_value=None),
             patch(
@@ -1807,7 +1845,7 @@ class TestUpdateReconfiguresOnlyAfterASuccessfulPull:
                 side_effect=[set(removed_envs), set()],
             ),
             patch("llm_prompts.cli._restart_memory_service"),
-            patch("llm_prompts.plugins.pull_plugin_sources"),
+            patch("llm_prompts.tools.plugins.pull_plugin_sources"),
             patch("llm_prompts.install.try_install_hooks_claude_code") as hooks,
             patch("llm_prompts.install.try_install_memory_claude_code") as memory,
             patch("llm_prompts.install.try_allow_update_claude_code") as allow,
@@ -1888,12 +1926,12 @@ class TestUpdateReconfiguresOnlyAfterASuccessfulPull:
         manifest: dict[str, object] = {"claude-code": {"files": []}}
         with (
             patch("sys.argv", ["llm-prompts", "setup"]),
-            patch("llm_prompts.setup.run_setup", return_value=True),
+            patch("llm_prompts.tools.setup.run_setup", return_value=True),
             patch(
                 "llm_prompts.cli._standalone_tool_envs",
                 side_effect=[{"cline-hooks"}, set()],
             ),
-            patch("llm_prompts.manifest.read_manifest", return_value=manifest),
+            patch("llm_prompts.render.manifest.read_manifest", return_value=manifest),
             patch("llm_prompts.cli._reconfigure_agents") as reconfigure,
         ):
             main()
@@ -1905,7 +1943,7 @@ class TestUpdateReconfiguresOnlyAfterASuccessfulPull:
         with (
             patch("sys.argv", ["llm-prompts", "update"]),
             patch(
-                "llm_prompts.manifest.read_manifest",
+                "llm_prompts.render.manifest.read_manifest",
                 return_value={
                     "claude-code": {"files": []},
                     "codex": {"files": []},
@@ -1913,9 +1951,11 @@ class TestUpdateReconfiguresOnlyAfterASuccessfulPull:
                 },
             ),
             patch("llm_prompts.cli._pull_local_sources", return_value=set()),
-            patch("llm_prompts.setup.config_path") as mock_config,
-            patch("llm_prompts.setup.detect_stale_local_tools", return_value=set()),
-            patch("llm_prompts.setup.run_setup", return_value=False),
+            patch("llm_prompts.tools.setup.config_path") as mock_config,
+            patch(
+                "llm_prompts.tools.setup.detect_stale_local_tools", return_value=set()
+            ),
+            patch("llm_prompts.tools.setup.run_setup", return_value=False),
             patch("llm_prompts.install.main", return_value=False),
             patch(
                 "llm_prompts.cli._get_installed_dist",
@@ -1926,7 +1966,7 @@ class TestUpdateReconfiguresOnlyAfterASuccessfulPull:
                     (Path("env"), "memcommit"),
                 ],
             ),
-            patch("llm_prompts.plugins.pull_plugin_sources"),
+            patch("llm_prompts.tools.plugins.pull_plugin_sources"),
             patch("llm_prompts.install.try_install_hooks_claude_code") as hooks,
             patch("llm_prompts.install.try_install_memory_claude_code") as memory,
             patch("llm_prompts.install.try_allow_update_claude_code") as allow,
@@ -1970,17 +2010,21 @@ class TestUpdateReconfiguresOnlyAfterASuccessfulPull:
         with (
             patch("sys.argv", ["llm-prompts", "update"]),
             patch(
-                "llm_prompts.manifest.read_manifest",
+                "llm_prompts.render.manifest.read_manifest",
                 return_value={"claude-code": {"files": []}},
             ),
             patch("llm_prompts.cli.Path.home", return_value=tmp_path),
             patch("llm_prompts.cli._RUN_SETUP_TRACKED_TOOLS", ("my-tool",)),
             patch("llm_prompts.cli._pull_local_sources", return_value=set()),
-            patch("llm_prompts.setup.config_path") as mock_config,
-            patch("llm_prompts.setup.detect_stale_local_tools", return_value=set()),
-            patch("llm_prompts.setup.run_setup", side_effect=move_into_shared_env),
+            patch("llm_prompts.tools.setup.config_path") as mock_config,
+            patch(
+                "llm_prompts.tools.setup.detect_stale_local_tools", return_value=set()
+            ),
+            patch(
+                "llm_prompts.tools.setup.run_setup", side_effect=move_into_shared_env
+            ),
             patch("llm_prompts.install.main", return_value=False),
-            patch("llm_prompts.plugins.pull_plugin_sources"),
+            patch("llm_prompts.tools.plugins.pull_plugin_sources"),
             patch("llm_prompts.install.try_install_hooks_claude_code") as hooks,
             patch("llm_prompts.install.try_allow_update_claude_code"),
         ):
@@ -1993,7 +2037,7 @@ class TestUpdateReconfiguresOnlyAfterASuccessfulPull:
         with (
             patch("sys.argv", ["llm-prompts", "update"]),
             patch(
-                "llm_prompts.manifest.read_manifest",
+                "llm_prompts.render.manifest.read_manifest",
                 return_value={
                     "claude-code": {"files": []},
                     "codex": {"files": []},
@@ -2001,9 +2045,11 @@ class TestUpdateReconfiguresOnlyAfterASuccessfulPull:
                 },
             ),
             patch("llm_prompts.cli._pull_local_sources", return_value=set()),
-            patch("llm_prompts.setup.config_path") as mock_config,
-            patch("llm_prompts.setup.detect_stale_local_tools", return_value=set()),
-            patch("llm_prompts.setup.run_setup", return_value=False),
+            patch("llm_prompts.tools.setup.config_path") as mock_config,
+            patch(
+                "llm_prompts.tools.setup.detect_stale_local_tools", return_value=set()
+            ),
+            patch("llm_prompts.tools.setup.run_setup", return_value=False),
             patch("llm_prompts.install.main", return_value=False),
             patch(
                 "llm_prompts.cli._get_installed_dist",
@@ -2014,7 +2060,7 @@ class TestUpdateReconfiguresOnlyAfterASuccessfulPull:
                     (Path("env"), "hookscommit"),
                 ],
             ),
-            patch("llm_prompts.plugins.pull_plugin_sources"),
+            patch("llm_prompts.tools.plugins.pull_plugin_sources"),
             patch("llm_prompts.install.try_install_hooks_claude_code") as hooks,
             patch("llm_prompts.install.try_install_memory_claude_code") as memory,
             patch("llm_prompts.install.try_allow_update_claude_code") as allow,
@@ -2078,16 +2124,18 @@ class TestUpdateSizeGuardSkipExitCode:
         with (
             patch("sys.argv", ["llm-prompts", "update"]),
             patch(
-                "llm_prompts.manifest.read_manifest",
+                "llm_prompts.render.manifest.read_manifest",
                 return_value={"claude-code": {"files": []}, "pi": {"files": []}},
             ),
             patch("llm_prompts.cli._pull_local_sources", return_value=changed),
-            patch("llm_prompts.setup.detect_stale_local_tools", return_value=set()),
-            patch("llm_prompts.setup.run_setup", return_value=False),
+            patch(
+                "llm_prompts.tools.setup.detect_stale_local_tools", return_value=set()
+            ),
+            patch("llm_prompts.tools.setup.run_setup", return_value=False),
             patch("llm_prompts.install.main", return_value=size_guard_failed),
             patch("llm_prompts.cli._get_installed_dist", return_value=None),
             patch("llm_prompts.cli._restart_memory_service"),
-            patch("llm_prompts.plugins.pull_plugin_sources"),
+            patch("llm_prompts.tools.plugins.pull_plugin_sources"),
             patch("llm_prompts.install.try_install_hooks_claude_code") as hooks,
             patch("llm_prompts.install.try_install_memory_claude_code") as memory,
             patch("llm_prompts.install.try_allow_update_claude_code") as allow,
@@ -2191,17 +2239,17 @@ class TestDetectStaleLocalTools:
         return {"name": name, "source": str(repo)}
 
     def test_no_config_returns_empty(self, tmp_path: Path) -> None:
-        with patch("llm_prompts.setup.config_path") as mock_config:
+        with patch("llm_prompts.tools.setup.config_path") as mock_config:
             mock_config.return_value.exists.return_value = False
             assert detect_stale_local_tools() == set()
 
     def test_no_stamp_file_returns_empty(self, tmp_path: Path) -> None:
         tool = self._write_tool(tmp_path, "core", "[project]\nname='core'\n")
         with (
-            patch("llm_prompts.setup.config_path") as mock_config,
-            patch("llm_prompts.setup._load_config", return_value=[tool]),
+            patch("llm_prompts.tools.setup.config_path") as mock_config,
+            patch("llm_prompts.tools.setup._load_config", return_value=[tool]),
             patch(
-                "llm_prompts.setup._pyproject_stamp_path",
+                "llm_prompts.tools.setup._pyproject_stamp_path",
                 return_value=tmp_path / "stamp.json",
             ),
         ):
@@ -2212,9 +2260,9 @@ class TestDetectStaleLocalTools:
         tool = self._write_tool(tmp_path, "core", "[project]\nname='core'\n")
         stamp = tmp_path / "stamp.json"
         with (
-            patch("llm_prompts.setup.config_path") as mock_config,
-            patch("llm_prompts.setup._load_config", return_value=[tool]),
-            patch("llm_prompts.setup._pyproject_stamp_path", return_value=stamp),
+            patch("llm_prompts.tools.setup.config_path") as mock_config,
+            patch("llm_prompts.tools.setup._load_config", return_value=[tool]),
+            patch("llm_prompts.tools.setup._pyproject_stamp_path", return_value=stamp),
         ):
             mock_config.return_value.exists.return_value = True
             write_pyproject_stamp()
@@ -2224,9 +2272,9 @@ class TestDetectStaleLocalTools:
         tool = self._write_tool(tmp_path, "core", "[project]\nname='core'\n")
         stamp = tmp_path / "stamp.json"
         with (
-            patch("llm_prompts.setup.config_path") as mock_config,
-            patch("llm_prompts.setup._load_config", return_value=[tool]),
-            patch("llm_prompts.setup._pyproject_stamp_path", return_value=stamp),
+            patch("llm_prompts.tools.setup.config_path") as mock_config,
+            patch("llm_prompts.tools.setup._load_config", return_value=[tool]),
+            patch("llm_prompts.tools.setup._pyproject_stamp_path", return_value=stamp),
         ):
             mock_config.return_value.exists.return_value = True
             write_pyproject_stamp()
@@ -2237,14 +2285,16 @@ class TestDetectStaleLocalTools:
         first = self._write_tool(tmp_path, "core", "[project]\nname='core'\n")
         stamp = tmp_path / "stamp.json"
         with (
-            patch("llm_prompts.setup.config_path") as mock_config,
-            patch("llm_prompts.setup._pyproject_stamp_path", return_value=stamp),
+            patch("llm_prompts.tools.setup.config_path") as mock_config,
+            patch("llm_prompts.tools.setup._pyproject_stamp_path", return_value=stamp),
         ):
             mock_config.return_value.exists.return_value = True
-            with patch("llm_prompts.setup._load_config", return_value=[first]):
+            with patch("llm_prompts.tools.setup._load_config", return_value=[first]):
                 write_pyproject_stamp()
             second = self._write_tool(tmp_path, "hooks", "[project]\nname='hooks'\n")
-            with patch("llm_prompts.setup._load_config", return_value=[first, second]):
+            with patch(
+                "llm_prompts.tools.setup._load_config", return_value=[first, second]
+            ):
                 assert detect_stale_local_tools() == {"hooks"}
 
 
@@ -2256,9 +2306,9 @@ class TestWritePyprojectStamp:
         tool = {"name": "core", "source": str(repo)}
         stamp = tmp_path / "sub" / "stamp.json"
         with (
-            patch("llm_prompts.setup.config_path") as mock_config,
-            patch("llm_prompts.setup._load_config", return_value=[tool]),
-            patch("llm_prompts.setup._pyproject_stamp_path", return_value=stamp),
+            patch("llm_prompts.tools.setup.config_path") as mock_config,
+            patch("llm_prompts.tools.setup._load_config", return_value=[tool]),
+            patch("llm_prompts.tools.setup._pyproject_stamp_path", return_value=stamp),
         ):
             mock_config.return_value.exists.return_value = True
             write_pyproject_stamp()
@@ -2276,15 +2326,15 @@ class TestRunSetupForceReinstall:
     ) -> list[list[str]]:
         env = SharedEnv("core", ["uv", "install"], ["uv", "upgrade"], members, [])
         with (
-            patch("llm_prompts.setup._load_config", return_value=[]),
-            patch("llm_prompts.setup._validate_paths", return_value=[]),
-            patch("llm_prompts.setup._require_uv"),
-            patch("llm_prompts.setup._build_commands", return_value=env),
-            patch("llm_prompts.setup._has_drifted", return_value=False),
-            patch("llm_prompts.setup._startup_problem", return_value=None),
-            patch("llm_prompts.setup._remove_member_envs", return_value=False),
-            patch("llm_prompts.setup.write_pyproject_stamp"),
-            patch("llm_prompts.setup.write_checkout_stamp"),
+            patch("llm_prompts.tools.setup._load_config", return_value=[]),
+            patch("llm_prompts.tools.setup._validate_paths", return_value=[]),
+            patch("llm_prompts.tools.setup._require_uv"),
+            patch("llm_prompts.tools.setup._build_commands", return_value=env),
+            patch("llm_prompts.tools.setup._has_drifted", return_value=False),
+            patch("llm_prompts.tools.setup._startup_problem", return_value=None),
+            patch("llm_prompts.tools.setup._remove_member_envs", return_value=False),
+            patch("llm_prompts.tools.setup.write_pyproject_stamp"),
+            patch("llm_prompts.tools.setup.write_checkout_stamp"),
         ):
             run_setup(force_reinstall=force_reinstall)
         return fake_subprocess.commands
@@ -2555,7 +2605,7 @@ class TestSizeReportSubcommand:
                 "sys.argv", ["llm-prompts", "size-report", "--base-root", str(tmp_path)]
             ),
             patch(
-                "llm_prompts.size_report.build_report", return_value="REPORT"
+                "llm_prompts.size.report.build_report", return_value="REPORT"
             ) as mock_report,
         ):
             main()
@@ -2567,9 +2617,9 @@ class TestContributeTarget:
     def test_resolves_local_source_from_config(self, tmp_path: Path) -> None:
         (tmp_path / "src" / "pkg" / "prompts").mkdir(parents=True)
         config = [{"name": "llm-prompts", "source": str(tmp_path)}]
-        with patch("llm_prompts.setup.config_path") as mock_config:
+        with patch("llm_prompts.tools.setup.config_path") as mock_config:
             mock_config.return_value.exists.return_value = True
-            with patch("llm_prompts.setup._load_config", return_value=config):
+            with patch("llm_prompts.tools.setup._load_config", return_value=config):
                 assert _contribute_target("llm-prompts") == (
                     tmp_path,
                     "src/pkg/prompts/",
@@ -2578,8 +2628,8 @@ class TestContributeTarget:
     def test_exits_when_source_is_not_local(self) -> None:
         config = [{"name": "llm-prompts", "source": "git+https://example.com/x.git"}]
         with (
-            patch("llm_prompts.setup.config_path") as mock_config,
-            patch("llm_prompts.setup._load_config", return_value=config),
+            patch("llm_prompts.tools.setup.config_path") as mock_config,
+            patch("llm_prompts.tools.setup._load_config", return_value=config),
             pytest.raises(SystemExit),
         ):
             mock_config.return_value.exists.return_value = True
@@ -2588,8 +2638,8 @@ class TestContributeTarget:
     def test_exits_when_no_llm_prompts_entry(self) -> None:
         config = [{"name": "other-tool", "source": "/tmp/other"}]
         with (
-            patch("llm_prompts.setup.config_path") as mock_config,
-            patch("llm_prompts.setup._load_config", return_value=config),
+            patch("llm_prompts.tools.setup.config_path") as mock_config,
+            patch("llm_prompts.tools.setup._load_config", return_value=config),
             pytest.raises(SystemExit),
         ):
             mock_config.return_value.exists.return_value = True
@@ -2598,8 +2648,8 @@ class TestContributeTarget:
     def test_exits_when_no_prompts_dir_matches(self, tmp_path: Path) -> None:
         config = [{"name": "llm-prompts", "source": str(tmp_path)}]
         with (
-            patch("llm_prompts.setup.config_path") as mock_config,
-            patch("llm_prompts.setup._load_config", return_value=config),
+            patch("llm_prompts.tools.setup.config_path") as mock_config,
+            patch("llm_prompts.tools.setup._load_config", return_value=config),
             pytest.raises(SystemExit),
         ):
             mock_config.return_value.exists.return_value = True
@@ -2610,8 +2660,8 @@ class TestContributeTarget:
         (tmp_path / "src" / "pkg_two" / "prompts").mkdir(parents=True)
         config = [{"name": "llm-prompts", "source": str(tmp_path)}]
         with (
-            patch("llm_prompts.setup.config_path") as mock_config,
-            patch("llm_prompts.setup._load_config", return_value=config),
+            patch("llm_prompts.tools.setup.config_path") as mock_config,
+            patch("llm_prompts.tools.setup._load_config", return_value=config),
             pytest.raises(SystemExit),
         ):
             mock_config.return_value.exists.return_value = True
@@ -2632,8 +2682,8 @@ class TestContributeTargets:
             "remote", "-v", stdout="origin\thttps://github.com/user/repo.git (fetch)\n"
         )
         with (
-            patch("llm_prompts.setup.config_path") as mock_config,
-            patch("llm_prompts.setup._load_config", return_value=config),
+            patch("llm_prompts.tools.setup.config_path") as mock_config,
+            patch("llm_prompts.tools.setup._load_config", return_value=config),
         ):
             mock_config.return_value.exists.return_value = True
             targets = _contribute_targets()
@@ -2648,8 +2698,8 @@ class TestContributeTargets:
         config = [{"name": "llm-prompts", "source": str(tmp_path)}]
         fake_subprocess.on("remote", "-v", stdout="")
         with (
-            patch("llm_prompts.setup.config_path") as mock_config,
-            patch("llm_prompts.setup._load_config", return_value=config),
+            patch("llm_prompts.tools.setup.config_path") as mock_config,
+            patch("llm_prompts.tools.setup._load_config", return_value=config),
             pytest.raises(SystemExit),
         ):
             mock_config.return_value.exists.return_value = True
@@ -2663,8 +2713,8 @@ class TestContributeTargets:
             "remote", "-v", stdout="origin\thttps://github.com/user/repo.git (fetch)\n"
         )
         with (
-            patch("llm_prompts.setup.config_path") as mock_config,
-            patch("llm_prompts.setup._load_config", return_value=config),
+            patch("llm_prompts.tools.setup.config_path") as mock_config,
+            patch("llm_prompts.tools.setup._load_config", return_value=config),
             pytest.raises(SystemExit),
         ):
             mock_config.return_value.exists.return_value = True
@@ -2680,8 +2730,8 @@ class TestContributeTargets:
             "remote", "-v", stdout="origin\thttps://github.com/user/repo.git (fetch)\n"
         )
         with (
-            patch("llm_prompts.setup.config_path") as mock_config,
-            patch("llm_prompts.setup._load_config", return_value=config),
+            patch("llm_prompts.tools.setup.config_path") as mock_config,
+            patch("llm_prompts.tools.setup._load_config", return_value=config),
             pytest.raises(SystemExit),
         ):
             mock_config.return_value.exists.return_value = True
@@ -2702,8 +2752,8 @@ class TestContributeTargets:
             "remote", "-v", stdout="origin\thttps://github.com/user/repo.git (fetch)\n"
         )
         with (
-            patch("llm_prompts.setup.config_path") as mock_config,
-            patch("llm_prompts.setup._load_config", return_value=config),
+            patch("llm_prompts.tools.setup.config_path") as mock_config,
+            patch("llm_prompts.tools.setup._load_config", return_value=config),
         ):
             mock_config.return_value.exists.return_value = True
             targets = _contribute_targets()
@@ -2714,8 +2764,8 @@ class TestContributeTargets:
     ) -> None:
         config = [{"name": "remote-tool", "source": "git+https://example.com/x.git"}]
         with (
-            patch("llm_prompts.setup.config_path") as mock_config,
-            patch("llm_prompts.setup._load_config", return_value=config),
+            patch("llm_prompts.tools.setup.config_path") as mock_config,
+            patch("llm_prompts.tools.setup._load_config", return_value=config),
             pytest.raises(SystemExit) as exc_info,
         ):
             mock_config.return_value.exists.return_value = True
@@ -2737,7 +2787,7 @@ class TestPrSubcommand:
                 "llm_prompts.cli._contribute_target",
                 return_value=(tmp_path, "src/pkg/prompts/"),
             ),
-            patch("llm_prompts.pr.run_pr", return_value=0) as mock_pr,
+            patch("llm_prompts.github.pr.run_pr", return_value=0) as mock_pr,
         ):
             assert main() == 0
         mock_pr.assert_called_once_with(tmp_path, "src/pkg/prompts/", 7, "agent")
@@ -2749,7 +2799,9 @@ class TestContributeSubcommand:
         with (
             patch("sys.argv", ["llm-prompts", "contribute", "list"]),
             patch("llm_prompts.cli._contribute_targets", return_value=targets),
-            patch("llm_prompts.contribute.list_targets", return_value=0) as mock_list,
+            patch(
+                "llm_prompts.github.contribute.list_targets", return_value=0
+            ) as mock_list,
         ):
             assert main() == 0
         mock_list.assert_called_once_with(targets)
@@ -2763,7 +2815,9 @@ class TestContributeSubcommand:
             ),
             patch("llm_prompts.cli._get_gh_login", return_value="octocat"),
             patch("llm_prompts.cli._contribute_targets", return_value=targets),
-            patch("llm_prompts.contribute.sync_targets", return_value=0) as mock_sync,
+            patch(
+                "llm_prompts.github.contribute.sync_targets", return_value=0
+            ) as mock_sync,
         ):
             assert main() == 0
         mock_sync.assert_called_once_with(
@@ -2808,7 +2862,9 @@ class TestContributeSubcommand:
                 return_value=(tmp_path, "src/pkg/prompts/"),
             ),
             patch("llm_prompts.cli._contribute_targets", return_value=every),
-            patch("llm_prompts.contribute.sync_targets", return_value=0) as mock_sync,
+            patch(
+                "llm_prompts.github.contribute.sync_targets", return_value=0
+            ) as mock_sync,
         ):
             assert main() == 0
         linking = options.depends_on or options.no_depends_on
@@ -2826,7 +2882,7 @@ class TestContributeSubcommand:
                 "llm_prompts.cli._contribute_target",
                 return_value=(tmp_path, "src/pkg/prompts/"),
             ) as mock_target,
-            patch("llm_prompts.contribute.list_targets", return_value=0),
+            patch("llm_prompts.github.contribute.list_targets", return_value=0),
         ):
             main()
         mock_target.assert_called_once_with("mcp-memory")
@@ -2914,7 +2970,9 @@ class TestContributeSubcommand:
         with (
             patch("sys.argv", ["llm-prompts", "contribute", "update", "--apply"]),
             patch("llm_prompts.cli._contribute_targets", return_value=targets),
-            patch("llm_prompts.contribute.update_targets", return_value=0) as mock,
+            patch(
+                "llm_prompts.github.contribute.update_targets", return_value=0
+            ) as mock,
         ):
             assert main() == 0
         mock.assert_called_once_with(targets, True, (), False)
@@ -2929,7 +2987,9 @@ class TestContributeSubcommand:
                 ["llm-prompts", "contribute", "update", "--include-auto-merge"],
             ),
             patch("llm_prompts.cli._contribute_targets", return_value=targets),
-            patch("llm_prompts.contribute.update_targets", return_value=0) as mock,
+            patch(
+                "llm_prompts.github.contribute.update_targets", return_value=0
+            ) as mock,
         ):
             assert main() == 0
         mock.assert_called_once_with(targets, False, (), True)
@@ -2947,7 +3007,9 @@ class TestContributeSubcommand:
                 "llm_prompts.cli._contribute_target",
                 return_value=(tmp_path, "src/pkg/prompts/"),
             ),
-            patch("llm_prompts.contribute.update_targets", return_value=0) as mock,
+            patch(
+                "llm_prompts.github.contribute.update_targets", return_value=0
+            ) as mock,
         ):
             assert main() == 0
         assert mock.call_args.args[1:] == (False, [3, 4], False)
@@ -2985,7 +3047,7 @@ class TestContributeSubcommand:
                 "llm_prompts.cli._contribute_target",
                 return_value=(tmp_path, "src/pkg/prompts/"),
             ),
-            patch("llm_prompts.contribute.run_ready", return_value=0) as mock,
+            patch("llm_prompts.github.contribute.run_ready", return_value=0) as mock,
         ):
             assert main() == 0
         mock.assert_called_once_with(tmp_path, 3, "owner")
@@ -3022,14 +3084,14 @@ class TestUpdateOnly:
         with (
             patch("sys.argv", ["llm-prompts", "update", "--only", "/synthetic/x.md"]),
             patch(
-                "llm_prompts.manifest.read_manifest",
+                "llm_prompts.render.manifest.read_manifest",
                 return_value={"kiro": {"files": []}},
             ),
             patch("llm_prompts.install.partial_source", return_value=source),
             patch("llm_prompts.install.main", return_value=False) as mock_install,
             patch("llm_prompts.cli._pull_local_sources") as mock_pull_local,
-            patch("llm_prompts.plugins.pull_plugin_sources") as mock_pull_plugins,
-            patch("llm_prompts.setup.run_setup") as mock_setup,
+            patch("llm_prompts.tools.plugins.pull_plugin_sources") as mock_pull_plugins,
+            patch("llm_prompts.tools.setup.run_setup") as mock_setup,
             patch("llm_prompts.cli._reconfigure_agents") as mock_reconfigure,
         ):
             exit_code = run_capturing_exit(main)
@@ -3049,7 +3111,7 @@ class TestUpdateOnly:
                 ["llm-prompts", "update", "--only", "/x/a.md", "--only", "/x/b.md"],
             ),
             patch(
-                "llm_prompts.manifest.read_manifest",
+                "llm_prompts.render.manifest.read_manifest",
                 return_value={"kiro": {"files": []}},
             ),
             patch("llm_prompts.install.partial_source", side_effect=sources),
@@ -3070,7 +3132,7 @@ class TestUpdateOnly:
                 ["llm-prompts", "update", "--only", "/x/a.md", "--only", "/x/n/e.ts"],
             ),
             patch(
-                "llm_prompts.manifest.read_manifest",
+                "llm_prompts.render.manifest.read_manifest",
                 return_value={"pi": {"files": []}},
             ),
             patch("llm_prompts.install.partial_source", side_effect=[rule, None]),

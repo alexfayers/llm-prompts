@@ -13,11 +13,11 @@ import pytest
 from cline_hooks.core.user_install import DEV_BIN_DIR_ENV
 from conftest import FakeSubprocess
 
-from llm_prompts import setup
 from llm_prompts.benchmark import paths
 from llm_prompts.benchmark.agents.adapter import VariantBuildError
 from llm_prompts.benchmark.cell import variants
 from llm_prompts.benchmark.types import WORKTREE, Variant
+from llm_prompts.tools import setup
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
 OVERLAY = "git+https://example.invalid/overlay-prompts.git"

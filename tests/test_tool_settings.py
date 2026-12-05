@@ -10,7 +10,7 @@ from typing import Any, NamedTuple
 import pytest
 from pydantic import BaseModel, Field, PositiveInt
 
-from llm_prompts import tool_settings
+from llm_prompts.config import tool_settings
 
 
 class _Settings(BaseModel):

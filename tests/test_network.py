@@ -7,7 +7,7 @@ import subprocess
 import pytest
 from conftest import FakeSubprocess
 
-from llm_prompts import network
+from llm_prompts.git import network
 
 
 @pytest.mark.parametrize(

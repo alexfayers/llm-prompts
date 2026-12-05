@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from llm_prompts.size_guard import (
+from llm_prompts.size.guard import (
     Artifact,
     CheckResult,
     Violation,
@@ -16,7 +16,7 @@ from llm_prompts.size_guard import (
     check_source,
     resolve_skip_set,
 )
-from llm_prompts.size_limits import (
+from llm_prompts.size.limits import (
     AGENT_DESCRIPTION_CHARS,
     COLLECTION_BYTES,
     COLLECTION_SCHEDULE,
@@ -274,7 +274,7 @@ class TestSkillParts:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         root = self._skill_root(tmp_path, "ok\n")
-        monkeypatch.setattr("llm_prompts.size_guard._own_root_dir", lambda: root)
+        monkeypatch.setattr("llm_prompts.size.guard._own_root_dir", lambda: root)
         part = root / "shared/skills/grp/part.md"
 
         result = check_source(part, "x.\n" * FINALS[SKILL_BODY_BYTES], ("claude-code",))
@@ -287,7 +287,7 @@ class TestSkillParts:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         root = self._skill_root(tmp_path, "x.\n" * FINALS[SKILL_BODY_BYTES])
-        monkeypatch.setattr("llm_prompts.size_guard._own_root_dir", lambda: root)
+        monkeypatch.setattr("llm_prompts.size.guard._own_root_dir", lambda: root)
         skill_md = root / "shared/skills/grp/SKILL.md"
 
         result = check_source(skill_md, skill_md.read_text(), ("claude-code",))
@@ -328,13 +328,13 @@ class TestSkillParts:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         own = self._skill_root(tmp_path, "ok\n")
-        monkeypatch.setattr("llm_prompts.size_guard._own_root_dir", lambda: own)
+        monkeypatch.setattr("llm_prompts.size.guard._own_root_dir", lambda: own)
         overlay = tmp_path / "overlay"
         part = overlay / "shared/skills/grp/part.md"
         part.parent.mkdir(parents=True)
         part.write_text("ok\n")
         monkeypatch.setattr(
-            "llm_prompts.size_guard._discover_overlay_paths", lambda: [overlay]
+            "llm_prompts.size.guard._discover_overlay_paths", lambda: [overlay]
         )
 
         result = check_source(part, "x.\n" * FINALS[SKILL_BODY_BYTES], ("claude-code",))

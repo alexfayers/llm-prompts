@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ..main_sync import run_git
-from ..settings import configured
+from ..config.settings import configured
+from ..git.main_sync import run_git
 from .quality_eslint import eslint_findings
 from .quality_limits import limit_findings
 from .quality_ruff import ruff_findings

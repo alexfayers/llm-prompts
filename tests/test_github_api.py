@@ -10,7 +10,8 @@ from typing import Any
 import pytest
 from conftest import FakeGitHub, FakeSubprocess, http_error
 
-from llm_prompts import github_api, network
+from llm_prompts.git import network
+from llm_prompts.github import api as github_api
 
 
 @pytest.fixture(autouse=True)

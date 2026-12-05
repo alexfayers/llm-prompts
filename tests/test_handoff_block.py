@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from llm_prompts.handoff_block import HandoffBlock
+from llm_prompts.hooks.handoff_block import HandoffBlock
 
 
 class TestHandoffBlock:

@@ -20,10 +20,10 @@ from cline_hooks.core.plugin import HookResult
 from conftest import run_capturing_exit
 
 from llm_prompts import cli
+from llm_prompts.git.main_sync import KEPT_STASH, saved_conflicts
 from llm_prompts.guards import commit_guard
 from llm_prompts.guards.commit_guard import CommitGuard, PrimaryCheckoutGuard
 from llm_prompts.guards.receipts import ReceiptStore, tree_fingerprint
-from llm_prompts.main_sync import KEPT_STASH, saved_conflicts
 
 LOGGER = logging.getLogger("test")
 RunHook = Callable[..., HookResult | None]
@@ -1410,7 +1410,7 @@ def test_import_skips_the_shell_parser() -> None:
 def test_import_skips_the_sync_module() -> None:
     check = (
         "import sys, llm_prompts.guards.commit_guard; "
-        "print('llm_prompts.main_sync' in sys.modules)"
+        "print('llm_prompts.git.main_sync' in sys.modules)"
     )
     completed = subprocess.run(
         [sys.executable, "-c", check], capture_output=True, text=True, check=True

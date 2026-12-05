@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from llm_prompts.extension_factories import DEFAULT_FACTORY
+from llm_prompts.pi.extension_factories import DEFAULT_FACTORY
 
 _EXTENSIONS = (
     Path(__file__).parent.parent

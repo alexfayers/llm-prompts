@@ -5,7 +5,7 @@ import pytest
 
 from llm_prompts import tool_paths
 from llm_prompts.benchmark.cell import audit
-from llm_prompts.services import services
+from llm_prompts.tools.services import services
 
 
 @pytest.fixture(autouse=True)
@@ -20,7 +20,9 @@ def fake_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     ):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.delenv(tool_paths.ROOT_ENV, raising=False)
-    monkeypatch.setattr("llm_prompts.services.SYSTEMD_UNIT", tmp_path / "none.service")
+    monkeypatch.setattr(
+        "llm_prompts.tools.services.SYSTEMD_UNIT", tmp_path / "none.service"
+    )
     return tmp_path
 
 
@@ -52,7 +54,7 @@ def test_audit_reads_the_environment_of_the_system_unit(
     unit = tmp_path / "mcp-memory.service"
     unit.write_text("Environment=MCP_MEMORY_DB_PATH=/data/m.db MCP_MEMORY_PORT=1234\n")
     monkeypatch.setattr(sys, "platform", "linux")
-    monkeypatch.setattr("llm_prompts.services.SYSTEMD_UNIT", unit)
+    monkeypatch.setattr("llm_prompts.tools.services.SYSTEMD_UNIT", unit)
 
     assert audit.live_memory() == (Path("/data/m.db"), 1234)
 

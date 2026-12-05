@@ -14,8 +14,8 @@ from pathlib import Path, PurePosixPath
 
 from cline_hooks.plugins.file_structure import MAX_FILES_PER_FOLDER
 
-from ..main_sync import run_git
-from ..settings import configured
+from ..config.settings import configured
+from ..git.main_sync import run_git
 from .quality_eslint import SUFFIXES as JS_SUFFIXES
 from .quality_files import added_lines, changed_files, renamed_from
 

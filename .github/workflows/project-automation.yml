@@ -38,10 +38,10 @@ jobs:
     with:
       up-to-date-paths: |
         src/llm_prompts/prompts/
-        src/llm_prompts/size_limits.py
-        src/llm_prompts/size_guard.py
-        src/llm_prompts/collection_size.py
-        src/llm_prompts/render_template.py
+        src/llm_prompts/size/limits.py
+        src/llm_prompts/size/guard.py
+        src/llm_prompts/size/collection.py
+        src/llm_prompts/render/template.py
     secrets:
       APP_CLIENT_ID: ${{ secrets.APP_CLIENT_ID }}
       APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}

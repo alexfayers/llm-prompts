@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from llm_prompts.skill_injection import SkillStartupBlocks
+from llm_prompts.hooks.skill_injection import SkillStartupBlocks
 
 
 def write_skill(skills_dir: Path, name: str, metadata: str, body: str) -> Path:
@@ -27,11 +27,11 @@ def install(monkeypatch: pytest.MonkeyPatch) -> Callable[[list[Path]], None]:
 
     def _install(skill_dirs: list[Path]) -> None:
         monkeypatch.setattr(
-            "llm_prompts.skill_injection.get_protocol",
+            "llm_prompts.hooks.skill_injection.get_protocol",
             lambda: SimpleNamespace(frontend_spec=SimpleNamespace(name="pi")),
         )
         monkeypatch.setattr(
-            "llm_prompts.skill_injection.read_manifest",
+            "llm_prompts.hooks.skill_injection.read_manifest",
             lambda: {"pi": {"files": [str(d) for d in skill_dirs]}},
         )
 
@@ -86,7 +86,7 @@ class TestSkillStartupBlocks:
     ) -> None:
         install([tmp_path / "missing"])
         monkeypatch.setattr(
-            "llm_prompts.skill_injection.get_protocol",
+            "llm_prompts.hooks.skill_injection.get_protocol",
             lambda: SimpleNamespace(frontend_spec=None),
         )
 

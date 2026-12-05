@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from llm_prompts.extension_factories import (
+from llm_prompts.pi.extension_factories import (
     find_missing_default_factory,
     find_missing_summary_header,
 )

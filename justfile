@@ -92,7 +92,7 @@ upgrade-smoke: _uv
     fail() { echo "upgrade-smoke: $*" >&2; exit 1; }
     tool_python="$(uv tool dir)/llm-prompts/bin/python"
     [ -x "$tool_python" ] || fail "no llm-prompts tool env at $tool_python."
-    startup_check="$(uv run python -c 'from llm_prompts.setup import _STARTUP_CHECK; print(_STARTUP_CHECK)')" \
+    startup_check="$(uv run python -c 'from llm_prompts.tools.setup import _STARTUP_CHECK; print(_STARTUP_CHECK)')" \
         || fail "this checkout cannot report its startup check."
     "$tool_python" -c "$startup_check" || fail "the installed tool env cannot run '$startup_check'."
     # Runs a command under the data, CPU and git pack caps the installed cline-hooks gives its hooks and their children.

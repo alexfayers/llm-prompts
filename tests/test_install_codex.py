@@ -18,8 +18,8 @@ from llm_prompts.install import (
     get_managed_dirs,
 )
 from llm_prompts.install import main as install_main
-from llm_prompts.manifest import read_rendered_rule, write_rendered_rules
-from llm_prompts.render_template import render_template
+from llm_prompts.render.manifest import read_rendered_rule, write_rendered_rules
+from llm_prompts.render.template import render_template
 
 pytestmark = pytest.mark.usefixtures("bare_tree")
 
@@ -154,7 +154,7 @@ class TestCodexAgentsMdConcat:
 def rendered_rules_dir(tmp_path: Path) -> Iterator[Path]:
     """Redirect the rendered-rule cache to a temp directory for the duration of a test."""
     path = tmp_path / "rendered-rules"
-    with patch("llm_prompts.manifest.rendered_rules_dir", return_value=path):
+    with patch("llm_prompts.render.manifest.rendered_rules_dir", return_value=path):
         yield path
 
 

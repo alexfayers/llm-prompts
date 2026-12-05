@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 from conftest import FakeSubprocess
 
-from llm_prompts.main_sync import (
+from llm_prompts.git.main_sync import (
     PRE_SYNC_REF,
     SyncResult,
     _Bail,

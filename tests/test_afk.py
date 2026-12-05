@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from llm_prompts.afk import afk_active, process_start
+from llm_prompts.pi.afk import afk_active, process_start
 
 
 @pytest.fixture

@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 
 from ..home import state_dir
-from ..setup import read_config
+from ..tools.setup import read_config
 
 SINCE_FILE = "quality-since"
 
@@ -43,7 +43,7 @@ def quality_on(cwd: str | Path) -> bool:
     quality = read_config().get("quality", {})
     if not quality.get("enabled", False):
         return False
-    from ..github_api import base_remote_url, parse_remote
+    from ..github.api import base_remote_url, parse_remote
 
     since = _since()
     parsed = parse_remote(base_remote_url(Path(cwd)))

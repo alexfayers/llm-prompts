@@ -10,11 +10,11 @@ import pytest
 from textual.pilot import Pilot
 from textual.widgets import Input, Static, Tree
 
-from llm_prompts import config_edit
-from llm_prompts.config_edit import load_doc
-from llm_prompts.jsonfile import write_text_atomic
-from llm_prompts.settings_app import SettingsApp
-from llm_prompts.tool_settings import Tool, scalar_settings
+from llm_prompts.common.jsonfile import write_text_atomic
+from llm_prompts.config import edit as config_edit
+from llm_prompts.config.edit import load_doc
+from llm_prompts.config.settings_app import SettingsApp
+from llm_prompts.config.tool_settings import Tool, scalar_settings
 
 _TOOL = '[[tools]]\nname = "a"\nsource = "https://github.com/example/a.git"\n'
 
@@ -205,7 +205,7 @@ def test_a_failed_write_keeps_the_editor_open(
     def fail(*_: object) -> None:
         raise PermissionError(13, "Permission denied", "/secret/path")
 
-    monkeypatch.setattr("llm_prompts.config_edit.write_text_atomic", fail)
+    monkeypatch.setattr("llm_prompts.config.edit.write_text_atomic", fail)
 
     async def edit() -> None:
         app = SettingsApp(load_doc())

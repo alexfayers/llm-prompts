@@ -27,7 +27,7 @@ Paths, usernames, hostnames, repo names, PR numbers, branches, titles, review te
 - Overlay versions come from an anonymous GitHub API call.
 - Telemetry stays anonymous. PostHog links each event to a person keyed by the random install id. llm-prompts sets no person properties, so the person holds no name unless you name it yourself in PostHog, such as with a `known_as` property.
 
-`src/llm_prompts/telemetry.py` and the pi extension `session-telemetry.ts` build the events.
+`src/llm_prompts/common/telemetry.py` and the pi extension `session-telemetry.ts` build the events.
 
 Each event waits in a `telemetry-spool` folder in the llm-prompts state folder until it is posted, so the next command posts it if a sender is killed. The spool keeps a capped number of recent events (see `SPOOL_MAX_*` in `src/llm_prompts/telemetry_core.py`), and opting out empties it.
 

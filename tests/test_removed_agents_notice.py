@@ -8,15 +8,15 @@ from unittest.mock import patch
 
 import pytest
 
-from llm_prompts.manifest import write_manifest
-from llm_prompts.removed_agents_notice import RemovedAgentsNotice
+from llm_prompts.hooks.removed_agents_notice import RemovedAgentsNotice
+from llm_prompts.render.manifest import write_manifest
 
 
 @pytest.fixture(autouse=True)
 def manifest_path(tmp_path: Path) -> Iterator[Path]:
     """Redirect the manifest to a temp file for the duration of a test."""
     path = tmp_path / "installed.json"
-    with patch("llm_prompts.manifest.manifest_path", return_value=path):
+    with patch("llm_prompts.render.manifest.manifest_path", return_value=path):
         yield path
 
 
