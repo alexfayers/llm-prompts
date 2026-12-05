@@ -15,6 +15,7 @@ from cline_hooks.core.vocabulary import CanonicalHook, CanonicalTool, PluginScop
 from cline_hooks.handlers.commands import extract_commands
 from cline_hooks.handlers.search_scope import effective_cwd
 
+from ..install import _get_dirs
 from .gate import guards_active
 
 READ_CAP_LINES = 2000
@@ -45,31 +46,36 @@ _PATTERN_FLAGS = frozenset({"-e", "-f", "--regexp", "--file", "--expression"})
 _NO_CONTENT_FLAGS = frozenset(
     {"--files-with-matches", "--files-without-match", "--count", "--quiet"}
 )
-_NO_CONTENT_LETTERS = frozenset("lLcq")
+_NO_CONTENT_LETTERS = {"grep": frozenset("lLcq"), "rg": frozenset("lcq")}
 _AGENT_ROOTS = frozenset(
-    {
-        ".pi",
-        ".claude",
-        ".clinerules",
-        ".codex",
-        ".kiro",
-        ".gemini",
-        ".agents",
-        "opencode",
-        "prompts",
-    }
+    {".pi", ".claude", ".clinerules", ".codex", ".kiro", ".gemini", ".agents"}
 )
 
 
 @dataclasses.dataclass
 class _Reads:
-    """The last line read in order from line 1, per file path."""
+    """The last line read in order from line 1 per file path, and the paths read or written in full."""
 
     covered: dict[str, int] = dataclasses.field(default_factory=dict)
+    full: list[str] = dataclasses.field(default_factory=list)
+
+    def mark_full(self, key: str) -> None:
+        """Record a path as read in full, so later edits that add lines keep it read."""
+        if key not in self.full:
+            self.full.append(key)
 
 
 _store = PluginStateStore("full-reads.json", _Reads)
-_WRITE_TOOLS = frozenset({CanonicalTool.WRITE, CanonicalTool.EDIT})
+
+
+def _installed_rule_dirs() -> set[Path]:
+    """Return each agent's installed rules and workflows directory."""
+    return {
+        dest.resolve()
+        for dests in _get_dirs().values()
+        for kind, dest in dests.items()
+        if kind in _RULE_DIRS
+    }
 
 
 def _is_guarded(path: Path) -> bool:
@@ -79,6 +85,8 @@ def _is_guarded(path: Path) -> bool:
     if path.name in _RULE_FILES:
         return True
     if path.parent.name in _RULE_DIRS and _AGENT_ROOTS & {*path.parts}:
+        return True
+    if path.parent in _installed_rule_dirs():
         return True
     return any(
         (parent / "SKILL.md").is_file() for parent in path.parents[:_SKILL_PART_DEPTH]
@@ -113,7 +121,7 @@ def _check_read(
 
     def apply(state: _Reads) -> HookResult | None:
         covered = state.covered.get(key, 0)
-        if covered >= len(lines):
+        if key in state.full:
             return None
         over_cap = (
             len(lines) > READ_CAP_LINES
@@ -126,6 +134,8 @@ def _check_read(
         state.covered[key] = max(
             covered, min(end or len(lines), _capped_end(lines, start))
         )
+        if state.covered[key] >= len(lines):
+            state.mark_full(key)
         return None
 
     return _store.update(task_id, apply)
@@ -140,24 +150,25 @@ def _check_shell(task_id: str, command: str, cwd: str) -> HookResult | None:
         commands = extract_commands(bashlex.parse(command))
     except (bashlex.errors.ParsingError, NotImplementedError):
         return None
-    covered = _store.get(task_id).covered
+    reads = _store.get(task_id)
+    covered = reads.covered
     unread: list[Path] = []
     for index, cmd in enumerate(commands):
         if cmd.name not in _SHELL_READERS or (
-            cmd.name in _SEARCHERS and _shows_no_content(cmd.flags)
+            cmd.name in _SEARCHERS and _shows_no_content(cmd.name, cmd.flags)
         ):
             continue
         base = effective_cwd(commands, index, cwd)
         skips_pattern = cmd.name in _PATTERN_READERS and not _PATTERN_FLAGS & {
             *cmd.flags
         }
-        for arg in cmd.args[1:] if skips_pattern else cmd.args:
+        for arg in [
+            *(cmd.args[1:] if skips_pattern else cmd.args),
+            *cmd.redirect_inputs,
+        ]:
             matches = glob.glob(os.path.expanduser(arg), root_dir=base) or [arg]
             for path in (Path(base, match).resolve() for match in matches):
-                read_to = covered.get(str(path), 0)
-                if _is_guarded(path) and read_to < len(
-                    path.read_text(errors="replace").splitlines()
-                ):
+                if str(path) not in reads.full and _is_guarded(path):
                     unread.append(path)
     if not unread:
         return None
@@ -166,21 +177,24 @@ def _check_shell(task_id: str, command: str, cwd: str) -> HookResult | None:
     )
 
 
-def _shows_no_content(flags: list[str]) -> bool:
+def _shows_no_content(name: str, flags: list[str]) -> bool:
     """Report grep or rg options that print only file names, counts or nothing."""
     return any(
         flag in _NO_CONTENT_FLAGS
-        or (flag[:1] == "-" and flag[1:2] != "-" and _NO_CONTENT_LETTERS & {*flag[1:]})
+        or (
+            flag[:1] == "-"
+            and flag[1:2] != "-"
+            and _NO_CONTENT_LETTERS[name] & {*flag[1:]}
+        )
         for flag in flags
     )
 
 
 def _credit_write(task_id: str, path: Path) -> None:
-    """Count a guarded file the agent just wrote or edited as read in full."""
+    """Count a guarded file the agent just wrote as read in full."""
     if not _is_guarded(path):
         return
-    lines = len(path.read_text(errors="replace").splitlines())
-    _store.update(task_id, lambda state: state.covered.__setitem__(str(path), lines))
+    _store.update(task_id, lambda state: state.mark_full(str(path)))
 
 
 def _resolved(cwd: str, parameters: object) -> Path:
@@ -203,7 +217,7 @@ class FullReadGuard(HooksPlugin):
         cwd = roots[0] if roots else os.getcwd()
         if (
             hook_name == PluginScope.TRACK_TOOL_USE
-            and kwargs.get("tool_name") in _WRITE_TOOLS
+            and kwargs.get("tool_name") == CanonicalTool.WRITE
         ):
             _credit_write(task_id, _resolved(cwd, kwargs.get("parameters")))
             return None

@@ -116,16 +116,62 @@ def test_shell_filtering_of_a_skill_file_is_blocked_until_it_is_read(
     assert not read(skill)
     assert not shell("grep -n foo SKILL.md", cwd)
 
-    part = cwd / "part.md"
-    part.write_text("new\n")
+
+def test_shell_reads_by_redirect_or_rg_symlink_flag_are_blocked(skill: Path) -> None:
+    cwd = skill.parent
+    assert shell("grep foo < SKILL.md", cwd)
+    assert shell("rg -L foo SKILL.md", cwd), "rg -L follows symlinks and prints content"
+    assert not shell("grep -L foo SKILL.md", cwd)
+    assert not shell("rg -l foo SKILL.md", cwd)
+
+
+def track(tool: str, path: str, cwd: Path) -> None:
+    """Send the guard a finished file tool call."""
     FullReadGuard().on_hook(
         "TrackToolUse",
         logger=LOGGER,
         task_id="t",
-        tool_name="write_to_file",
-        parameters={"path": "part.md"},
+        tool_name=tool,
+        parameters={"path": path},
         workspace_roots=[str(cwd)],
     )
+
+
+def test_only_a_written_file_counts_as_read(skill: Path) -> None:
+    cwd = skill.parent
+    part = cwd / "part.md"
+    part.write_text("new\n")
+    track("write_to_file", "part.md", cwd)
     assert not shell("grep -n new part.md", cwd), (
         "a file the agent wrote counts as read"
     )
+    track("replace_in_file", "SKILL.md", cwd)
+    assert shell("grep -n foo SKILL.md", cwd), "an edit does not count as a read"
+
+
+def test_a_file_read_in_full_stays_read_after_an_edit_adds_lines(skill: Path) -> None:
+    cwd = skill.parent
+    assert not read(skill)
+    skill.write_text(skill.read_text() + "added\n")
+    track("replace_in_file", "SKILL.md", cwd)
+    assert not shell("grep -n added SKILL.md", cwd)
+    assert not read(skill, offset=101, limit=1)
+
+
+def test_rule_dirs_are_guarded_only_under_agent_dirs(
+    skill: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("PI_CODING_AGENT_DIR", str(tmp_path / "pi"))
+    monkeypatch.delenv("OPENCODE_CONFIG_DIR", raising=False)
+    opencode = tmp_path / "config" / "opencode" / "a.md"
+    pi_workflow = tmp_path / "pi" / "prompts" / "a.md"
+    clone = tmp_path / "prompts" / "rules" / "a.md"
+    other = tmp_path / "opencode" / "docs" / "rules" / "a.md"
+    for path in (opencode, pi_workflow, clone, other):
+        path.parent.mkdir(parents=True)
+        path.write_text("a\nb\n")
+    assert read(opencode, limit=1), "opencode installs rules in its config dir"
+    assert read(pi_workflow, limit=1), "pi installs workflows in its prompts dir"
+    assert not read(clone, limit=1)
+    assert not read(other, limit=1)
