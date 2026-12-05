@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import pwd
 from pathlib import Path
 
 from . import tool_paths
@@ -106,6 +107,18 @@ _HOME = Home()
 def user_home() -> Path:
     """Return the install root, defaulting to the user's home directory."""
     return _HOME.user_home()
+
+
+def account_home() -> Path | None:
+    """Return the account's home directory from the password database, ignoring ``$HOME``.
+
+    Returns:
+        The account's home directory, or None where the account has no entry.
+    """
+    try:
+        return Path(pwd.getpwuid(os.getuid()).pw_dir)
+    except KeyError:
+        return None
 
 
 def clones_dir() -> Path:
