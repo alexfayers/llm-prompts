@@ -248,8 +248,12 @@ export async function resumeWorktree(tree: Worktree, root: string, name: string)
 	return createWorktree(tree.repo, root, name);
 }
 
-/** Whether `branch` holds commits that neither `onto`, when it resolves, nor a `PUSH_REMOTE` branch has. */
-const unmerged = async (repo: string, branch: string, onto: string) => (await gitOut(repo, "rev-list", "--count", `refs/heads/${branch}`, "--not", ...(await existing(repo, onto)), `--remotes=${PUSH_REMOTE}`)) !== "0";
+/** Whether `branch` holds commits that neither `onto`, when it resolves, nor a `PUSH_REMOTE` branch has, and whose patch `UPSTREAM` lacks. */
+async function unmerged(repo: string, branch: string, onto: string): Promise<boolean> {
+	if ((await gitOut(repo, "rev-list", "--count", `refs/heads/${branch}`, "--not", ...(await existing(repo, onto)), `--remotes=${PUSH_REMOTE}`)) === "0") return false;
+	const cherry = await git(repo, "cherry", UPSTREAM, `refs/heads/${branch}`);
+	return cherry.code !== 0 || /^\+ /m.test(cherry.out);
+}
 
 /** The commit the worktree's HEAD was at when it last switched to `head`, or undefined when it never switched to it. */
 async function switchedAt(checkout: string, head: string): Promise<string | undefined> {
