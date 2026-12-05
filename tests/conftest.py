@@ -726,6 +726,14 @@ def no_git_location_env() -> Iterator[None]:
         yield
 
 
+@pytest.fixture(scope="session", autouse=True)
+def in_process_hooks() -> Iterator[None]:
+    """Run every hook the tests spawn in-process, so a caller's CLINE_HOOKS_SERVER never sends it to the user's shared hook server, which runs another install's code."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("CLINE_HOOKS_SERVER", "0")
+        yield
+
+
 _FAST_GIT_CONFIG = {
     "core.fsync": "none",
     "maintenance.auto": "false",
