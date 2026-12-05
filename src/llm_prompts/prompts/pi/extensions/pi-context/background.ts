@@ -10,7 +10,7 @@ import { AUTO_RESUME_LIMIT, autoResumes, isLive, registryOf, runsElsewhere, sess
 import type { LiveView, Watchable } from "./live-view.ts";
 import type { Reply } from "./reply.ts";
 import { isTeam } from "./roles.ts";
-import { collapseDigest, digestLine, wakeReason, type DigestDetails } from "./wake.ts";
+import { collapseDigest, digestLine, wakeReason, writerNote, writerPrs, type DigestDetails } from "./wake.ts";
 import { entriesOf } from "./branch.ts";
 import { RunSaves, savedRuns } from "./run-saves.ts";
 
@@ -312,12 +312,12 @@ export class Background {
 		const current = this.registry.get(runId);
 		if (!current || !isLive(current)) return;
 		const held = this.holding;
-		const ended = { ...current, ...patch, autoResumes: undefined, endedAt: Date.now() };
+		const ended = { ...current, ...patch, prs: writerPrs(current, text), autoResumes: undefined, endedAt: Date.now() };
 		if (ended.stub && ended.state === "done") {
 			this.registry.update(runId, ended);
 			return;
 		}
-		const run = this.registry.update(runId, { ...ended, unread: [current.unread, digestLine(ended, text, [note, dropped].filter(Boolean).join(" ") || undefined)].filter(Boolean).join("\n") });
+		const run = this.registry.update(runId, { ...ended, unread: [current.unread, digestLine(ended, text, [note, dropped, writerNote(ended, text, this.registry.all())].filter(Boolean).join(" ") || undefined)].filter(Boolean).join("\n") });
 		if (!run) return;
 		if (wakeReason(run) && !held && ctx.isIdle()) this.wake();
 	}

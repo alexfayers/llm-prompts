@@ -54,6 +54,25 @@ export function collapseDigest({ forks, footer }: DigestDetails, fg = plain): st
 	return [...forks.filter((run) => run.outcome !== "done").map((run) => entryHeader(run, fg)), last].filter(Boolean).join("\n");
 }
 
+/** The PR numbers a text names as `PR #N`, `/pull/N` or `owner/repo#N`. shortcut: numbers only, so PRs of two repos with one number match, upgrade when that misnames a writer. */
+const prNumbers = (text = ""): string[] => [...new Set(Array.from(text.matchAll(/(?:\bPR #|\/pull\/|[\w.-]+\/[\w.-]+#)(\d+)/g), (match) => match[1]))];
+
+const replyString = (reply: string | Reply) => (typeof reply === "string" ? reply : replyText(reply));
+
+const replyRef = (reply: string | Reply) => (typeof reply === "string" ? /^OUTCOME .*?\bref:(.*)$/m.exec(reply)?.[1] : reply.ref);
+
+/** The PR numbers a writer's reply refs named so far, with this reply's. */
+export const writerPrs = (run: Run, reply: string | Reply): string[] | undefined => (run.role === "writer" ? [...new Set([...(run.prs ?? []), ...prNumbers(replyRef(reply))])] : run.prs);
+
+/** `[writer: NAME]` for the latest other writer whose reply refs named a PR that a non-writer's task names, or its reply when the task names none, else undefined. */
+export function writerNote(run: Run, reply: string | Reply, runs: Run[]): string | undefined {
+	if (run.role === "writer") return undefined;
+	const taskPrs = prNumbers(run.task);
+	const prs = taskPrs.length ? taskPrs : prNumbers(replyString(reply));
+	const writer = runs.filter((other) => other.role === "writer" && other.id !== run.id && other.prs?.some((pr) => prs.includes(pr))).at(-1);
+	return writer && `[writer: ${writer.name}]`;
+}
+
 /** One digest entry: the run, its code, the lines of its reply main keeps, a note and its ref. */
 export function digestLine(run: Run, reply: string | Reply, note?: string): string {
 	let room = MAX_BODY_CHARS;
