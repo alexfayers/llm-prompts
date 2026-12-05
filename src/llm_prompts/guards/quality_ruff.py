@@ -40,12 +40,12 @@ def _has_ruff_config(repo: Path) -> bool:
     return pyproject.is_file() and "[tool.ruff" in pyproject.read_text(encoding="utf-8")
 
 
-def ruff_findings(cwd: str | Path) -> list[str]:
-    """Return one line per ruff finding in the changed Python files of the repo at ``cwd``.
+def ruff_findings(cwd: str | Path, only: str | Path | None = None) -> list[str]:
+    """Return one line per ruff finding in the changed Python files of the repo at ``cwd``, or in ``only``.
 
     Empty when the repo is not opted in, has no ruff config, ruff is missing or nothing changed.
     """
-    repo, files = changed_files(cwd, (".py",))
+    repo, files = changed_files(cwd, (".py",), only)
     ruff = shutil.which("ruff")
     if not files or not ruff or not _has_ruff_config(repo):
         return []

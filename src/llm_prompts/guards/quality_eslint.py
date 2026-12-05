@@ -41,12 +41,12 @@ def _has_eslint_config(repo: Path) -> bool:
     )
 
 
-def eslint_findings(cwd: str | Path) -> list[str]:
-    """Return one line per eslint finding in the changed JavaScript and TypeScript files of the repo at ``cwd``.
+def eslint_findings(cwd: str | Path, only: str | Path | None = None) -> list[str]:
+    """Return one line per eslint finding in the changed JavaScript and TypeScript files of the repo at ``cwd``, or in ``only``.
 
     Empty when the repo is not opted in, has no eslint config, the repo has no local eslint or nothing changed.
     """
-    repo, files = changed_files(cwd, SUFFIXES)
+    repo, files = changed_files(cwd, SUFFIXES, only)
     eslint = repo / "node_modules" / ".bin" / "eslint"
     if not files or not eslint.is_file() or not _has_eslint_config(repo):
         return []
