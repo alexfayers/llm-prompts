@@ -118,6 +118,15 @@ In pi, each session works on at most this many of your asks at once and queues t
 max_in_flight = 3
 ```
 
+### Maintenance mode
+
+Maintenance mode makes the lead handle every PR watch, run retrospectives and look for improvements to the agent setup. It may open issues for setup problems without asking. In pi, every turn lists each ask marked doing with no live fork or background process. Each work reply and the work note also flag a doing ask whose forks all finished, and a waiting ask with a fork that finished since it waited. Each failed tool call is listed, and the lead starts an investigation fork for each new class of failure. It is off by default:
+
+```toml
+[maintenance]
+enabled = true
+```
+
 ### Claude Code plugin skills in pi
 
 Pi loads the skills of every Claude Code plugin enabled in `~/.claude/settings.json` (default on). Turn it off when a pi extension adds those skills only in the repos where they apply:

@@ -40,6 +40,7 @@ from .claude_models import catalogue
 from .colors import paint
 from .console import LogLevel, log
 from .exit_reason import ExitReason
+from .fork_limits import fork_limits_json
 from .home import is_rooted, set_root, tilde, user_home
 from .jsonfile import write_text_atomic
 from .mcp import (
@@ -79,7 +80,6 @@ from .setup import (
     _running_as_installed_tool,
     _uv_tools_dir,
     package_name,
-    read_config,
 )
 
 if TYPE_CHECKING:
@@ -3266,17 +3266,13 @@ def _write_pi_fork_tiers(path: Path, root_dir: Path, overlay_dirs: list[Path]) -
 
 
 def _write_pi_fork_limits(path: Path) -> None:
-    """Write the ``[forks]`` and ``[work]`` limits of ``config.toml`` for pi-context.
+    """Write the ``[forks]`` and ``[work]`` limits and the maintenance setting of ``config.toml`` for pi-context.
 
     Args:
         path: Destination ``forks.json``.
     """
-    from .settings import configured
-
-    limit = read_config().get("forks", {}).get("max_live")
-    limits = {} if limit is None else {"maxLive": limit}
     path.parent.mkdir(parents=True, exist_ok=True)
-    content = json.dumps(limits | {"maxWork": configured("work.max_in_flight")}) + "\n"
+    content = fork_limits_json()
     _write_if_changed(path, content, path.name, "agents")
 
 

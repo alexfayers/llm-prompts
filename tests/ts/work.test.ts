@@ -7,10 +7,10 @@ import { loadExtension, renderWidget, tempDir, useEnv } from "./helpers.ts";
 const storedFile = (agentDir: string, sessionId: string) =>
 	path.join(agentDir, "work", fs.readdirSync(path.join(agentDir, "work"), { recursive: true }).map(String).find((name) => name.endsWith(`${sessionId}.json`))!);
 
-async function load(maxWork = 2, agentDir = tempDir("work-agent")) {
+async function load(maxWork = 2, agentDir = tempDir("work-agent"), pi?: object) {
 	fs.mkdirSync(path.join(agentDir, "pi-context"), { recursive: true });
 	fs.writeFileSync(path.join(agentDir, "pi-context", "forks.json"), JSON.stringify({ maxWork }));
-	const ext = await loadExtension("work", { agentDir });
+	const ext = await loadExtension("work", { agentDir, pi });
 	const widgets: unknown[] = [];
 	const cwd = tempDir("work-repo");
 	const ctxFor = (sessionId: string) => ext.makeCtx({ cwd, ui: { notify: () => {}, setWidget: (_key: string, content?: unknown) => widgets.push(content) }, sessionManager: { getSessionId: () => sessionId, getBranch: () => [] } as any });
@@ -117,6 +117,46 @@ describe("work", () => {
 		assert.match(await work({ action: "start", key: "a" }, next), /started a/);
 		assert.doesNotMatch(await work({ action: "list" }, next), /fix b/);
 		assert.match(await work({ action: "start", key: "c" }, next), /started c/);
+	});
+
+	test("every turn flags a doing ask with no fork on it, and says nothing without one", async () => {
+		const { ext, work, ctx } = await load();
+		await ext.fire("session_start", { reason: "startup" }, ctx);
+		assert.equal(await ext.fire("before_agent_start", { prompt: "hi" }, ctx), undefined);
+		await work({ action: "add", key: "a", text: "fix a" });
+		for (const prompt of ["one", "two"]) assert.match((await ext.fire("before_agent_start", { prompt }, ctx))?.message.content, /Stale asks.*a \(no live fork or process on it\)/);
+	});
+
+	test("a live background process that names an ask backs it, and a finished one does not", async () => {
+		let processes = [{ name: "a", command: "sleep 9", status: "running" }];
+		const events = { emit: (_event: string, payload: any) => payload.reply(processes), on: () => () => {} };
+		const { ext, work, ctx } = await load(2, tempDir("work-agent"), { events });
+		await work({ action: "add", key: "a", text: "fix a" });
+		assert.equal(await ext.fire("before_agent_start", { prompt: "one" }, ctx), undefined);
+		processes = [{ name: "a", command: "sleep 9", status: "exited" }];
+		assert.match((await ext.fire("before_agent_start", { prompt: "two" }, ctx))?.message.content, /a \(no live fork or process on it\)/);
+	});
+
+	test("the reply and the note flag a doing ask whose forks all finished and a waiting ask a fork finished for", async () => {
+		const { ext, work, ctx } = await load(3);
+		const registry = Symbol.for("pi-context.registry");
+		const fork = (name: string, state: string, endedAt?: number) => ({ name, state, task: "", endedAt });
+		let runs = [fork("a", "running")];
+		(globalThis as any)[registry] = { all: () => runs, live: () => runs.filter((run) => run.state === "running") };
+		try {
+			await work({ action: "add", key: "a", text: "fix a" });
+			await work({ action: "add", key: "b", text: "fix b" });
+			assert.doesNotMatch(await work({ action: "list" }), /Stale/);
+			await work({ action: "wait", key: "b" });
+			runs = [fork("a", "done", Date.now()), fork("b", "done", Date.now() + 1)];
+			const reply = await work({ action: "list" });
+			assert.match(reply, /Stale asks.*a \(its forks finished\), b \(a fork finished since it waited\)/);
+			assert.match(ext.module.workNote(ctx), /\| stale: a \(its forks finished\), b/);
+			await work({ action: "done", key: "a" });
+			assert.doesNotMatch(await work({ action: "list" }), /a \(its forks/);
+		} finally {
+			delete (globalThis as any)[registry];
+		}
 	});
 
 	test("done and drop end an ended session's asks", async () => {

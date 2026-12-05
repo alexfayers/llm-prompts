@@ -3,7 +3,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { listAsks, openAsks } from "./pending-asks.ts";
 import { maxWork } from "./pi-context/fork.ts";
 import { forkRegistry } from "./pi-context/registry.ts";
-import { sessionWork, type WorkRow } from "./work.ts";
+import { ownForks, sessionWork, type WorkRow } from "./work.ts";
 import { branchOf } from "./pi-context/branch.ts";
 
 type Fork = { name: string; state: string; task: string };
@@ -13,7 +13,6 @@ const UNAVAILABLE = "unavailable";
 const liveForks = (): Fork[] => forkRegistry()?.live() ?? [];
 const group = (title: string, lines: string[]) => (lines.length ? [`${title}:`, ...lines.map((line) => `  ${line}`)] : [`${title}: none`]);
 const line = (row: WorkRow) => `${row.key}: ${row.text}`;
-const mentions = (fork: Fork, key: string) => new RegExp(`(?<![\\w.-])${key.replace(/[.]/g, "\\.")}(?![\\w-]|\\.\\w)`).test(fork.task);
 
 function formatGit(porcelain: string | undefined): string {
 	if (porcelain === undefined) return UNAVAILABLE;
@@ -25,10 +24,9 @@ function formatGit(porcelain: string | undefined): string {
 /** The git line, a `work A/N` header, then the doing asks with their live forks, the queued asks, and the waiting asks with the pinned asks. A fork goes under the ask named after it, else under each ask its task names. */
 function formatStatus(porcelain: string | undefined, rows: WorkRow[], asks: Ask[], forks: Fork[]): string {
 	const of = (status: WorkRow["status"]) => rows.filter((row) => row.status === status);
-	const keys = new Set(rows.map((row) => row.key));
 	const linked = new Set<Fork>();
 	const doing = of("doing").map((row) => {
-		const own = forks.filter((fork) => fork.name === row.key || (!keys.has(fork.name) && mentions(fork, row.key)));
+		const own = ownForks(row, rows, forks);
 		for (const fork of own) linked.add(fork);
 		return `${line(row)}${own.length ? ` (forks: ${own.map(({ name, state }) => `${name} ${state}`).join(", ")})` : ""}`;
 	});
