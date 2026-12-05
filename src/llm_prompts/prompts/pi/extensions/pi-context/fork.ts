@@ -205,7 +205,8 @@ const stubTask = (shared: string) => `${shared}\n\n${STUB_SUFFIX}`;
 const COLD_STUB_TEXT = "You hold the system prompt, rules and context that the cold workers on your model share.";
 
 const STUBS = "stubs";
-const STUB_LOCK_STALE_MS = 5 * 60_000;
+/** How long a stub lock lasts without a refresh before another build may take it. */
+export const STUB_LOCK = { staleMs: 5 * 60_000 };
 const STUB_POLL_MS = 100;
 const stubsDir = () => path.join(getAgentDir(), "pi-context", STUBS);
 /** Names the published stub a child copies, which no `from` can name. */
@@ -239,28 +240,31 @@ const stubRole = (role: Role): Role => (role.name === "team" ? role : ROLES.read
 const coldStubHash = (role: Role, model: string, dir: string, mcp: MainDescription): string =>
 	createHash("sha256").update(JSON.stringify([model, role.name, COLD_CARD, role.skills, dir, promptInputs(role, dir), skillPrompt(role, dir), mcp.tools.map(({ name }) => name), mcp.section])).digest("hex").slice(0, 16);
 
-/** Takes the lock file, or says another build holds it. Shortcut: two processes that both find a stale lock may both build, and the atomic publish keeps one stub, upgrade when builds run long enough to matter. */
-function lockStub(lock: string): boolean {
+/** Takes the lock file and returns the owner token written into it, or undefined while another build holds it. Shortcut: two processes that both find a stale lock may both build, and the atomic publish keeps one stub, upgrade when builds run long enough to matter. */
+function lockStub(lock: string): string | undefined {
 	fs.mkdirSync(path.dirname(lock), { recursive: true });
 	for (let attempt = 0; attempt < 2; attempt++) {
 		try {
-			fs.closeSync(fs.openSync(lock, "wx"));
-			return true;
+			const token = randomUUID();
+			const fd = fs.openSync(lock, "wx");
+			fs.writeSync(fd, token);
+			fs.closeSync(fd);
+			return token;
 		} catch (error) {
 			if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
 			const taken = fs.statSync(lock, { throwIfNoEntry: false });
-			if (taken && Date.now() - taken.mtimeMs <= STUB_LOCK_STALE_MS) return false;
+			if (taken && Date.now() - taken.mtimeMs <= STUB_LOCK.staleMs) return undefined;
 			fs.rmSync(lock, { force: true });
 		}
 	}
-	return false;
+	return undefined;
 }
 
-/** Waits until the stub is published, or false once its lock is gone or stale without it. */
+/** Waits until the stub is published, or false once its lock is gone or stale without it, checking the stub once more as the build may publish it just before it unlocks. */
 async function awaitStub(dir: string, lock: string): Promise<boolean> {
 	while (!fs.existsSync(dir)) {
 		const taken = fs.statSync(lock, { throwIfNoEntry: false });
-		if (!taken || Date.now() - taken.mtimeMs > STUB_LOCK_STALE_MS) return false;
+		if (!taken || Date.now() - taken.mtimeMs > STUB_LOCK.staleMs) return fs.existsSync(dir);
 		await new Promise((resolve) => setTimeout(resolve, STUB_POLL_MS));
 	}
 	return true;
@@ -845,32 +849,51 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 			sweepFinished();
 			if (fs.existsSync(dir)) return labelled(textOf(await startChild(child)));
 			let started = "";
-			if (lockStub(lock)) {
+			const token = lockStub(lock);
+			if (token) {
 				if (fs.existsSync(dir)) {
 					fs.rmSync(lock, { force: true });
 					return labelled(textOf(await startChild(child)));
 				}
+				let stubId: string | undefined;
+				let stopWatching = () => {};
+				const unlock = () => {
+					clearInterval(beat);
+					stopWatching();
+					if (readText(lock) === token) fs.rmSync(lock, { force: true });
+				};
+				/** Publishes the stub and unlocks once its run has ended, once only. */
+				const settle = (run: Run | undefined) => {
+					if (stubId === undefined || run?.id !== stubId || isLive(run)) return;
+					stubId = undefined;
+					try {
+						if (run.state === "done" && run.files) publishStub(run.files, dir);
+					} catch (error) {
+						report(ctx, error);
+					} finally {
+						unlock();
+					}
+				};
+				/** Keeps this build's lock fresh while it waits for a slot or runs, and settles a build whose end event was missed. */
+				const beat = setInterval(() => {
+					if (stubId !== undefined) settle(registry.get(stubId));
+					try {
+						if (readText(lock) === token) return fs.utimesSync(lock, new Date(), new Date());
+					} catch {}
+					clearInterval(beat);
+				}, STUB_LOCK.staleMs / 5).unref();
 				try {
 					const result = await forkTool.execute(toolCallId, { ...common, role: stubRole(role).name, name: stub, model: params.model, task: stubTask(COLD_STUB_TEXT), [STUB_BUILD]: true } as Static<typeof forkParams>, signal, onUpdate, ctx);
-					const stubId = (result.details as { runId: string }).runId;
+					stubId = (result.details as { runId: string }).runId;
 					started = textOf(result);
-					const stopWatching = registry.onChange((run) => {
-						if (run.id !== stubId || isLive(run)) return;
-						stopWatching();
-						try {
-							if (run.state === "done" && run.files) publishStub(run.files, dir);
-						} catch (error) {
-							report(ctx, error);
-						} finally {
-							fs.rmSync(lock, { force: true });
-						}
-					});
+					stopWatching = registry.onChange(settle);
+					settle(registry.get(stubId));
 				} catch (error) {
-					fs.rmSync(lock, { force: true });
+					unlock();
 					throw error;
 				}
 			}
-			void awaitStub(dir, lock).then((ready) => (ready ? startChild(child) : Promise.reject(new Error(`stub ${stub} did not finish: its task did not start`)))).catch((error) => failTask(ctx, params.role, child, error));
+			void awaitStub(dir, lock).then((ready) => (ready ? startChild(child) : Promise.reject(new Error(`stub ${stub} was not published: its build ended without publishing`)))).catch((error) => failTask(ctx, params.role, child, error));
 			return labelled(`${started}\n${child.name} starts when ${stub} finishes`, "waiting");
 		},
 	};

@@ -11,7 +11,7 @@ import { childGuard, COLD_CARD, ROLES } from "../../src/llm_prompts/prompts/pi/e
 import { trackPrefix } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/bridge.ts";
 import { AUTO_RESUME_LIMIT, isLive, MAIN_TOOLS_WAIT, MEMBERS_FILE, registryOf, type Run } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/registry.ts";
 import { Background } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/background.ts";
-import { briefReason, coldArgs, coldLabel, KEEP_FINISHED_MS, maxWork, registerFork, startCosts, WARM_FORK_MAX_TOKENS, resolveModel, seedEntries, summarizeSession, sweepFinished, NAMED_REF_MAX_CHARS, withNamedRefs, type Summarize } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/fork.ts";
+import { briefReason, coldArgs, coldLabel, KEEP_FINISHED_MS, maxWork, registerFork, startCosts, WARM_FORK_MAX_TOKENS, resolveModel, seedEntries, STUB_LOCK, summarizeSession, sweepFinished, NAMED_REF_MAX_CHARS, withNamedRefs, type Summarize } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/fork.ts";
 import { LONG_CACHE_MS } from "../../src/llm_prompts/prompts/pi/extensions/context-fold.ts";
 
 const user = (id: string) => ({ type: "message", id, message: { role: "user", content: id } });
@@ -648,6 +648,100 @@ describe("fork tool", () => {
 			await fork({ task: "STUB_REPORT", name: "l2", model: "prov/cheap" });
 			assert.deepEqual(fs.readdirSync(stubs), [published]);
 			assert.equal(registryOf().all().filter((run) => run.name.startsWith("stub-")).length, 2);
+		});
+
+		test("a cold worker whose stub build waits for a slot past the lock's stale time starts once a slot frees", async () => {
+			limit(1);
+			const staleMs = STUB_LOCK.staleMs;
+			STUB_LOCK.staleMs = 300;
+			try {
+				const gate = path.join(agentDir, "gate-stub-queue");
+				const { sent, launch } = await start({ task: `STUB_GATE:${gate}`, name: "holder" });
+				await launch({ task: "STUB_REPORT", name: "waiter", model: "prov/cheap" });
+				await new Promise((resolve) => setTimeout(resolve, 3 * STUB_LOCK.staleMs));
+				fs.writeFileSync(gate, "");
+				await eventually(() => registryOf().all().find((run) => run.name === "waiter")?.state === "done");
+				assert.equal(registryOf().all().find((run) => run.name === "waiter")?.state, "done");
+				assert.ok(!sent.some(([message]) => /waiter failed/.test(message.content)));
+			} finally {
+				STUB_LOCK.staleMs = staleMs;
+			}
+		});
+
+		test("a stub build neither refreshes nor removes a lock that another build took over", async () => {
+			limit(1);
+			const staleMs = STUB_LOCK.staleMs;
+			STUB_LOCK.staleMs = 300;
+			const stubs = path.join(agentDir, "pi-context", "stubs");
+			let lock = "";
+			try {
+				const gate = path.join(agentDir, "gate-stub-takeover");
+				const { launch } = await start({ task: `STUB_GATE:${gate}`, name: "holder2" });
+				await launch({ task: "STUB_REPORT", name: "taken", model: "prov/cheap" });
+				lock = path.join(stubs, fs.readdirSync(stubs).find((entry) => entry.endsWith(".lock"))!);
+				fs.writeFileSync(lock, "other");
+				const old = new Date(Date.now() - 60_000);
+				fs.utimesSync(lock, old, old);
+				await new Promise((resolve) => setTimeout(resolve, STUB_LOCK.staleMs));
+				assert.equal(fs.statSync(lock).mtimeMs, old.getTime());
+				fs.writeFileSync(gate, "");
+				const stubDone = () => registryOf().all().some((run) => run.name.startsWith("stub-") && run.state === "done");
+				await eventually(stubDone);
+				assert.ok(stubDone());
+				assert.equal(fs.readFileSync(lock, "utf8"), "other");
+			} finally {
+				STUB_LOCK.staleMs = staleMs;
+				if (lock) fs.rmSync(lock, { force: true });
+			}
+		});
+
+		test("a stub published between the waiter's checks is used, not reported as unpublished", async () => {
+			const stubs = path.join(agentDir, "pi-context", "stubs");
+			await fork({ task: "STUB_REPORT", name: "r1", model: "prov/cheap" });
+			const [published] = fs.readdirSync(stubs);
+			const aside = path.join(agentDir, "stub-race-aside");
+			fs.renameSync(path.join(stubs, published), aside);
+			const lock = path.join(stubs, `${published}.lock`);
+			fs.writeFileSync(lock, "other");
+			const stat = fs.statSync;
+			fs.statSync = ((file: fs.PathLike, options?: fs.StatSyncOptions) => {
+				if (String(file) !== lock || !new Error().stack?.includes("awaitStub")) return stat(file, options);
+				fs.statSync = stat;
+				fs.renameSync(aside, path.join(stubs, published));
+				fs.rmSync(lock);
+				return undefined;
+			}) as typeof fs.statSync;
+			try {
+				await fork({ task: "STUB_REPORT", name: "r2", model: "prov/cheap" });
+			} finally {
+				fs.statSync = stat;
+			}
+			assert.equal(registryOf().all().find((run) => run.name === "r2")?.state, "done");
+		});
+
+		test("a stub build whose end event was missed is still published and unlocked", async () => {
+			const staleMs = STUB_LOCK.staleMs;
+			STUB_LOCK.staleMs = 300;
+			const registry = registryOf();
+			const onChange = registry.onChange;
+			const unsubscribes: (() => void)[] = [];
+			registry.onChange = (listener) => {
+				const unsubscribe = onChange.call(registry, listener);
+				unsubscribes.push(unsubscribe);
+				return unsubscribe;
+			};
+			try {
+				await start({ task: "STUB_REPORT", name: "missed", model: "prov/cheap" });
+				registry.onChange = onChange;
+				unsubscribes.at(-1)!();
+				const done = () => registry.all().find((run) => run.name === "missed")?.state === "done";
+				await eventually(done, 20 * STUB_LOCK.staleMs);
+				assert.ok(done());
+				assert.deepEqual(fs.readdirSync(path.join(agentDir, "pi-context", "stubs")).filter((entry) => entry.endsWith(".lock")), []);
+			} finally {
+				registry.onChange = onChange;
+				STUB_LOCK.staleMs = staleMs;
+			}
 		});
 
 		test("a changed rules file, ancestor AGENTS.md or SYSTEM.md builds a new stub", async () => {
