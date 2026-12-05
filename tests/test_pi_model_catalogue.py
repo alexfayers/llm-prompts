@@ -22,11 +22,13 @@ print("acme opus-5")
 """
 
 _CALLER = f"""
-import json, resource
-resource.setrlimit(
-    resource.RLIMIT_DATA,
-    ({_HOOK_DATA_BYTES}, resource.getrlimit(resource.RLIMIT_DATA)[1]),
-)
+import contextlib, json, resource
+# macOS can reject a finite RLIMIT_DATA, so cline-hooks runs the hook uncapped there.
+with contextlib.suppress(ValueError):
+    resource.setrlimit(
+        resource.RLIMIT_DATA,
+        ({_HOOK_DATA_BYTES}, resource.getrlimit(resource.RLIMIT_DATA)[1]),
+    )
 from llm_prompts.pi_models import catalogue
 print(json.dumps([catalogue(), catalogue()]))
 """
