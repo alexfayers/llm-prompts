@@ -38,7 +38,7 @@ const MINUTE_MS = 60_000;
 const DEFAULT_CHECK_IN_MINUTES = 15;
 
 /** The fork limit, the forks running in the whole delegate tree when known, the work note, and whether AFK is on, for the digest's slots note. */
-export type Capacity = { limit: () => number; live?: () => number; workNote?: () => string; afk?: () => boolean };
+export type Capacity = { limit: () => number; live?: () => number; workNote?: () => string; afk?: () => boolean; workFull?: () => boolean };
 
 const AFK_SKILL_READ = /(^|\/)afk\/SKILL\.md$/;
 const AFK_SKILL_COMMAND = /^<skill name="afk"/;
@@ -359,11 +359,11 @@ export class Background {
 		return note ? ` ${note}` : "";
 	}
 
-	/** ` [slots: N free]`, with a nudge to staff open work while AFK is on and a slot is free, or "" with no capacity. */
+	/** ` [slots: N free]`, with a nudge while AFK is on and a slot is free: to staff open work, or at the work cap to `work wait` asks that only wait on CI, review or merge. "" with no capacity. */
 	private slotsNote(live: number): string {
 		if (!this.capacity) return "";
 		const free = Math.max(0, this.capacity.limit() - (this.capacity.live?.() ?? live));
-		return ` [slots: ${free} free${free && this.capacity.afk?.() ? ": staff open work per the afk skill" : ""}]`;
+		return ` [slots: ${free} free${free && this.capacity.afk?.() ? (this.capacity.workFull?.() ? ", work full: `work wait` with on pr each ask whose fork finished and whose PR only waits on CI, review or merge" : ": staff open work per the afk skill") : ""}]`;
 	}
 
 	/** One line per live fork that ran `intervalMs` since it started or was last noted, with its turns and last tool call. A queued fork, or one with an `llm-prompts watch` call still running, is skipped. Undefined when none. */

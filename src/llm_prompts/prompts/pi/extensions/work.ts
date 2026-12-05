@@ -19,7 +19,8 @@ const DONE_KEEP_MS = 24 * 60 * 60 * 1000;
 const STATUSES = ["doing", "queued", "waiting"] as const;
 
 type Status = (typeof STATUSES)[number] | "done";
-export type WorkRow = { key: string; text: string; task?: string; status: Status; at: number };
+/** A waiting ask waits on the user, or with `on: "pr"` only on its PR's CI, review or merge. */
+export type WorkRow = { key: string; text: string; task?: string; status: Status; at: number; on?: "pr" };
 type WorkFile = { pid: number; rows: WorkRow[] };
 type Session = Pick<ExtensionContext, "cwd" | "sessionManager">;
 
@@ -100,6 +101,9 @@ const STATUS_COLOR = { doing: "accent", queued: "dim", waiting: "warning" } as c
 
 const capLine = (rows: WorkRow[], key: string) =>
 	`We're already working on ${active(rows)} things: ${keysOf(rows, "doing").join(", ")}. I've queued ${key} and will start it when one finishes.`;
+
+/** Whether this session's doing asks fill the work cap. */
+export const workFull = (ctx: Session) => active(sessionWork(ctx)) >= maxWork();
 
 /** `[work: A/N | queued: c]` for the asks of this session, or "" when none is open. */
 export function workNote(ctx: Session): string {
@@ -187,13 +191,14 @@ export default function (pi: ExtensionAPI) {
 	pi.registerTool({
 		name: "work",
 		label: "Work",
-		description: `Track the user's asks of this session, at most the installed cap (maxWork) in progress. add <key> <text> [task] starts an ask, or queues it at the cap and returns the line to tell the user. start <key> claims a queued or waiting ask. start, done and drop also act on an ask an ended session left. done <key> ends an ask and names the next queued one. wait <key> marks an ask as blocked on the user. drop <key> removes it. move <key> [before] puts a queued ask first in the queue, or just before the queued ask named in before. list shows every ask.`,
+		description: `Track the user's asks of this session, at most the installed cap (maxWork) in progress. add <key> <text> [task] starts an ask, or queues it at the cap and returns the line to tell the user. start <key> claims a queued or waiting ask. start, done and drop also act on an ask an ended session left. done <key> ends an ask and names the next queued one. wait <key> [on] marks an ask as blocked on the user, or with on pr as waiting only on its PR's CI, review or merge once its fork ended. drop <key> removes it. move <key> [before] puts a queued ask first in the queue, or just before the queued ask named in before. list shows every ask.`,
 		parameters: Type.Object({
 			action: Type.Union([Type.Literal("add"), Type.Literal("start"), Type.Literal("done"), Type.Literal("wait"), Type.Literal("drop"), Type.Literal("move"), Type.Literal("list")]),
 			key: Type.Optional(Type.String({ description: "Short slug, such as fix-login. Required except for list" })),
 			text: Type.Optional(Type.String({ description: "What the user asked, for add" })),
 			task: Type.Optional(Type.String({ description: "The planned memory task/ name, for add" })),
 			before: Type.Optional(Type.String({ description: "The queued ask to move key in front of, for move. Omit to move key first" })),
+			on: Type.Optional(Type.Union([Type.Literal("user"), Type.Literal("pr")], { description: "For wait: user (default), or pr when the ask waits only on its PR's CI, review or merge" })),
 		}),
 		async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
 			const file = fileOf(ctx.cwd, ctx.sessionManager.getSessionId());
@@ -259,11 +264,13 @@ export default function (pi: ExtensionAPI) {
 				}
 				row.status = "doing";
 			} else row.status = params.action === "done" ? "done" : "waiting";
+			if (params.action === "wait" && params.on === "pr") row.on = "pr";
+			else delete row.on;
 			row.at = Date.now();
 			save();
 			if (params.action === "start") return reply(`started ${key} (${active(rows)}/${cap})`);
 			const next = active(rows) < cap ? keysOf(rows, "queued")[0] : undefined;
-			return reply(`${params.action === "drop" ? "dropped" : params.action === "done" ? "done" : "waiting on the user:"} ${key}.${next ? ` Next queued: ${next}. Start it now.` : ""}`);
+			return reply(`${params.action === "drop" ? "dropped" : params.action === "done" ? "done" : row.on ? "waiting on CI, review or merge:" : "waiting on the user:"} ${key}.${next ? ` Next queued: ${next}. Start it now.` : ""}`);
 		},
 	});
 }
