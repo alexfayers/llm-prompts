@@ -56,7 +56,12 @@ const CONTRIBUTE_HEAD = /^[^/]+\/contribute\//;
 const mergedBranches = new Set<string>();
 const notMergedCheckedAt = new Map<string, number>();
 const mergedListings = new Map<string, Promise<MergedHead[] | undefined>>();
+const githubOrigins = new Map<string, Promise<boolean>>();
+const mainTipListings = new Map<string, Promise<string>>();
+let stableResults = new Map<string, Promise<unknown>>();
+let unusedResults = new Map<string, Promise<unknown>>();
 let sourceRepos: Promise<string[]> | undefined;
+let lastSweep: Promise<unknown> = Promise.resolve();
 
 function describeWorktree(worktree: Worktree): string {
 	return `${worktree.path} (${worktree.branch}): ${worktree.reason}`;
@@ -108,8 +113,26 @@ async function workspaceFor(checkout: Checkout): Promise<Workspace | undefined> 
 	return (await listWorkspaces()).find((workspace) => workspace.worktree?.checkout_path === checkout.path);
 }
 
+/** A result that depends only on its key, kept while a sweep still asks for it. A failed result, or one `keep` rejects, is not kept. */
+function stable<T>(key: string, compute: () => Promise<T>, keep: (value: T) => boolean = () => true): Promise<T> {
+	const known = (stableResults.get(key) ?? unusedResults.get(key)) as Promise<T> | undefined;
+	const result = known ?? compute();
+	stableResults.set(key, result);
+	if (!known) result.then((value) => keep(value) || stableResults.delete(key), () => stableResults.delete(key));
+	return result;
+}
+
+/** The refname and object of every main ref, once per sweep, so cached results move on when main does. */
+function mainTips(main: Checkout): Promise<string> {
+	if (!mainTipListings.has(main.path)) mainTipListings.set(main.path, git(main.path, ["for-each-ref", "--format=%(refname) %(objectname)", ...MAIN_REFS]));
+	return mainTipListings.get(main.path)!;
+}
+
+const atMain = async (main: Checkout, checkout: Checkout) => `${main.path}:${mergedKey(checkout)}:${await mainTips(main)}`;
+
 async function isAncestor(main: Checkout, checkout: Checkout): Promise<boolean> {
-	if ((await git(main.path, ["for-each-ref", "--contains", checkout.head, "--format=%(refname)", ...MAIN_REFS])).trim() === "") return false;
+	const contained = await stable(`ancestor:${await atMain(main, checkout)}`, () => git(main.path, ["for-each-ref", "--contains", checkout.head, "--format=%(refname)", ...MAIN_REFS]));
+	if (contained.trim() === "") return false;
 	mergedBranches.add(mergedKey(checkout));
 	return true;
 }
@@ -124,12 +147,9 @@ function remoteHost(url: string): string {
 	}
 }
 
-async function hasGitHubOrigin(main: Checkout): Promise<boolean> {
-	try {
-		return remoteHost((await git(main.path, ["remote", "get-url", "origin"])).trim()) === GITHUB_HOST;
-	} catch {
-		return false;
-	}
+function hasGitHubOrigin(main: Checkout): Promise<boolean> {
+	if (!githubOrigins.has(main.path)) githubOrigins.set(main.path, git(main.path, ["remote", "get-url", "origin"]).then((url) => remoteHost(url.trim()) === GITHUB_HOST, () => false));
+	return githubOrigins.get(main.path)!;
 }
 
 async function listMergedHeads(main: Checkout): Promise<MergedHead[] | undefined> {
@@ -145,13 +165,8 @@ const mergedKey = (checkout: { branch: string; head: string }) => `${checkout.br
 
 /** Whether main holds the branch's content: every commit by patch-id, every file the branch changes as the branch has it, as after a squash merge, or a main commit that once held it. */
 async function hasLandedContent(main: Checkout, checkout: Checkout): Promise<boolean> {
-	let base: string | undefined;
-	for (const ref of LANDED_BASES) {
-		if (await git(main.path, ["rev-parse", "--verify", "--quiet", ref]).then(() => true, () => false)) {
-			base = ref;
-			break;
-		}
-	}
+	const present = (await mainTips(main)).split("\n").map((line) => line.split(" ")[0]);
+	const base = LANDED_BASES.find((ref) => present.includes(ref));
 	if (!base) return false;
 	const marks = (await git(main.path, ["log", "--right-only", "--cherry-mark", "--no-merges", "--format=%m", `${base}...${checkout.head}`])).split("\n").filter(Boolean);
 	if (marks.every((mark) => mark === "=")) return true;
@@ -185,7 +200,7 @@ async function hasLanded(main: Checkout, checkout: Checkout): Promise<boolean> {
 	if (mergedBranches.has(key)) return true;
 	const checkedAt = notMergedCheckedAt.get(key);
 	if (checkedAt !== undefined && Date.now() - checkedAt < MS_PER_HOUR) return false;
-	const landed = (await hasLandedContent(main, checkout)) || (await hasMergedPullRequest(main, checkout));
+	const landed = (await stable(`landed:${await atMain(main, checkout)}`, () => hasLandedContent(main, checkout))) || (await hasMergedPullRequest(main, checkout));
 	if (landed) mergedBranches.add(key);
 	else if (landed === false) notMergedCheckedAt.set(key, Date.now());
 	return Boolean(landed);
@@ -195,9 +210,11 @@ async function gitKeepReason(main: Checkout, checkout: Checkout): Promise<string
 	if (!checkout.branch) return "head is detached";
 	if (MAIN_REFS.includes(`${BRANCH_PREFIX}${checkout.branch}`)) return "branch is main";
 	if ((await git(checkout.path, ["status", "--porcelain"])).trim()) return "has uncommitted or untracked files";
-	const hasOwnCommits = (await git(main.path, ["reflog", "show", "--format=%H", `${BRANCH_PREFIX}${checkout.branch}`])).trim().split("\n").length > 1;
+	const readOwnCommits = async () => (await git(main.path, ["reflog", "show", "--format=%H", `${BRANCH_PREFIX}${checkout.branch}`])).trim().split("\n").length > 1;
+	// A reflog can grow at the same head, so only a branch that already has commits of its own is kept.
+	const hasOwnCommits = await stable(`own:${main.path}:${mergedKey(checkout)}`, readOwnCommits, (own) => own);
 	if (!(await isAncestor(main, checkout)) && hasOwnCommits && !(await hasLanded(main, checkout))) return "branch is not merged into main";
-	const tipSeconds = Number((await git(checkout.path, ["log", "-1", "--format=%ct", checkout.head])).trim());
+	const tipSeconds = Number((await stable(`tip:${checkout.head}`, () => git(checkout.path, ["log", "-1", "--format=%ct", checkout.head]))).trim());
 	const changedMs = Math.max(tipSeconds * MS_PER_SECOND, fs.statSync(checkout.path).mtimeMs);
 	if (Date.now() - changedMs < FRESH_HOURS * MS_PER_HOUR) return `changed in the last ${FRESH_HOURS} hours`;
 	return undefined;
@@ -251,9 +268,17 @@ async function sweptRepos(): Promise<string[]> {
 	return [...byRepo.values()];
 }
 
-export async function sweepWorktrees(): Promise<WorktreeResult> {
+/** Starts a sweep once the previous one ends, so only one sweep uses the shared caches at a time. */
+export function sweepWorktrees(): Promise<WorktreeResult> {
+	const sweep = lastSweep.then(sweepAllRepos);
+	lastSweep = sweep.catch(() => undefined);
+	return sweep;
+}
+
+async function sweepAllRepos(): Promise<WorktreeResult> {
 	const result: WorktreeResult = { candidates: [], kept: [] };
-	mergedListings.clear();
+	for (const listing of [mergedListings, githubOrigins, mainTipListings]) listing.clear();
+	[unusedResults, stableResults] = [stableResults, new Map()];
 	for (const repo of await sweptRepos()) await sweepRepo(repo, result);
 	return result;
 }

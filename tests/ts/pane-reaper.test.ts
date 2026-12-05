@@ -15,13 +15,14 @@ const mergedFor = (...branches: string[]) => JSON.stringify(branches.map((headRe
 
 type Json = Record<string, any>;
 type Worktree = { path: string; branch: string; head: string; dirty: boolean; reflog: number; merged: boolean; landed?: boolean; held?: boolean; conflict?: boolean; cherry?: boolean; tip: number };
-type World = { panes: Json[]; workspaces: Json[]; worktrees: Worktree[]; mainLine: string; remote?: string; gh?: string; ps?: string; herdr: string[]; ghCalls: string[]; gitCalls: string[]; cwds: string[]; refused?: string; sources?: string; others: Record<string, Worktree[]>; removedIn: string[]; linkedTo?: string };
+type World = { panes: Json[]; workspaces: Json[]; worktrees: Worktree[]; mainLine: string; remote?: string; gh?: string; ps?: string; herdr: string[]; ghCalls: string[]; gitCalls: string[]; cwds: string[]; refused?: string; sources?: string; others: Record<string, Worktree[]>; removedIn: string[]; linkedTo?: string; originTip?: string; failing?: string };
 
 const REGISTRY = Symbol.for("pi-context.registry");
 const liveForks = (...runs: Json[]) => ((globalThis as any)[REGISTRY] = { live: () => runs });
 
 let world: World;
 let statusLocks: (string | undefined)[] = [];
+let gitCommands: string[] = [];
 let sourceTriggers: (string | undefined)[] = [];
 const memory = useMemoryFs();
 const root = memory.root;
@@ -53,6 +54,7 @@ function run(command: string, args: string[], cwd?: string): string {
 		if (args[1] === "remove") world.worktrees = world.worktrees.filter((w) => w.path !== args[2]);
 		return "";
 	}
+	if (command === "git" && world.failing && line.startsWith(world.failing)) throw new Error("git failed");
 	const all = () => [...world.worktrees, ...Object.values(world.others).flat()];
 	const at = (head: string) => all().find((worktree) => worktree.head === head || worktree.path === head)!;
 	const linked = join(root, "linked");
@@ -82,6 +84,7 @@ function run(command: string, args: string[], cwd?: string): string {
 		case "reflog":
 			return Array(all().find((w) => `refs/heads/${w.branch}` === args.at(-1))!.reflog).fill("a").join("\n");
 		case "for-each-ref":
+			if (args[1] !== "--contains") return `refs/heads/main aaa\nrefs/remotes/origin/main ${world.originTip ?? "aaa"}\n`;
 			return at(args[2]).merged ? "refs/heads/main\n" : "";
 		case "log":
 			if (args[1] === "--right-only") return at(args.at(-1)!.split("...")[1]).cherry ? "=\n=\n" : "+\n";
@@ -94,6 +97,7 @@ function run(command: string, args: string[], cwd?: string): string {
 const execFile = Object.assign(() => {}, {
 	[promisify.custom]: async (command: string, args: string[], options: { cwd?: string; maxBuffer?: number; env?: NodeJS.ProcessEnv }) => {
 		if (command === "git" && args[0] === "status") statusLocks.push(options.env?.GIT_OPTIONAL_LOCKS);
+		if (command === "git") gitCommands.push(args[0]);
 		if (command === "llm-prompts") sourceTriggers.push(options.env?.LLM_PROMPTS_TRIGGER);
 		const stdout = run(command, args, options.cwd);
 		if (stdout.length > (options.maxBuffer ?? NODE_DEFAULT_MAX_BUFFER)) throw new RangeError("stdout maxBuffer length exceeded");
@@ -146,6 +150,7 @@ beforeEach(() => {
 	world = { panes: [], workspaces: [], worktrees: [], mainLine: "branch refs/heads/main", herdr: [], ghCalls: [], gitCalls: [], cwds: [], others: {}, removedIn: [] };
 	delete (globalThis as any)[REGISTRY];
 	statusLocks = [];
+	gitCommands = [];
 	sourceTriggers = [];
 });
 after(restoreMocks);
@@ -177,6 +182,15 @@ describe("sweepWorktrees", () => {
 			assert.deepEqual(result.kept.map((w: Json) => [w.path, w.reason]), [[wip.path, reason]]);
 		});
 	}
+
+	test("runs overlapping sweeps one after the other", async () => {
+		addWorktree("done");
+		const { module } = await load();
+		const listingsWhenFirstEnds = module.sweepWorktrees().then(() => gitCommands.filter((name) => name === "worktree").length);
+		const second = module.sweepWorktrees();
+		assert.equal(await listingsWhenFirstEnds, 1);
+		assert.deepEqual((await second).candidates.map((w: Json) => w.branch), ["feat/done"]);
+	});
 
 	test("reads a worktree's status without taking git's optional index lock", async () => {
 		addWorktree("done");
@@ -299,6 +313,60 @@ describe("sweepWorktrees confirms squash merges on GitHub only", () => {
 		now.mock.mockImplementation(() => NOW + HOUR_MS);
 		await ext.module.sweepWorktrees();
 		assert.equal(world.ghCalls.length, 2);
+	});
+
+	test("a second sweep with nothing changed reads only each worktree's status", async () => {
+		world.remote = "https://github.com/owner/repo";
+		world.gh = "[]";
+		addWorktree("done");
+		addWorktree("open", { merged: false });
+		const ext = await load();
+		const first = await ext.module.sweepWorktrees();
+		gitCommands = [];
+		const second = await ext.module.sweepWorktrees();
+		assert.deepEqual(second, first);
+		assert.deepEqual(gitCommands.filter((name) => !["rev-parse", "worktree", "for-each-ref"].includes(name)), ["status", "status"]);
+		assert.equal(gitCommands.filter((name) => name === "for-each-ref").length, 1);
+	});
+
+	test("a branch that gains commits of its own at the same head is kept", async () => {
+		const branch = addWorktree("reset", { reflog: 1, merged: false });
+		const ext = await load();
+		assert.deepEqual((await ext.module.sweepWorktrees()).candidates.map((w: Json) => w.path), [branch.path]);
+		branch.reflog = 3;
+		assert.deepEqual((await ext.module.sweepWorktrees()).kept.map((w: Json) => [w.path, w.reason]), [[branch.path, "branch is not merged into main"]]);
+	});
+
+	test("a git call that failed is run again on the next sweep", async () => {
+		const done = addWorktree("done");
+		world.failing = "for-each-ref --contains";
+		const ext = await load();
+		assert.deepEqual((await ext.module.sweepWorktrees()).candidates, []);
+		world.failing = undefined;
+		assert.deepEqual((await ext.module.sweepWorktrees()).candidates.map((w: Json) => w.path), [done.path]);
+	});
+
+	test("a branch whose head moved is judged again at its new head", async () => {
+		const branch = addWorktree("open", { merged: false });
+		const ext = await load();
+		assert.deepEqual((await ext.module.sweepWorktrees()).candidates, []);
+		Object.assign(branch, { head: "head-moved", merged: true });
+		assert.deepEqual((await ext.module.sweepWorktrees()).candidates.map((w: Json) => w.path), [branch.path]);
+	});
+
+	test("a main that moved rechecks an unmerged branch's content after the hour", async () => {
+		world.remote = "https://github.com/owner/repo";
+		world.gh = "[]";
+		const branch = addWorktree("open", { merged: false });
+		const now = mock.method(Date, "now", () => NOW);
+		const ext = await load();
+		await ext.module.sweepWorktrees();
+		branch.landed = true;
+		now.mock.mockImplementation(() => NOW + HOUR_MS);
+		assert.deepEqual((await ext.module.sweepWorktrees()).candidates, []);
+		world.originTip = "bbb";
+		now.mock.mockImplementation(() => NOW + 2 * HOUR_MS);
+		assert.deepEqual((await ext.module.sweepWorktrees()).candidates.map((w: Json) => w.path), [branch.path]);
 	});
 
 	test("a gh error is not remembered as not merged and is not retried within the sweep", async () => {
