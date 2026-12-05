@@ -36,6 +36,7 @@ type-check: _uv
     {{low}} uv run mypy src/ tests/
 
 @_pnpm:
+    [ ! -L node_modules ] || { echo 'node_modules is a symlink, so pnpm would write into the checkout it points at. Remove it and run pnpm install in this checkout.' >&2; exit 1; }
     pnpm install --frozen-lockfile
 
 type-check-ts: _pnpm
