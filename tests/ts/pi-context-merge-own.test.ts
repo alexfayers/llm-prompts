@@ -191,6 +191,37 @@ describe("a writer that starts its own branch from a base ref", () => {
 		assert.equal(git(repo, "rev-parse", "origin/feature/own"), git(tree.path, "rev-parse", "HEAD"));
 	});
 
+	test("takes a free directory when an old worktree of the same name is left", async () => {
+		const repo = originRepo("dir-left");
+		const first = await own(repo, "own-dir-left");
+		const tree = await createWorktree(repo, path.join(scratch, "worktrees"), "own-dir-left", { base: "origin/main", branch: "feature/second" });
+		assert.equal(tree.path, `${first.path}-2`);
+		assert.equal(git(tree.path, "symbolic-ref", "--short", "HEAD"), "feature/second");
+	});
+
+	test("deletes the new branch when the worktree cannot be added", async () => {
+		const repo = originRepo("add-fails");
+		const root = path.join(scratch, "root-is-a-file");
+		fs.writeFileSync(root, "");
+		await assert.rejects(createWorktree(repo, root, "own-add-fails", { base: "origin/main", branch: "feature/own" }));
+		assert.equal(git(repo, "branch", "--list", "feature/own"), "");
+	});
+
+	test("reuses a kept local branch that the base contains", async () => {
+		const repo = originRepo("kept-branch");
+		git(repo, "branch", "feature/own", "origin/main");
+		const tree = await own(repo, "own-kept-branch");
+		assert.equal(git(tree.path, "rev-parse", "HEAD"), git(repo, "rev-parse", "origin/main"));
+	});
+
+	test("names a kept local branch with commits the base lacks and leaves it alone", async () => {
+		const repo = originRepo("kept-ahead");
+		git(repo, "branch", "feature/own");
+		const tip = git(repo, "rev-parse", "feature/own");
+		await assert.rejects(own(repo, "own-kept-ahead"), /local branch feature\/own has commits/);
+		assert.equal(git(repo, "rev-parse", "feature/own"), tip);
+	});
+
 	test("rejects a base without a branch", async () => {
 		await assert.rejects(createWorktree(originRepo("nobranch"), path.join(scratch, "worktrees"), "own-nobranch", { base: "origin/main" }), /branch/);
 	});

@@ -73,12 +73,24 @@ const PUSH_REMOTE = "origin";
 /** The git checkout the fork commits in. */
 const checkoutOf = (tree: Worktree) => tree.checkout ?? tree.path;
 
-/** Adds a worktree on the new branch `branch` from `from`. An own branch gets the push remote branch of the same name as its upstream, so a plain `git push` works. */
+/** Adds a worktree on the branch `branch` from `from`: a new branch, or a kept one that `from` contains, which moves to `from`. A failed add deletes the branch it made. An own branch gets the push remote branch of the same name as its upstream, so a plain `git push` works. */
 async function addBranchWorktree(repo: string, dir: string, branch: string, from: string, own: boolean): Promise<void> {
-	await gitOut(repo, "worktree", "add", "--no-track", "-b", branch, dir, from);
+	const kept = (await git(repo, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`)).code === 0;
+	if (kept && (await git(repo, "merge-base", "--is-ancestor", `refs/heads/${branch}`, from)).code) throw new Error(`the local branch ${branch} has commits that ${from} lacks: delete or rename it`);
+	const added = await git(repo, "worktree", "add", "--no-track", kept ? "-B" : "-b", branch, dir, from);
+	if (added.code && !kept) await git(repo, "branch", "-D", branch);
+	if (added.code) throw new Error(added.out.trim());
 	if (!own) return;
 	await gitOut(repo, "config", `branch.${branch}.remote`, PUSH_REMOTE);
 	await gitOut(repo, "config", `branch.${branch}.merge`, `refs/heads/${branch}`);
+}
+
+/** `dirs/name`, or `dirs/<name>-<n>` when that directory exists. */
+function freeDir(dirs: string, name: string): string {
+	for (let n = 1; ; n++) {
+		const dir = path.join(dirs, n === 1 ? name : `${name}-${n}`);
+		if (!fs.existsSync(dir)) return dir;
+	}
 }
 
 /** `name`, or `<name>-<n>` when a kept fork already holds the branch `fork/<name>`, which every worktree of the repository shares, or the directory under `dirs`. A left branch with no directory and nothing unmerged is deleted and its name reused. */
@@ -92,7 +104,7 @@ async function freeForkName(repo: string, dirs: string, name: string): Promise<s
 	}
 }
 
-/** Makes a worktree on a free `fork/<name>` branch from the branch of the repository at `cwd`: the worktree provider's, or else a git worktree under `root`. With `own`, the worktree is on the branch `own.branch` from the ref `own.base`, and lands only by a push of that branch. Without `own.base`, a branch that exists on the push remote starts from its remote tip. */
+/** Makes a worktree on a free `fork/<name>` branch from the branch of the repository at `cwd`: the worktree provider's, or else a git worktree under `root`. With `own`, the worktree is on the branch `own.branch` from the ref `own.base`, or on a kept local branch that `own.base` contains, and lands only by a push of that branch. A taken directory gives `<name>-2`. Without `own.base`, a branch that exists on the push remote starts from its remote tip. */
 export async function createWorktree(cwd: string, root: string, name: string, own?: { base?: string; branch?: string }): Promise<Worktree> {
 	if (own?.base && !own.branch) throw new Error("base needs a branch name for the new branch");
 	const repo = await gitOut(cwd, "rev-parse", "--show-toplevel");
@@ -112,7 +124,7 @@ export async function createWorktree(cwd: string, root: string, name: string, ow
 	const start = await gitOut(repo, "rev-parse", base);
 	const provided = await provider()?.create(repo, branch, base);
 	if (provided) return { repo, path: provided.path, checkout: await gitOut(provided.gitDir ?? provided.path, "rev-parse", "--show-toplevel"), provided: true, branch, base, snapshot, ...(own?.branch && { own: true }), start };
-	const dir = path.join(dirs, free);
+	const dir = freeDir(dirs, free);
 	await addBranchWorktree(repo, dir, branch, base, Boolean(own?.branch));
 	return { repo, path: dir, branch, base, snapshot, ...(own?.branch && { own: true }), start };
 }
