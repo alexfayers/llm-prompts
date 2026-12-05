@@ -77,7 +77,7 @@ async function answer(pi: ExtensionAPI, ctx: AskContext, args: string): Promise<
 	const reply = given || chosen || ((await ctx.ui.input(prompt)) ?? "").trim();
 	if (!reply) return;
 	resolveAsk(pi, ctx, ask.id);
-	pi.sendUserMessage(`Answer to ${ask.id}: ${reply}`, { deliverAs: "followUp" });
+	pi.sendUserMessage(`Answer to ${ask.id}: ${reply}`, { deliverAs: "steer" });
 }
 
 export default function (pi: ExtensionAPI) {
