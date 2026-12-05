@@ -51,6 +51,7 @@ from .mcp import (
     read_only_tools,
 )
 from .overlay_merge import merge_agent_text, merged_seed_text
+from .prompt_lint import CHECKS
 from .render_template import (
     _read_text,
     _scoped_paths,
@@ -1043,6 +1044,7 @@ _PATHS_PREFIX = "paths:"
 _MAIN_ONLY_KEY = "audience:main"
 _CONDITIONAL_RULES_FILE = "conditional-rules.json"
 _TELEMETRY_SPOOL_FILE = "telemetry-spool.json"
+_PROMPT_LINT_FILE = "prompt-lint.json"
 
 
 def _migrated(declared: dict[str, Any], label: str = "") -> dict[str, Any]:
@@ -3617,6 +3619,31 @@ def _write_pi_telemetry_spool(agent: _Agent) -> str:
     return _TELEMETRY_SPOOL_FILE
 
 
+def _write_pi_prompt_lint(agent: _Agent) -> str:
+    """Write the wording checks of `prompt_lint.CHECKS` for pi's reply-lint extension.
+
+    Args:
+        agent: The pi agent configuration.
+
+    Returns:
+        The written filename.
+    """
+    checks = {
+        name: {
+            "pattern": pattern.pattern,
+            "flags": "i" if pattern.flags & re.IGNORECASE else "",
+        }
+        for name, pattern in CHECKS.items()
+    }
+    _write_if_changed(
+        agent.dest_dir("rules") / _PROMPT_LINT_FILE,
+        json.dumps(checks, indent=2) + "\n",
+        _PROMPT_LINT_FILE,
+        "rules",
+    )
+    return _PROMPT_LINT_FILE
+
+
 def _previous_pi_bundle_files(
     previous_manifest: "dict[str, AgentManifest]", agents_dir: Path, agents_md: Path
 ) -> list[str]:
@@ -6063,7 +6090,7 @@ def main(
                         & {Path(f).name for f in previous_pi_bundle}
                         if pi_bundle_held
                         else _install_pi_lead_rules(agent, pi_bundle)
-                    ) | {_write_pi_telemetry_spool(agent)}
+                    ) | {_write_pi_telemetry_spool(agent), _write_pi_prompt_lint(agent)}
                 elif subdir == "rules":
                     installed = agent.install_rules(
                         shared_src,
