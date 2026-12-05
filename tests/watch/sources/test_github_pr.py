@@ -62,6 +62,7 @@ class FakeGithub:
             "auto_merge": None,
             "head": {"sha": "abc123", "ref": "feature"},
             "labels": [{"name": name} for name in labels],
+            "user": AUTHOR,
         }
         self.bodies["repos/o/r/pulls/7/reviews?per_page=100"] = []
         self.bodies["repos/o/r/commits/abc123/check-runs?filter=all&per_page=100"] = {
@@ -779,6 +780,7 @@ def test_gh_pr_author_watch_reports_a_pr_opened_and_merged_between_polls(
 
 
 HUMAN = {"login": "octocat", "type": "User"}
+AUTHOR = {"login": "Me", "type": "User"}
 
 
 def test_gh_pr_comments_change_only_on_a_comment_not_from_an_agent(
@@ -842,6 +844,27 @@ def test_gh_pr_comments_count_a_copilot_review_comment(github: FakeGithub) -> No
         {"id": 2, "user": {"login": "Copilot", "type": "Bot"}, "body": "nit"}
     ]
     assert source.poll()["comments"] == "r2"
+
+
+def test_gh_pr_comments_skip_the_pr_author_reply_in_a_review_thread(
+    github: FakeGithub,
+) -> None:
+    github.pr()
+    inline = "repos/o/r/pulls/7/comments?per_page=100"
+    pull: dict[str, Any] = github.bodies["repos/o/r/pulls/7"]  # type: ignore[assignment]
+    source = GithubPrSource("o/r", 7, None)
+    copilot = {"login": "Copilot", "type": "Bot"}
+
+    pull["review_comments"] = 2
+    github.bodies[inline] = [
+        {"id": 2, "user": copilot, "body": "nit"},
+        {"id": 3, "user": AUTHOR, "body": "Fixed.", "in_reply_to_id": 2},
+    ]
+    assert source.poll()["comments"] == "r2"
+
+    pull["review_comments"] = 3
+    github.bodies[inline] += [{"id": 4, "user": AUTHOR, "body": "rename this"}]  # type: ignore[operator]
+    assert source.poll()["comments"] == "r2,r4"
 
 
 OWNER = {"login": "O", "type": "User"}

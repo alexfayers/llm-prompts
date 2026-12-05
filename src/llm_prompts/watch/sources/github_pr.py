@@ -349,6 +349,7 @@ class GithubPrSource(CachedRest):
         reviews = self._get_all(f"{pulls}/reviews{PAGE}")
         approval = self._approval_comment() if pull.get("comments") else None
         owner = self._repo.partition("/")[0]
+        author = (pull.get("user") or {}).get("login")
         comments = [
             f"{kind}{comment['id']}"
             for kind, path, count in (
@@ -361,6 +362,11 @@ class GithubPrSource(CachedRest):
             )
             for comment in self._comments(path, count or 0)
             if not is_expected(comment, owner, approval)
+            and not (
+                comment.get("in_reply_to_id")
+                and author
+                and (comment.get("user") or {}).get("login") == author
+            )
         ]
         if self._head and not sha.startswith(self._head):
             ci = "pending"
