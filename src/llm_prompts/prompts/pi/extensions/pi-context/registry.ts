@@ -1,6 +1,6 @@
 // Keeps the state of every fork run, shared by the extensions of one pi process.
 import fs from "node:fs";
-import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionToolContext, SessionEntry } from "@earendil-works/pi-coding-agent";
 import path from "node:path";
 import { cacheLifetimeMs } from "../context-fold.ts";
 
@@ -55,6 +55,8 @@ export type Run = {
 	context?: number;
 	/** What a fork waiting for a free slot starts with, so `fork_resume` can start it after a reload. */
 	queued?: { message: string; resume: boolean; mode?: ForkMode };
+	/** When the fork last began waiting for a free slot, kept after it starts. */
+	queuedAt?: number;
 	/** The task `fork_resume` queued while the fork was running, which it starts after it replies. */
 	next?: string;
 	/** The work ask key of that queued task. */
@@ -94,12 +96,11 @@ export const cacheLeftMs = (run: Run, now = Date.now()): number | undefined => {
 /** When a run's prompt cache expires, or undefined without a recorded request. */
 export const cacheDeadline = (run: Run): number | undefined => (run.lastRequestAt === undefined ? undefined : run.lastRequestAt + cacheLifetimeMs(run.cacheRetention ?? cacheRetentionOf(run.role)));
 
-/** When the cache a fork in `mode` starts from expires, so it must leave the slot queue by then: main's cache from now for a warm fork, its source's for a from-fork, its own for a resume. Cold forks, stub builds and teams start from no cache, and a cache that already expired gives no deadline. */
+/** When the cache a fork in `mode` starts from expires, so it must leave the slot queue by then: main's cache from when it was queued for a warm fork, its source's for a from-fork, its own for a resume. Cold forks, stub builds and teams start from no cache, and a cache that already expired gives no deadline. */
 export const slotDeadline = (run: Run | undefined, mode: ForkMode, runs: Run[], now = Date.now()): number | undefined => {
 	if (!run || run.stub || run.role === "team") return undefined;
-	if (mode === "warm") return now + cacheLifetimeMs();
 	const source = runs.filter((candidate) => candidate.name === run.from && candidate.id !== run.id).at(-1);
-	const deadline = mode === "from" ? source && cacheDeadline(source) : mode === "resume" ? cacheDeadline(run) : undefined;
+	const deadline = mode === "warm" ? (run.queuedAt ?? now) + cacheLifetimeMs() : mode === "from" ? source && cacheDeadline(source) : mode === "resume" ? cacheDeadline(run) : undefined;
 	return deadline !== undefined && deadline > now ? deadline : undefined;
 };
 
@@ -278,3 +279,33 @@ export function registryOf(): Registry {
 
 /** The registry when pi-context is loaded, without creating one. */
 export const forkRegistry = (): Registry | undefined => (globalThis as { [KEY]?: Registry })[KEY];
+
+export type Start = { mode: ForkMode; entries?: SessionEntry[]; message: string; model?: string; converted?: "re-seeded" | "cold" };
+
+export type Claim = Start & {
+	run?: Run;
+	/** The lead's current branch as a seed, and its context size in tokens. */
+	lead: () => { entries: SessionEntry[]; tokens: number };
+	/** Whether a warm copy of `tokens` of context costs no more than a cold start on a summary. */
+	warmCheaper: (tokens: number) => boolean;
+	/** The model a converted cold fork runs on, without which it stays warm. */
+	coldModel?: string;
+	summarize: (entries: SessionEntry[]) => Promise<string>;
+	/** The cold fork's message, with the task's named refs rebuilt, given the summary of its seed. */
+	coldMessage: (summary: string) => string;
+	now?: number;
+};
+
+/** A warm fork whose seed's prompt cache expired while it waited for a slot starts on the lead's current branch up to its last tool call, whose cache is warm, when a warm copy costs no more than a cold summary, else cold on `coldModel` with a summary of its seed. Every other fork starts as it was queued: a from-fork or resume keeps its own session, which its task needs, and a cold fork, stub build or team starts from no cache. */
+export async function claimStart({ run, lead, warmCheaper, coldModel, summarize, coldMessage, now = Date.now(), ...start }: Claim): Promise<Start> {
+	if (start.mode !== "warm" || !run || run.stub || run.role === "team" || run.queuedAt === undefined || run.queuedAt + cacheLifetimeMs() > now) return start;
+	const current = lead();
+	const fromEnd = [...current.entries].reverse().findIndex((entry) => entry.type === "message" && entry.message.role === "assistant" && entry.message.content.some((block) => block.type === "toolCall"));
+	const leadAt = [...current.entries].reverse().find((entry) => entry.type === "message" && entry.message.role === "assistant")?.timestamp;
+	const leadCold = leadAt !== undefined && new Date(leadAt).getTime() + cacheLifetimeMs() <= now;
+	if (!coldModel || (!leadCold && warmCheaper(current.tokens))) return { ...start, entries: current.entries.slice(0, current.entries.length - 1 - fromEnd), converted: "re-seeded" };
+	return { mode: "cold", message: coldMessage(await summarize(start.entries ?? [])), model: coldModel, converted: "cold" };
+}
+
+/** The result line's note for a fork that waited for a slot from `queuedAt` to `startedAt`, naming how it started when its cache had expired. */
+export const queueNote = (queuedAt: number, startedAt: number, converted?: Start["converted"]): string => `[queued ${Math.round((startedAt - queuedAt) / 60_000)}m${converted ? `: cache expired, ${converted === "cold" ? "started cold on a summary" : "re-seeded from the lead"}` : ""}]`;
