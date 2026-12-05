@@ -51,8 +51,8 @@ from llm_prompts.benchmark.types import (
     Variant,
 )
 from llm_prompts.main_sync import latest_release_tag
+from llm_prompts.settings import DEFAULT_JOBS, at_least_one
 
-DEFAULT_JOBS = 4
 EXIT_CODES = {"ok": 0, "regressed": 1, "all errored": 2, "incomplete": 2, "aborted": 2}
 EXIT_STOPPED = 2
 ABSOLUTE_SIZE_NOTE = "An absolute run has no A side, so prompt size is not compared."
@@ -79,13 +79,6 @@ def _pairs(kind: str, entries: list[str] | None) -> dict[str, str]:
             raise ValueError(f"{kind} must be <name>=<value>: {entry}")
         pairs[name] = value
     return pairs
-
-
-def at_least_one(name: str, value: int) -> int:
-    """Return ``value``, or raise ValueError naming ``name`` when it is not an int of at least 1."""
-    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
-        raise ValueError(f"{name} must be at least 1, got {value}")
-    return value
 
 
 PINNED_RULES = frozenset({"stop-on-fail"})

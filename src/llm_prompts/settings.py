@@ -7,10 +7,18 @@ import sys
 from typing import Any, NamedTuple
 
 from . import telemetry_core
-from .benchmark.command import DEFAULT_JOBS, at_least_one
 from .exit_reason import ExitReason
 from .guards.review_limit import DEFAULT_LIMIT
 from .setup import config_errors, config_path, read_config, redact_credentials
+
+DEFAULT_JOBS = 4
+
+
+def at_least_one(name: str, value: int) -> int:
+    """Return ``value``, or raise ValueError naming ``name`` when it is not an int of at least 1."""
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ValueError(f"{name} must be at least 1, got {value}")
+    return value
 
 
 class Setting(NamedTuple):

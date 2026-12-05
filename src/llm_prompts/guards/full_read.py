@@ -15,7 +15,6 @@ from cline_hooks.core.vocabulary import CanonicalHook, CanonicalTool, PluginScop
 from cline_hooks.handlers.commands import extract_commands
 from cline_hooks.handlers.search_scope import effective_cwd
 
-from ..install import _get_dirs
 from .gate import guards_active
 
 READ_CAP_LINES = 2000
@@ -70,6 +69,8 @@ _store = PluginStateStore("full-reads.json", _Reads)
 
 def _installed_rule_dirs() -> set[Path]:
     """Return each agent's installed rules and workflows directory."""
+    from ..install import _get_dirs
+
     return {
         dest.resolve()
         for dests in _get_dirs().values()
