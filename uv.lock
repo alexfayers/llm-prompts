@@ -100,10 +100,9 @@ wheels = [
 [[package]]
 name = "cline-hooks"
 version = "0.11.0"
-source = { git = "https://github.com/fayers-ai/hooks.git#6ae04a3ec967c2f564240779b440f020b8f71312" }
+source = { git = "https://github.com/fayers-ai/hooks.git#e6a3019f7e316981e4c6f211eadf7ceecf76fe1b" }
 dependencies = [
     { name = "bashlex" },
-    { name = "platformdirs" },
     { name = "pluggy" },
     { name = "pydantic" },
     { name = "pydantic-settings" },
