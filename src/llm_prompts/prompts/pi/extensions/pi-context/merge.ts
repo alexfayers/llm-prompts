@@ -92,20 +92,22 @@ async function freeForkName(repo: string, dirs: string, name: string): Promise<s
 	}
 }
 
-/** Makes a worktree on a free `fork/<name>` branch from the branch of the repository at `cwd`: the worktree provider's, or else a git worktree under `root`. With `own`, the worktree is on the new branch `own.branch` from the ref `own.base`, and lands only by a push of that branch. */
+/** Makes a worktree on a free `fork/<name>` branch from the branch of the repository at `cwd`: the worktree provider's, or else a git worktree under `root`. With `own`, the worktree is on the branch `own.branch` from the ref `own.base`, and lands only by a push of that branch. Without `own.base`, a branch that exists on the push remote starts from its remote tip. */
 export async function createWorktree(cwd: string, root: string, name: string, own?: { base?: string; branch?: string }): Promise<Worktree> {
 	if (own?.base && !own.branch) throw new Error("base needs a branch name for the new branch");
 	const repo = await gitOut(cwd, "rev-parse", "--show-toplevel");
 	if (fs.realpathSync(repo) !== fs.realpathSync(cwd)) throw new Error(`Writers need the repository root as the directory, not ${cwd}.`);
-	const base = own?.base ?? (await gitOut(repo, "symbolic-ref", "--short", "HEAD"));
 	const dirs = path.join(root, repoKey(repo));
 	const free = own?.branch ? name : await freeForkName(repo, dirs, name);
 	const branch = own?.branch ?? `fork/${free}`;
-	if (own?.branch) await gitOut(repo, "check-ref-format", "--branch", branch);
+	let remoteTip: string | undefined;
 	if (own?.branch) {
+		await gitOut(repo, "check-ref-format", "--branch", branch);
 		await git(repo, "fetch", "-q", PUSH_REMOTE);
-		if ((await git(repo, "rev-parse", "--verify", "--quiet", `refs/remotes/${PUSH_REMOTE}/${branch}`)).code === 0) throw new Error(`${branch} already exists on ${PUSH_REMOTE}`);
+		if ((await git(repo, "rev-parse", "--verify", "--quiet", `refs/remotes/${PUSH_REMOTE}/${branch}`)).code === 0) remoteTip = `${PUSH_REMOTE}/${branch}`;
+		if (remoteTip && own.base) throw new Error(`${branch} already exists on ${PUSH_REMOTE}: leave out base to continue it`);
 	}
+	const base = own?.base ?? remoteTip ?? (await gitOut(repo, "symbolic-ref", "--short", "HEAD"));
 	const snapshot = await mainSnapshot(repo);
 	const start = await gitOut(repo, "rev-parse", base);
 	const provided = await provider()?.create(repo, branch, base);
