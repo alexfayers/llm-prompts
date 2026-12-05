@@ -20,7 +20,7 @@
 | src/llm\_prompts/benchmark/cell/prepare.py                               |      119 |        4 |     97% |     82-85 |
 | src/llm\_prompts/benchmark/cell/shared.py                                |       94 |        5 |     95% |64-65, 128-130 |
 | src/llm\_prompts/benchmark/cell/variants.py                              |      273 |       14 |     95% |63-64, 177, 203-204, 233, 387-388, 432, 469-472, 474 |
-| src/llm\_prompts/benchmark/command.py                                    |      240 |        1 |     99% |        96 |
+| src/llm\_prompts/benchmark/command.py                                    |      236 |        1 |     99% |        89 |
 | src/llm\_prompts/benchmark/fail\_fast.py                                 |       54 |        0 |    100% |           |
 | src/llm\_prompts/benchmark/guard/\_\_init\_\_.py                         |        0 |        0 |    100% |           |
 | src/llm\_prompts/benchmark/guard/claude.py                               |       26 |        1 |     96% |        64 |
@@ -63,7 +63,7 @@
 | src/llm\_prompts/guards/\_\_init\_\_.py                                  |        0 |        0 |    100% |           |
 | src/llm\_prompts/guards/artifact\_text.py                                |       69 |        2 |     97% |     73-74 |
 | src/llm\_prompts/guards/commit\_guard.py                                 |      630 |       10 |     98% |334, 419, 597, 895, 942, 1045, 1094, 1105, 1258, 1294 |
-| src/llm\_prompts/guards/full\_read.py                                    |      127 |        4 |     97% |151-152, 196, 215 |
+| src/llm\_prompts/guards/full\_read.py                                    |      127 |        4 |     97% |152-153, 197, 216 |
 | src/llm\_prompts/guards/gate.py                                          |        5 |        0 |    100% |           |
 | src/llm\_prompts/guards/options.py                                       |       37 |        1 |     97% |        37 |
 | src/llm\_prompts/guards/quality\_eslint.py                               |       24 |        2 |     92% |     38-39 |
@@ -72,7 +72,7 @@
 | src/llm\_prompts/guards/quality\_limits.py                               |       84 |        2 |     98% |  133, 170 |
 | src/llm\_prompts/guards/quality\_notes.py                                |       21 |        2 |     90% |    24, 45 |
 | src/llm\_prompts/guards/quality\_ruff.py                                 |       60 |        3 |     95% | 46-47, 73 |
-| src/llm\_prompts/guards/quality\_scope.py                                |       36 |        2 |     94% |     25-26 |
+| src/llm\_prompts/guards/quality\_scope.py                                |       36 |        2 |     94% |     24-25 |
 | src/llm\_prompts/guards/receipts.py                                      |      118 |        5 |     96% |76, 84, 98, 177-178 |
 | src/llm\_prompts/guards/review\_limit.py                                 |       79 |        8 |     90% |52-53, 111-112, 142, 180, 188-189 |
 | src/llm\_prompts/guards/shell\_rules.py                                  |      131 |        5 |     96% |125, 181, 191-192, 230 |
@@ -105,7 +105,7 @@
 | src/llm\_prompts/render\_template.py                                     |      207 |       14 |     93% |153, 513-514, 523-540, 552-556, 560 |
 | src/llm\_prompts/repos.py                                                |       17 |        0 |    100% |           |
 | src/llm\_prompts/services.py                                             |       13 |        0 |    100% |           |
-| src/llm\_prompts/settings.py                                             |       81 |        0 |    100% |           |
+| src/llm\_prompts/settings.py                                             |       85 |        0 |    100% |           |
 | src/llm\_prompts/settings\_app.py                                        |      592 |       39 |     93% |83, 95, 119, 137, 166, 194, 226, 231-232, 262, 266, 281-284, 294-295, 543-545, 613, 669, 737, 770, 777-778, 790, 798, 801, 815, 837-841, 845, 848, 871, 881-882 |
 | src/llm\_prompts/setup.py                                                |      580 |       22 |     96% |201, 326, 329, 350-351, 397-398, 642-643, 787-788, 918-919, 944-945, 1164-1167, 1218-1219, 1223 |
 | src/llm\_prompts/size\_guard.py                                          |      484 |       10 |     98% |468-469, 692-694, 729, 751, 755-757 |
@@ -192,6 +192,7 @@
 | tests/test\_github\_api.py                                               |      165 |        0 |    100% |           |
 | tests/test\_handoff\_block.py                                            |       14 |        0 |    100% |           |
 | tests/test\_home.py                                                      |       68 |        0 |    100% |           |
+| tests/test\_hook\_imports.py                                             |       10 |        0 |    100% |           |
 | tests/test\_hooks.py                                                     |     1003 |        0 |    100% |           |
 | tests/test\_inspect\_range\_script.py                                    |       89 |        0 |    100% |           |
 | tests/test\_install.py                                                   |     1830 |        0 |    100% |           |
@@ -257,7 +258,7 @@
 | tests/watch/test\_runner.py                                              |      120 |        0 |    100% |           |
 | tests/watch/test\_watch\_cli.py                                          |       57 |        0 |    100% |           |
 | tests/worker\_share.py                                                   |       54 |        1 |     98% |        21 |
-| **TOTAL**                                                                | **46367** |  **836** | **98%** |           |
+| **TOTAL**                                                                | **46377** |  **836** | **98%** |           |
 
 
 ## Setup coverage badge
