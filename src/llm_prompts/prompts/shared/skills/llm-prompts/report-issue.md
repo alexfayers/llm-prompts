@@ -21,5 +21,4 @@ Feature requests and ideas: `{{SKILL_DIR}}/request.md`.
 
 {% set ISSUE_TYPE = "Bug" %}
 {% set ISSUE_LABEL = "bug" %}
-{% set STATUS_NOTE = "Set `Todo` when picked for now, else `Backlog`." %}
 {% include "shared/includes/issue-open.md" %}

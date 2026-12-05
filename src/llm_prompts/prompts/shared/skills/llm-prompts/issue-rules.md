@@ -1,10 +1,10 @@
 # Issue rules
 
-Used by `{{SKILL_DIR}}/report-issue.md` and `{{SKILL_DIR}}/request.md`, and by anything else that files or works an issue.
+Used by `report-issue.md`, `request.md` and anything else that files or works an issue.
 
 ## Content
 
-- An issue MUST hold everything anyone needs to pick it up and finish it, without asking. A design-needed issue MUST state the core idea so someone can design it.
+- An issue MUST hold everything anyone needs to pick it up and finish it, without asking. A design-needed issue MUST state the core idea to design from.
 - MUST keep it short and leave out the obvious.
 - MUST end with `## Success criteria`: checkable bullets that say when it is done.
 - MUST link related issues as `#<n>` in the body.
@@ -25,16 +25,14 @@ Numeric id: `gh api repos/<owner>/<repo>/issues/<n> --jq .id`. Node id: the same
 
 - Org-owned repos only. Org fields:
   `gh api graphql -f query='{organization(login:"<owner>"){issueFields(first:20){nodes{... on IssueFieldSingleSelect{id name options{id name}} ... on IssueFieldDate{id name}}}}}'`.
-- Set a single-select field with `-f i=<node id> -f f=<field id> -f o=<option id>` added to
-  `gh api graphql -f query='mutation($i:ID!,$f:ID!,$o:ID!){setIssueFieldValue(input:{issueId:$i,issueFields:[{fieldId:$f,singleSelectOptionId:$o}]}){clientMutationId}}'`.
-- Set a date field with `-f i=<node id> -f f=<field id> -f d=YYYY-MM-DD` added to
-  `gh api graphql -f query='mutation($i:ID!,$f:ID!,$d:String!){setIssueFieldValue(input:{issueId:$i,issueFields:[{fieldId:$f,dateValue:$d}]}){clientMutationId}}'`.
+- Set one: `gh api graphql -f i=<node id> -f f=<field id> -f query='mutation($i:ID!,$f:ID!){setIssueFieldValue(input:{issueId:$i,issueFields:[{fieldId:$f,<V>}]}){clientMutationId}}'`,
+  with `<V>` as `singleSelectOptionId:"<option id>"` or `dateValue:"YYYY-MM-DD"`.
 - Where the org has `Priority` and `Effort` fields, MUST set both on each new issue. MUST set `Start date` when work starts, and `Target date` only where the date is known.
 
 ## Status
 
 - Status ids: `gh api graphql -f query='{repository(owner:"<owner>",name:"<repo>"){planningStatuses(first:20){nodes{id name}}}}'`.
 - Set it: `gh api graphql -f query='mutation($i:ID!,$s:ID!){setIssueStatus(input:{issueId:$i,statusId:$s}){issue{status{name}}}}' -f i=<node id> -f s=<status id>`.
-- The mutation cannot clear a status, so MUST set a real one.
-- MUST set `Backlog` on a new idea or parked work, and `Todo` on an issue picked for now.
+- MUST set a real status: the mutation cannot clear one.
+- MUST set `Todo` on an issue picked for now, else `Backlog` (a new idea or parked work).
 - MUST set `In progress` when work on it starts, `Done` when it closes as completed, and `Not planned` when it closes as dropped.
