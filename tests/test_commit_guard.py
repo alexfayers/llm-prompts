@@ -965,7 +965,9 @@ class TestCommitGuard:
         subprocess.run([*git, "commit", "-qam", "work"], check=True)
         for command in ("git push", "gh pr create --fill"):
             blocked = hook("PreShell", command=command)
-            assert blocked is not None and "pr-review" in (blocked.block or "")
+            assert f"run {command[:12]} in a later call" in str(
+                blocked and blocked.block
+            )
         _reviewed(repo, "clean")
         assert hook("PreShell", command="git push") is not None
 

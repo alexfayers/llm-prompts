@@ -153,7 +153,7 @@ def reviewed(toplevel: Path, rev: str = "HEAD") -> bool:
 
 def review_block(action: str) -> str:
     """Return the block for an action on a diff without a clean review."""
-    return f"MUST run the pr-review skill on the current diff before {action}. It needs both receipts: filter_findings.py --scope, then filter_findings.py printing []. A change to the diff voids them. Ask the user if the loop stopped without CLEAN."
+    return f"MUST run the pr-review skill on the current diff before {action}. It needs both receipts: filter_findings.py --scope, then filter_findings.py printing []. A change to the diff voids them. A receipt from a call that runs alongside this one does not count yet: run {action} in a later call. Ask the user if the loop stopped without CLEAN."
 
 
 def _key(toplevel: Path, command: str) -> str:
