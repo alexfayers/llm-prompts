@@ -21,6 +21,7 @@ import type { ForkLimits } from "./cap.ts";
 import { RpcChild, type Turn, type UiAnswer, type UiRequest } from "./runner.ts";
 import { retainSession } from "./usage-sessions.ts";
 import { branchOf } from "./branch.ts";
+import { installedValue } from "./installed.ts";
 
 const holdsCall = (entry: SessionEntry, toolCallId: string) =>
 	entry.type === "message" && entry.message.role === "assistant" && entry.message.content.some((block) => block.type === "toolCall" && block.id === toolCallId);
@@ -161,10 +162,7 @@ export const maxLive = (agentDir = getAgentDir()) => installedLimit("maxLive", D
 export const maxWork = (agentDir = getAgentDir()) => installedLimit("maxWork", DEFAULT_MAX_WORK, agentDir);
 
 function installedLimit(key: string, fallback: number, agentDir: string): number {
-	let limit: unknown;
-	try {
-		limit = JSON.parse(fs.readFileSync(path.join(agentDir, "pi-context", "forks.json"), "utf8"))[key];
-	} catch {}
+	const limit = installedValue(key, agentDir);
 	return Number.isInteger(limit) && (limit as number) > 0 ? (limit as number) : fallback;
 }
 

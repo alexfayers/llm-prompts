@@ -10,6 +10,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { Type } from "typebox";
 import { maxWork } from "./pi-context/fork.ts";
 import { panel } from "./pi-context/panel.ts";
+import { forkRegistry } from "./pi-context/registry.ts";
 
 const WIDGET_KEY = "work";
 const PICKUP_TYPE = "work-pickup";
@@ -82,6 +83,13 @@ function endedWork({ cwd, sessionManager }: Session): (WorkFile & { file: string
 		.filter(({ pid, rows }) => (pid === process.pid || !alive(pid)) && rows.some((row) => row.status !== "done"));
 }
 
+type Fork = { name: string; task: string; endedAt?: number };
+const mentions = (fork: Fork, key: string) => new RegExp(`(?<![\\w.-])${key.replace(/[.]/g, "\\.")}(?![\\w-]|\\.\\w)`).test(fork.task);
+
+/** The forks working an ask: one named after it, else one whose task names it while no ask bears the fork's name. */
+export const ownForks = <T extends Fork>(row: WorkRow, rows: WorkRow[], forks: T[]): T[] =>
+	forks.filter((fork) => fork.name === row.key || (!rows.some((other) => other.key === fork.name) && mentions(fork, row.key)));
+
 const keysOf = (rows: WorkRow[], status: Status) => rows.filter((row) => row.status === status).map((row) => row.key);
 const active = (rows: WorkRow[]) => keysOf(rows, "doing").length;
 
@@ -98,7 +106,8 @@ export function workNote(ctx: Session): string {
 	const rows = sessionWork(ctx);
 	if (!rows.some((row) => row.status !== "done")) return "";
 	const queued = keysOf(rows, "queued");
-	return `[work: ${active(rows)}/${maxWork()}${queued.length ? ` | queued: ${queued.join(", ")}` : ""}]`;
+	const stale = staleNote(ctx);
+	return `[work: ${active(rows)}/${maxWork()}${queued.length ? ` | queued: ${queued.join(", ")}` : ""}${stale ? ` | stale: ${stale}` : ""}]`;
 }
 
 function refresh(ctx: Session & Pick<ExtensionContext, "hasUI" | "ui">): void {
@@ -126,8 +135,41 @@ function pickup(ctx: Session): string | undefined {
 	return `Open work of ended sessions: ${groups}. MUST adopt each with \`work start\` or end it with \`work done\` or \`work drop\`, then start queued asks while a slot is free.`;
 }
 
+const PROCESS_LIST_CHANNEL = "processes:request:list";
+const LIVE_PROCESS = new Set(["running", "terminating", "terminate_timeout"]);
+let events: ExtensionAPI["events"] | undefined;
+
+/** The live background processes, as fork-like entries whose task is their command. Empty where no process extension answers. */
+function liveProcesses(): (Fork & { state: string })[] {
+	const list: { name: string; command: string; status: string }[] = [];
+	try {
+		events?.emit(PROCESS_LIST_CHANNEL, { reply: (result: typeof list) => list.push(...result) });
+	} catch {}
+	return list.filter(({ status }) => LIVE_PROCESS.has(status)).map(({ name, command }) => ({ name, task: `${name} ${command}`, state: "running" }));
+}
+
+/** The asks of this session whose status no longer fits their forks: a doing ask whose forks all finished (or, with `unstaffed`, that has no live fork or process), and a waiting ask with a fork that finished since it waited. */
+function staleAsks(ctx: Session, unstaffed = false): { key: string; reason: string }[] {
+	const rows = sessionWork(ctx);
+	const runs = forkRegistry();
+	const processes = liveProcesses();
+	const live = new Set<Fork>([...(runs?.live() ?? []), ...processes]);
+	return rows.flatMap((row) => {
+		const own = ownForks(row, rows, [...(runs?.all() ?? []), ...processes]);
+		if (row.status === "doing" && !own.some((fork) => live.has(fork)) && (own.length || unstaffed)) return [{ key: row.key, reason: own.length ? "its forks finished" : "no live fork or process on it" }];
+		if (row.status === "waiting" && own.some((fork) => !live.has(fork) && (fork.endedAt ?? 0) > row.at)) return [{ key: row.key, reason: "a fork finished since it waited" }];
+		return [];
+	});
+}
+
+const staleNote = (ctx: Session, unstaffed = false) =>
+	staleAsks(ctx, unstaffed)
+		.map(({ key, reason }) => `${key} (${reason})`)
+		.join(", ");
+
 export default function (pi: ExtensionAPI) {
 	if (process.env.PI_CONTEXT_CHILD) return;
+	events = pi.events;
 	let offered = false;
 
 	pi.on("session_start", (_event, ctx) => {
@@ -136,9 +178,9 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	pi.on("before_agent_start", (_event, ctx) => {
-		if (offered) return undefined;
+		const stale = staleNote(ctx, true);
+		const content = [offered ? undefined : pickup(ctx), stale && `Stale asks, MUST update each with \`work wait\`, \`work done\`, \`work drop\` or a new fork: ${stale}`].filter(Boolean).join("\n");
 		offered = true;
-		const content = pickup(ctx);
 		if (content) return { message: { customType: PICKUP_TYPE, content, display: false } };
 	});
 
@@ -159,7 +201,8 @@ export default function (pi: ExtensionAPI) {
 			const cap = maxWork();
 			const reply = (text: string) => {
 				refresh(ctx);
-				return { content: [{ type: "text" as const, text }], details: {} };
+				const stale = staleNote(ctx);
+				return { content: [{ type: "text" as const, text: stale ? `${text}\nStale asks, MUST update each with \`work wait\`, \`work done\`, \`work drop\` or a new fork: ${stale}` : text }], details: {} };
 			};
 			if (params.action === "list") return reply(rows.map((row) => `${row.status} ${row.key}: ${row.text}`).join("\n") || "no asks");
 			const key = params.key ?? "";

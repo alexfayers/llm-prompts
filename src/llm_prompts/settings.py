@@ -89,6 +89,13 @@ SETTINGS = (
         rendered=True,
     ),
     Setting(
+        "maintenance",
+        "enabled",
+        False,
+        "Turn on maintenance mode for the lead of every session: handle every PR watch, run retrospectives and look for improvements to the agent setup.",
+        rendered=True,
+    ),
+    Setting(
         "pi",
         "claude_plugin_skills",
         True,

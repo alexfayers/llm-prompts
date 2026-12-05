@@ -20,7 +20,7 @@ async function load({ git = { stdout: GIT, code: 0 }, asks = [] as string[] } = 
 
 const withForks = async (forks: object[], run: () => Promise<unknown>) => {
 	const registry = Symbol.for("pi-context.registry");
-	(globalThis as any)[registry] = { live: () => forks };
+	(globalThis as any)[registry] = { live: () => forks, all: () => forks };
 	try {
 		await run();
 	} finally {
