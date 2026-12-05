@@ -33,7 +33,7 @@ Each extension file starts with a header that says what it does and lists its co
 - `work` (a work ask key) links a fork to the ask it staffs. While a linked fork is live, the `work` tool counts that ask as staffed. A fork without `work` counts for the ask named after it, or the ask its task names. The `[work: ...]` note in fork results lists each doing ask with no live fork as stale. `fork_resume` with a task takes `work` too.
 - `fork_resume`, `fork_steer` and `fork_cancel` continue, message or stop a fork. `fork_resume` with a task and `role: "writer"` turns a finished reader into a writer on its own session, in a new worktree.
 - After a reload, a restart (such as `pi --session <file>`) or a crash of the same session, main and each team resume their lost forks by themselves, unless another pi process still runs them. A fork that 3 resumes in a row leave without a reply is reported lost instead. A message `fork_steer` sends before a fork starts waits in the session, so it reaches the fork after a reload.
-- `max_live` under `[forks]` in `config.toml` caps how many forks run at once in a session, counting the forks of its teams. The rest queue.
+- `max_live` under `[forks]` in `config.toml` caps how many forks run at once in a session, counting the forks of its teams. The rest queue. A queued fork whose prompt cache expires soonest starts first, and cold forks start last.
 - A team needs a `max_live` of 2 or more. Teams hold at most `max_live` - 1 slots, and each team member counts toward `max_live`.
 - `--orchestrate` lets the main session only plan and delegate.
 

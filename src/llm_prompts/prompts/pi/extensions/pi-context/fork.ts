@@ -16,7 +16,7 @@ import { describeMain, LEAD_PREFIX_FILE, narrowBridge, readBridgeConfig, serveBr
 import { createWorktree, dropIfClean, gitOut, land, restoreWorktree, resumeWorktree, type Event, type Landing, type Worktree } from "./merge.ts";
 import { checkReadMcp, COLD_CARD, declaredRole, delegateRulesFile, expandHome, forwardCall, isTeam, readHandshake, readOnlyMcp, ROLES, withReadMcp, WRITER_RULES, type ReadMcp, type Role } from "./roles.ts";
 import { findModel, tokens } from "./live-view.ts";
-import { autoResumes, cacheLeftMs, cacheRetentionOf, cacheText, canResume, FINISHED, isLive, mainToolsContext, MEMBERS_FILE, recordMainTools, registryOf, runsElsewhere, sessionFileOf, type ForkMode, type Registry, type Run, type RunState } from "./registry.ts";
+import { autoResumes, cacheLeftMs, cacheRetentionOf, cacheText, canResume, FINISHED, isLive, mainToolsContext, MEMBERS_FILE, recordMainTools, registryOf, runsElsewhere, sessionFileOf, slotDeadline, type ForkMode, type Registry, type Run, type RunState } from "./registry.ts";
 import type { ForkLimits } from "./cap.ts";
 import { RpcChild, type Turn, type UiAnswer, type UiRequest } from "./runner.ts";
 import { retainSession } from "./usage-sessions.ts";
@@ -694,7 +694,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 			fs.writeFileSync(path.join(run.files, QUEUED_ENTRIES), JSON.stringify(delegate.entries ?? []), { mode: 0o600 });
 			registry.update(runId, { files: run.files, queued: { message: delegate.message, resume: Boolean(delegate.resume), mode: run.mode } });
 		}
-		const running = slots.run(() => (registry.get(runId)?.queued && (registry.update(runId, { queued: undefined, startedAt: Date.now() }), fs.rmSync(path.join(run.files, QUEUED_ENTRIES), { force: true })), runDelegate(pi, ctx, { role: run.role, mode: run.mode, name, ...delegate, signal: runSignal, command, runId, model: run.model, mcp, forward, worktree: tree?.path ?? (run.role.writes ? (run.target ?? homeOf(ctx)) : undefined), repo: tree?.repo, cwd: run.target, files: run.files, keep: () => registry.get(runId)?.state === "lost", continuable: true, onChild: (child) => background.attach(runId, child), onWarmup: (waiting) => background.view?.note(runId, waiting ? "waiting for cache" : undefined), onTurn })), runSignal, run.role.name === "team");
+		const running = slots.run(() => (registry.get(runId)?.queued && (registry.update(runId, { queued: undefined, startedAt: Date.now() }), fs.rmSync(path.join(run.files, QUEUED_ENTRIES), { force: true })), runDelegate(pi, ctx, { role: run.role, mode: run.mode, name, ...delegate, signal: runSignal, command, runId, model: run.model, mcp, forward, worktree: tree?.path ?? (run.role.writes ? (run.target ?? homeOf(ctx)) : undefined), repo: tree?.repo, cwd: run.target, files: run.files, keep: () => registry.get(runId)?.state === "lost", continuable: true, onChild: (child) => background.attach(runId, child), onWarmup: (waiting) => background.view?.note(runId, waiting ? "waiting for cache" : undefined), onTurn })), runSignal, run.role.name === "team", slotDeadline(registry.get(runId), run.mode, registry.all()));
 		background.follow(runId, running);
 		const onEnd = async (turn: Awaited<typeof running>) => {
 			const current = registry.get(runId);

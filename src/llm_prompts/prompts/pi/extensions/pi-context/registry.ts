@@ -86,7 +86,22 @@ export const FINISHED: RunState[] = ["done", "found-it", "blocked", "failed"];
 export const cacheRetentionOf = (role: string): string | undefined => (role === "team" ? process.env.PI_CACHE_RETENTION : "short");
 
 /** The milliseconds a finished run's prompt cache has left, 0 once expired, or undefined without a recorded request. */
-export const cacheLeftMs = (run: Run, now = Date.now()): number | undefined => (run.lastRequestAt === undefined ? undefined : Math.max(0, run.lastRequestAt + cacheLifetimeMs(run.cacheRetention ?? cacheRetentionOf(run.role)) - now));
+export const cacheLeftMs = (run: Run, now = Date.now()): number | undefined => {
+	const deadline = cacheDeadline(run);
+	return deadline === undefined ? undefined : Math.max(0, deadline - now);
+};
+
+/** When a run's prompt cache expires, or undefined without a recorded request. */
+export const cacheDeadline = (run: Run): number | undefined => (run.lastRequestAt === undefined ? undefined : run.lastRequestAt + cacheLifetimeMs(run.cacheRetention ?? cacheRetentionOf(run.role)));
+
+/** When the cache a fork in `mode` starts from expires, so it must leave the slot queue by then: main's cache from now for a warm fork, its source's for a from-fork, its own for a resume. Cold forks, stub builds and teams start from no cache, and a cache that already expired gives no deadline. */
+export const slotDeadline = (run: Run | undefined, mode: ForkMode, runs: Run[], now = Date.now()): number | undefined => {
+	if (!run || run.stub || run.role === "team") return undefined;
+	if (mode === "warm") return now + cacheLifetimeMs();
+	const source = runs.filter((candidate) => candidate.name === run.from && candidate.id !== run.id).at(-1);
+	const deadline = mode === "from" ? source && cacheDeadline(source) : mode === "resume" ? cacheDeadline(run) : undefined;
+	return deadline !== undefined && deadline > now ? deadline : undefined;
+};
 
 export const cacheText = (left: number): string => (left > 0 ? `cache ${Math.ceil(left / 60_000)}m` : "cache expired");
 
