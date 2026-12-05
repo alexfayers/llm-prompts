@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from llm_prompts.install import _targets_agent
-from llm_prompts.render_template import (
+from llm_prompts.render.template import (
     load_vars,
     parse_frontmatter,
     substitute_variables,

@@ -6,7 +6,7 @@ import json
 import subprocess
 from pathlib import Path
 
-from ..settings import configured
+from ..config.settings import configured
 from .quality_files import changed_files
 
 SUFFIXES = (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts")

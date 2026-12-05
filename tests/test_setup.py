@@ -15,8 +15,8 @@ from unittest.mock import MagicMock
 import pytest
 from conftest import FakeSubprocess
 
-from llm_prompts import setup
-from llm_prompts.exit_reason import Reason
+from llm_prompts.common.exit_reason import Reason
+from llm_prompts.tools import setup
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
 _REAL_RUN = subprocess.run
@@ -234,7 +234,7 @@ class TestUvCommands:
     def test_setup_without_uv_exits_with_message(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        monkeypatch.setattr("llm_prompts.setup.shutil.which", lambda name: None)
+        monkeypatch.setattr("llm_prompts.tools.setup.shutil.which", lambda name: None)
 
         with pytest.raises(SystemExit):
             setup._require_uv()

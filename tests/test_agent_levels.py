@@ -6,7 +6,7 @@ from unittest.mock import patch
 import pytest
 
 from llm_prompts.install import main as install_main
-from llm_prompts.render_template import parse_frontmatter
+from llm_prompts.render.template import parse_frontmatter
 
 
 @pytest.mark.usefixtures("core_tree")

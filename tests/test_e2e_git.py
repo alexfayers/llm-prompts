@@ -14,7 +14,10 @@ from typing import Any, Literal
 
 import pytest
 
-from llm_prompts import cli, main_sync, plugins, remedies, setup
+from llm_prompts import cli
+from llm_prompts.git import main_sync
+from llm_prompts.hooks import remedies
+from llm_prompts.tools import plugins, setup
 
 _SCRIPT = (
     Path(__file__).parent.parent

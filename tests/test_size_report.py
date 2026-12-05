@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from llm_prompts import size_report
-from llm_prompts.size_guard import CHECKED_TARGETS, Artifact, CheckResult
-from llm_prompts.size_limits import (
+from llm_prompts.size import report as size_report
+from llm_prompts.size.guard import CHECKED_TARGETS, Artifact, CheckResult
+from llm_prompts.size.limits import (
     ALWAYS_AGENT_FRONTMATTER_BYTES,
     ALWAYS_RULE_BYTES,
     ALWAYS_SKILL_FRONTMATTER_BYTES,
@@ -28,7 +28,7 @@ from llm_prompts.size_limits import (
     RULE_LINES,
     START_BYTES,
 )
-from llm_prompts.size_report import Row, build_report, compare, render_markdown
+from llm_prompts.size.report import Row, build_report, compare, render_markdown
 
 BASE_ROOT = Path("/base/prompts")
 HEAD_ROOT = Path("/head/prompts")

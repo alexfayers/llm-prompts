@@ -15,8 +15,9 @@ from unittest.mock import MagicMock, patch
 import pytest
 from conftest import FakeSubprocess, run_capturing_exit, spooled_events
 
-from llm_prompts import auto_update, cli, plugins
-from llm_prompts.main_sync import point_upstream
+from llm_prompts import cli
+from llm_prompts.git.main_sync import point_upstream
+from llm_prompts.tools import auto_update, plugins
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -148,12 +149,13 @@ def _update(*args: str) -> tuple[int | str | None, str]:
     with (
         patch("sys.argv", ["llm-prompts", "update", *args]),
         patch(
-            "llm_prompts.manifest.read_manifest", return_value={"kiro": {"files": []}}
+            "llm_prompts.render.manifest.read_manifest",
+            return_value={"kiro": {"files": []}},
         ),
-        patch("llm_prompts.setup.detect_stale_local_tools", return_value=set()),
-        patch("llm_prompts.setup.run_setup", return_value=False),
+        patch("llm_prompts.tools.setup.detect_stale_local_tools", return_value=set()),
+        patch("llm_prompts.tools.setup.run_setup", return_value=False),
         patch("llm_prompts.install.main", return_value=frozenset()),
-        patch("llm_prompts.plugins.pull_plugin_sources", return_value={}),
+        patch("llm_prompts.tools.plugins.pull_plugin_sources", return_value={}),
         redirect_stdout(output),
         redirect_stderr(output),
     ):
@@ -634,7 +636,7 @@ def test_the_update_runs_through_a_script_that_can_restart_itself(
 
 
 _CHILD_TAKES_LOCK = (
-    "from llm_prompts import auto_update\n"
+    "from llm_prompts.tools import auto_update\n"
     "from pathlib import Path\n"
     "import sys\n"
     "auto_update.state_dir = lambda: Path(sys.argv[1])\n"
@@ -687,9 +689,9 @@ def test_install_hands_the_lock_to_its_no_update_child(
     child.chmod(0o755)
     monkeypatch.setattr(sys, "argv", [str(child), "install", "pi"])
     with (
-        patch("llm_prompts.setup.config_path") as config_path,
-        patch("llm_prompts.setup.detect_stale_local_tools", return_value=set()),
-        patch("llm_prompts.setup.run_setup", return_value=False),
+        patch("llm_prompts.tools.setup.config_path") as config_path,
+        patch("llm_prompts.tools.setup.detect_stale_local_tools", return_value=set()),
+        patch("llm_prompts.tools.setup.run_setup", return_value=False),
     ):
         config_path.return_value.exists.return_value = True
         assert run_capturing_exit(cli.main) == 0

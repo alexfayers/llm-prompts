@@ -15,8 +15,9 @@ from pathlib import Path
 import pytest
 from conftest import FakeSubprocess
 
-from llm_prompts import clones, main_sync, repos, setup
-from llm_prompts.exit_reason import ExitReason
+from llm_prompts.common.exit_reason import ExitReason
+from llm_prompts.git import main_sync
+from llm_prompts.tools import clones, repos, setup
 
 pytestmark = pytest.mark.usefixtures("real_clone_migration")
 

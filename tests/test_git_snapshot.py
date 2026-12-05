@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from llm_prompts.git_snapshot import Snapshot, read_diffs, read_refs
+from llm_prompts.git.snapshot import Snapshot, read_diffs, read_refs
 
 pytestmark = pytest.mark.real_io
 

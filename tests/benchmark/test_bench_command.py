@@ -15,7 +15,6 @@ from conftest import FakeSubprocess, run_capturing_exit
 
 from benchmark.conftest import BenchDirs, FakeAgent, FakeSandbox, pi_settings_path
 from benchmark.traces import make_trace
-from llm_prompts import setup
 from llm_prompts.benchmark import command, paths, scheduler
 from llm_prompts.benchmark.agents import DEFAULT_MODELS
 from llm_prompts.benchmark.agents.adapter import VariantBuildError
@@ -25,6 +24,7 @@ from llm_prompts.benchmark.command import RunOptions
 from llm_prompts.benchmark.runner import process
 from llm_prompts.benchmark.types import PreparedCell, Tokens, ToolCall, Variant
 from llm_prompts.cli import main
+from llm_prompts.tools import setup
 
 pytestmark = pytest.mark.usefixtures(
     "live_home", "fake_memory", "bench_dirs", "fake_subprocess"

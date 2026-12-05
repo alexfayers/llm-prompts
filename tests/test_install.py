@@ -19,7 +19,7 @@ import pytest
 from conftest import FakeSubprocess, run_capturing_exit
 
 from llm_prompts.cli import PARTIAL_UPDATE_EXIT
-from llm_prompts.console import log
+from llm_prompts.common.console import log
 from llm_prompts.home import config_dir, set_root
 from llm_prompts.install import (
     _GATING_FRONTMATTER_KEYS,
@@ -57,8 +57,8 @@ from llm_prompts.install import (
     user_binary,
 )
 from llm_prompts.install import main as install_main
-from llm_prompts.manifest import AgentManifest
-from llm_prompts.render_template import (
+from llm_prompts.render.manifest import AgentManifest
+from llm_prompts.render.template import (
     _read_text,
     env_set,
     render_template,
@@ -66,9 +66,9 @@ from llm_prompts.render_template import (
     split_frontmatter,
     strip_gating_keys,
 )
-from llm_prompts.setup import _running_as_installed_tool
-from llm_prompts.size_guard import Violation
-from llm_prompts.size_limits import AGENT_DESCRIPTION_CHARS, FINALS
+from llm_prompts.size.guard import Violation
+from llm_prompts.size.limits import AGENT_DESCRIPTION_CHARS, FINALS
+from llm_prompts.tools.setup import _running_as_installed_tool
 
 
 def _make_rule(directory: Path, name: str, body: str = "body") -> Path:
@@ -969,7 +969,7 @@ class TestMainValidatesPlugins:
             patch("llm_prompts.install.Path.home", return_value=home),
             patch("llm_prompts.install._discover_overlay_paths", return_value=[]),
             patch(
-                "llm_prompts.plugins._load_plugins",
+                "llm_prompts.tools.plugins._load_plugins",
                 return_value=[{"source": "https://x.git"}],
             ),
             pytest.raises(SystemExit),
@@ -995,7 +995,7 @@ class TestMainValidatesPlugins:
             patch("llm_prompts.install.Path.home", return_value=home),
             patch("llm_prompts.install._discover_overlay_paths", return_value=[]),
             patch(
-                "llm_prompts.plugins._load_plugins",
+                "llm_prompts.tools.plugins._load_plugins",
                 return_value=[
                     {
                         "name": "multi",
@@ -1006,7 +1006,7 @@ class TestMainValidatesPlugins:
                     }
                 ],
             ),
-            patch("llm_prompts.plugins.ensure_cloned", return_value=checkout),
+            patch("llm_prompts.tools.plugins.ensure_cloned", return_value=checkout),
         ):
             install_main(["claude-code"])
 
@@ -1057,7 +1057,7 @@ class TestMainStaleCleanupGate:
     def _install_with_overlay_only_file(
         self, tmp_path: Path, *, trusted: bool
     ) -> tuple[Path, MagicMock]:
-        from llm_prompts.manifest import write_manifest
+        from llm_prompts.render.manifest import write_manifest
 
         home = tmp_path / "home"
         overlay_only = home / ".claude" / "rules" / "overlay-only.md"
@@ -1077,7 +1077,7 @@ class TestMainStaleCleanupGate:
         return overlay_only, mock_log
 
     def test_untrusted_run_keeps_overlay_files_and_warns(self, tmp_path: Path) -> None:
-        from llm_prompts.manifest import read_manifest
+        from llm_prompts.render.manifest import read_manifest
 
         overlay_only, mock_log = self._install_with_overlay_only_file(
             tmp_path, trusted=False
@@ -1101,7 +1101,7 @@ class TestMainStaleCleanupGate:
     def test_rule_now_joined_is_removed_without_summary(
         self, tmp_path: Path, folder: str, listed: bool
     ) -> None:
-        from llm_prompts.manifest import write_manifest
+        from llm_prompts.render.manifest import write_manifest
 
         home = tmp_path / "home"
         legacy = home / ".claude" / folder / "synthetic-rule.md"
@@ -1138,10 +1138,10 @@ class TestMainChangeSummary:
                 return_value=[overlay],
             ),
             patch(
-                "llm_prompts.size_guard._discover_overlay_paths",
+                "llm_prompts.size.guard._discover_overlay_paths",
                 return_value=[overlay],
             ),
-            patch("llm_prompts.plugins._load_plugins", return_value=[]),
+            patch("llm_prompts.tools.plugins._load_plugins", return_value=[]),
             patch("llm_prompts.install._running_as_installed_tool", return_value=True),
             patch("llm_prompts.install.log") as mock_log,
         ):
@@ -1367,7 +1367,7 @@ class TestMainReadCache:
         with (
             patch("llm_prompts.install.Path.home", return_value=home),
             patch("llm_prompts.install._discover_overlay_paths", return_value=[]),
-            patch("llm_prompts.plugins._load_plugins", return_value=[]),
+            patch("llm_prompts.tools.plugins._load_plugins", return_value=[]),
         ):
             install_main(["claude-code"])
 
@@ -1392,7 +1392,7 @@ class TestMainRunsSizeGuard:
     def test_single_violation_does_not_block_other_installs(
         self, tmp_path: Path
     ) -> None:
-        from llm_prompts.size_guard import CheckResult
+        from llm_prompts.size.guard import CheckResult
 
         home = tmp_path / "home"
         home.mkdir()
@@ -1405,15 +1405,15 @@ class TestMainRunsSizeGuard:
         with (
             patch("llm_prompts.install.Path.home", return_value=home),
             patch("llm_prompts.install._discover_overlay_paths", return_value=[]),
-            patch("llm_prompts.size_guard.check", return_value=failing_result),
+            patch("llm_prompts.size.guard.check", return_value=failing_result),
         ):
             install_main(["claude-code"])
 
         assert (home / ".claude" / "skills").exists()
 
     def test_collection_violation_freezes_only_that_agent(self, tmp_path: Path) -> None:
-        from llm_prompts.size_guard import CheckResult, Violation
-        from llm_prompts.size_limits import COLLECTION_BYTES
+        from llm_prompts.size.guard import CheckResult, Violation
+        from llm_prompts.size.limits import COLLECTION_BYTES
 
         home = tmp_path / "home"
         home.mkdir()
@@ -1431,7 +1431,7 @@ class TestMainRunsSizeGuard:
         with (
             patch("llm_prompts.install.Path.home", return_value=home),
             patch("llm_prompts.install._discover_overlay_paths", return_value=[]),
-            patch("llm_prompts.size_guard.check", return_value=failing_result),
+            patch("llm_prompts.size.guard.check", return_value=failing_result),
         ):
             dirs = _get_dirs()
             install_main(["claude-code", "kiro"])
@@ -1440,8 +1440,8 @@ class TestMainRunsSizeGuard:
         assert dirs["kiro"]["rules"].exists()
 
     def test_frozen_agent_logged_at_error_level(self, tmp_path: Path) -> None:
-        from llm_prompts.size_guard import CheckResult, Violation
-        from llm_prompts.size_limits import COLLECTION_BYTES
+        from llm_prompts.size.guard import CheckResult, Violation
+        from llm_prompts.size.limits import COLLECTION_BYTES
 
         home = tmp_path / "home"
         home.mkdir()
@@ -1459,7 +1459,7 @@ class TestMainRunsSizeGuard:
         with (
             patch("llm_prompts.install.Path.home", return_value=home),
             patch("llm_prompts.install._discover_overlay_paths", return_value=[]),
-            patch("llm_prompts.size_guard.check", return_value=failing_result),
+            patch("llm_prompts.size.guard.check", return_value=failing_result),
             patch("llm_prompts.install.log") as mock_log,
         ):
             install_main(["claude-code"])
@@ -1470,8 +1470,8 @@ class TestMainRunsSizeGuard:
         assert any("claude-code" in line for line in logged_error)
 
     def test_frozen_agent_makes_result_truthy(self, tmp_path: Path) -> None:
-        from llm_prompts.size_guard import CheckResult, Violation
-        from llm_prompts.size_limits import COLLECTION_BYTES
+        from llm_prompts.size.guard import CheckResult, Violation
+        from llm_prompts.size.limits import COLLECTION_BYTES
 
         home = tmp_path / "home"
         home.mkdir()
@@ -1489,7 +1489,7 @@ class TestMainRunsSizeGuard:
         with (
             patch("llm_prompts.install.Path.home", return_value=home),
             patch("llm_prompts.install._discover_overlay_paths", return_value=[]),
-            patch("llm_prompts.size_guard.check", return_value=failing_result),
+            patch("llm_prompts.size.guard.check", return_value=failing_result),
         ):
             result = install_main(["claude-code"])
 
@@ -1498,7 +1498,7 @@ class TestMainRunsSizeGuard:
     def test_blocking_violation_report_logged_at_error_level(
         self, tmp_path: Path
     ) -> None:
-        from llm_prompts.size_guard import CheckResult, format_report
+        from llm_prompts.size.guard import CheckResult, format_report
 
         home = tmp_path / "home"
         home.mkdir()
@@ -1509,7 +1509,7 @@ class TestMainRunsSizeGuard:
         with (
             patch("llm_prompts.install.Path.home", return_value=home),
             patch("llm_prompts.install._discover_overlay_paths", return_value=[]),
-            patch("llm_prompts.size_guard.check", return_value=failing_result),
+            patch("llm_prompts.size.guard.check", return_value=failing_result),
             patch("llm_prompts.install.log") as mock_log,
         ):
             install_main(["claude-code"])
@@ -1523,8 +1523,8 @@ class TestMainRunsSizeGuard:
     def test_skipped_skill_logs_directory_name_not_skill_md(
         self, tmp_path: Path
     ) -> None:
-        from llm_prompts.size_guard import CheckResult, Violation
-        from llm_prompts.size_limits import SKILL_BODY_BYTES
+        from llm_prompts.size.guard import CheckResult, Violation
+        from llm_prompts.size.limits import SKILL_BODY_BYTES
 
         home = tmp_path / "home"
         home.mkdir()
@@ -1545,7 +1545,7 @@ class TestMainRunsSizeGuard:
         with (
             patch("llm_prompts.install.Path.home", return_value=home),
             patch("llm_prompts.install._discover_overlay_paths", return_value=[]),
-            patch("llm_prompts.size_guard.check", return_value=failing_result),
+            patch("llm_prompts.size.guard.check", return_value=failing_result),
             patch("llm_prompts.install.log") as mock_log,
         ):
             install_main(["claude-code"])
@@ -1560,7 +1560,7 @@ class TestMainRunsSizeGuard:
     def test_violation_for_one_target_leaves_other_targets_installed(
         self, tmp_path: Path
     ) -> None:
-        from llm_prompts.size_guard import CheckResult, Violation
+        from llm_prompts.size.guard import CheckResult, Violation
 
         home = tmp_path / "home"
         home.mkdir()
@@ -1585,7 +1585,7 @@ class TestMainRunsSizeGuard:
                 "llm_prompts.install._discover_overlay_paths",
                 return_value=[overlay_root],
             ),
-            patch("llm_prompts.size_guard.check", return_value=failing_result),
+            patch("llm_prompts.size.guard.check", return_value=failing_result),
         ):
             dirs = _get_dirs()
             install_main(["claude-code", "kiro"])
@@ -1596,7 +1596,7 @@ class TestMainRunsSizeGuard:
         )
 
     def test_skipped_prompt_logged_and_returned(self, tmp_path: Path) -> None:
-        from llm_prompts.size_guard import CheckResult
+        from llm_prompts.size.guard import CheckResult
 
         home = tmp_path / "home"
         home.mkdir()
@@ -1610,7 +1610,7 @@ class TestMainRunsSizeGuard:
         with (
             patch("llm_prompts.install.Path.home", return_value=home),
             patch("llm_prompts.install._discover_overlay_paths", return_value=[]),
-            patch("llm_prompts.size_guard.check", return_value=failing_result),
+            patch("llm_prompts.size.guard.check", return_value=failing_result),
             patch("llm_prompts.install.log") as mock_log,
         ):
             skipped = install_main(["claude-code"])
@@ -1624,8 +1624,8 @@ class TestMainRunsSizeGuard:
     def test_skipped_prompt_stays_carried_forward_across_repeated_runs(
         self, tmp_path: Path
     ) -> None:
-        from llm_prompts.manifest import read_manifest, write_manifest
-        from llm_prompts.size_guard import CheckResult
+        from llm_prompts.render.manifest import read_manifest, write_manifest
+        from llm_prompts.size.guard import CheckResult
 
         home = tmp_path / "home"
         home.mkdir()
@@ -1646,7 +1646,7 @@ class TestMainRunsSizeGuard:
                 "llm_prompts.install._discover_overlay_paths",
                 return_value=[overlay_root],
             ),
-            patch("llm_prompts.size_guard.check", return_value=failing_result),
+            patch("llm_prompts.size.guard.check", return_value=failing_result),
         ):
             dest = _get_dirs()["claude-code"]["rules"] / "synthetic-carry.md"
             dest.parent.mkdir(parents=True, exist_ok=True)
@@ -1672,7 +1672,7 @@ class TestMainRunsSizeGuard:
     def _install_with_baseline(
         self, tmp_path: Path, violations: list[Violation], baseline: dict[Path, str]
     ) -> tuple[Path, MagicMock]:
-        from llm_prompts.size_guard import CheckResult
+        from llm_prompts.size.guard import CheckResult
 
         home = tmp_path / "home"
         home.mkdir()
@@ -1682,14 +1682,14 @@ class TestMainRunsSizeGuard:
         with (
             patch("llm_prompts.install.Path.home", return_value=home),
             patch("llm_prompts.install._discover_overlay_paths", return_value=[]),
-            patch("llm_prompts.size_guard.check", return_value=failing_result),
+            patch("llm_prompts.size.guard.check", return_value=failing_result),
             patch("llm_prompts.install.log") as mock_log,
         ):
             install_main(["claude-code"], size_baseline=baseline)
         return home, mock_log
 
     def test_violation_in_updated_file_warns_and_installs(self, tmp_path: Path) -> None:
-        from llm_prompts.size_guard import snapshot_sources
+        from llm_prompts.size.guard import snapshot_sources
 
         src = tmp_path / "src"
         src.mkdir()
@@ -1713,7 +1713,7 @@ class TestMainRunsSizeGuard:
     def test_untouched_violation_skips_while_pulled_violation_still_installs(
         self, tmp_path: Path
     ) -> None:
-        from llm_prompts.size_guard import snapshot_sources
+        from llm_prompts.size.guard import snapshot_sources
 
         src = tmp_path / "src"
         src.mkdir()
@@ -1739,8 +1739,8 @@ class TestMainRunsSizeGuard:
     def test_passing_check_logs_parked_state_matching_the_shared_helper(
         self, tmp_path: Path
     ) -> None:
-        from llm_prompts.size_guard import Artifact, CheckResult, parked_state_lines
-        from llm_prompts.size_limits import FINALS, RULE_BYTES
+        from llm_prompts.size.guard import Artifact, CheckResult, parked_state_lines
+        from llm_prompts.size.limits import FINALS, RULE_BYTES
 
         home = tmp_path / "home"
         home.mkdir()
@@ -1760,7 +1760,7 @@ class TestMainRunsSizeGuard:
         with (
             patch("llm_prompts.install.Path.home", return_value=home),
             patch("llm_prompts.install._discover_overlay_paths", return_value=[]),
-            patch("llm_prompts.size_guard.check", return_value=passing_result),
+            patch("llm_prompts.size.guard.check", return_value=passing_result),
             patch("llm_prompts.install.log") as mock_log,
         ):
             install_main(["claude-code"])
@@ -1778,7 +1778,7 @@ class TestMainRunsSizeGuard:
     def test_declaration_error_aborts_before_touching_disk(
         self, tmp_path: Path
     ) -> None:
-        from llm_prompts.size_guard import CheckResult
+        from llm_prompts.size.guard import CheckResult
 
         home = tmp_path / "home"
         home.mkdir()
@@ -1793,7 +1793,7 @@ class TestMainRunsSizeGuard:
         with (
             patch("llm_prompts.install.Path.home", return_value=home),
             patch("llm_prompts.install._discover_overlay_paths", return_value=[]),
-            patch("llm_prompts.size_guard.check", return_value=failing_result),
+            patch("llm_prompts.size.guard.check", return_value=failing_result),
             patch("llm_prompts.install.log") as mock_log,
             pytest.raises(SystemExit),
         ):
@@ -1806,7 +1806,7 @@ class TestMainRunsSizeGuard:
         assert any("unknown metric" in line for line in logged_error)
 
     def test_stale_allowance_logged_without_aborting(self, tmp_path: Path) -> None:
-        from llm_prompts.size_guard import CheckResult
+        from llm_prompts.size.guard import CheckResult
 
         home = tmp_path / "home"
         home.mkdir()
@@ -1820,7 +1820,7 @@ class TestMainRunsSizeGuard:
         with (
             patch("llm_prompts.install.Path.home", return_value=home),
             patch("llm_prompts.install._discover_overlay_paths", return_value=[]),
-            patch("llm_prompts.size_guard.check", return_value=passing_result),
+            patch("llm_prompts.size.guard.check", return_value=passing_result),
             patch("llm_prompts.install.log") as mock_log,
         ):
             install_main(["claude-code"])
@@ -2681,7 +2681,7 @@ class TestSkipFailingPrompt:
 
     def _seed_previous_install(self, home: Path) -> dict[str, Path]:
         """Write a prior install's dest files and manifest for two agents."""
-        from llm_prompts.manifest import write_manifest
+        from llm_prompts.render.manifest import write_manifest
 
         dirs = _get_dirs()
         dest = {
@@ -2719,13 +2719,15 @@ class TestSkipFailingPrompt:
         with (
             patch("sys.argv", ["llm-prompts", "update"]),
             patch("llm_prompts.cli._pull_local_sources", return_value=set()),
-            patch("llm_prompts.setup.detect_stale_local_tools", return_value=set()),
-            patch("llm_prompts.setup.run_setup"),
+            patch(
+                "llm_prompts.tools.setup.detect_stale_local_tools", return_value=set()
+            ),
+            patch("llm_prompts.tools.setup.run_setup"),
             patch("llm_prompts.cli._get_installed_dist", return_value=None),
             patch("llm_prompts.cli._flush_memory_telemetry"),
             patch("llm_prompts.cli._restart_memory_service"),
             patch("llm_prompts.cli._auto_migrate_memory_db"),
-            patch("llm_prompts.plugins.pull_plugin_sources"),
+            patch("llm_prompts.tools.plugins.pull_plugin_sources"),
         ):
             return run_capturing_exit(cli_main)
 
@@ -2821,7 +2823,7 @@ class TestMainOnly:
         }
 
     def _seed(self, env: dict[str, Path], extra_files: list[str] | None = None) -> None:
-        from llm_prompts.manifest import write_manifest
+        from llm_prompts.render.manifest import write_manifest
 
         for key in ("edited_dest", "other_dest"):
             env[key].parent.mkdir(parents=True, exist_ok=True)
@@ -2839,7 +2841,7 @@ class TestMainOnly:
                 return_value=[env["overlay"]],
             ),
             patch(
-                "llm_prompts.size_guard._discover_overlay_paths",
+                "llm_prompts.size.guard._discover_overlay_paths",
                 return_value=[env["overlay"]],
             ),
         ):
@@ -2848,7 +2850,7 @@ class TestMainOnly:
     def test_rewrites_only_the_edited_rule_and_keeps_the_manifest(
         self, tmp_path: Path
     ) -> None:
-        from llm_prompts.manifest import read_manifest
+        from llm_prompts.render.manifest import read_manifest
 
         env = self._env(tmp_path)
         orphan = env["other_dest"].parent / "orphan.md"
@@ -2871,7 +2873,7 @@ class TestMainOnly:
     def test_failing_size_check_returns_true_and_leaves_dest_unchanged(
         self, tmp_path: Path
     ) -> None:
-        from llm_prompts.size_guard import CheckResult
+        from llm_prompts.size.guard import CheckResult
 
         env = self._env(tmp_path)
         self._seed(env)
@@ -2882,7 +2884,7 @@ class TestMainOnly:
             report="Prompt-size guard failed:\n  [rule_bytes] edited.md ...",
         )
 
-        with patch("llm_prompts.size_guard.check_source", return_value=failing):
+        with patch("llm_prompts.size.guard.check_source", return_value=failing):
             result = self._run(env)
 
         assert result == "size_guard_failed"
@@ -2896,9 +2898,9 @@ class TestPartialSource:
         with (
             patch("llm_prompts.install.Path.home", return_value=tmp_path / "home"),
             patch("llm_prompts.cli._get_root_dir", return_value=root),
-            patch("llm_prompts.size_guard._own_root_dir", return_value=root),
+            patch("llm_prompts.size.guard._own_root_dir", return_value=root),
             patch("llm_prompts.install._discover_overlay_paths", return_value=[]),
-            patch("llm_prompts.size_guard._discover_overlay_paths", return_value=[]),
+            patch("llm_prompts.size.guard._discover_overlay_paths", return_value=[]),
         ):
             yield root
 
@@ -2916,7 +2918,7 @@ class TestPartialSource:
     def test_maps_a_manifest_destination_file_to_its_source(
         self, root: Path, tmp_path: Path
     ) -> None:
-        from llm_prompts.manifest import write_manifest
+        from llm_prompts.render.manifest import write_manifest
 
         dest = tmp_path / "home" / ".claude" / "rules" / "foo.md"
         write_manifest("claude-code", [str(dest)])
@@ -3633,9 +3635,9 @@ class TestLogBrokenPipe:
         stderr.fileno.return_value = 99
 
         with (
-            patch("llm_prompts.console.sys.stderr", stderr),
-            patch("llm_prompts.console.print", side_effect=BrokenPipeError),
-            patch("llm_prompts.console.os.dup2") as dup2,
+            patch("llm_prompts.common.console.sys.stderr", stderr),
+            patch("llm_prompts.common.console.print", side_effect=BrokenPipeError),
+            patch("llm_prompts.common.console.os.dup2") as dup2,
         ):
             log("info", "first")
             log("info", "second")

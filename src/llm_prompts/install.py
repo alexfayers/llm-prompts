@@ -35,15 +35,18 @@ from urllib.request import url2pathname
 
 from jinja2 import TemplateError
 
-from . import agent_levels, console, pi_models, skill_owner, telemetry_core
+from . import telemetry_core
 from .claude_models import catalogue
-from .colors import paint
-from .console import LogLevel, log
-from .exit_reason import ExitReason
-from .fork_limits import fork_limits_json
+from .common import console
+from .common.colors import paint
+from .common.console import LogLevel, log
+from .common.exit_reason import ExitReason
+from .common.jsonfile import write_text_atomic
 from .home import account_home, is_rooted, set_root, tilde, user_home
-from .jsonfile import write_text_atomic
-from .mcp import (
+from .pi import models as pi_models
+from .pi.fork_limits import fork_limits_json
+from .render import agent_levels, skill_owner
+from .render.mcp import (
     CLAUDE_NAMING,
     PI_NAMING,
     McpSources,
@@ -51,9 +54,8 @@ from .mcp import (
     pi_tool_name,
     read_only_tools,
 )
-from .overlay_merge import merge_agent_text, merged_seed_text
-from .prompt_lint import CHECKS
-from .render_template import (
+from .render.overlay import merge_agent_text, merged_seed_text
+from .render.template import (
     CLAUDE_CODE_PATHS,
     _read_text,
     _scoped_paths,
@@ -72,8 +74,9 @@ from .render_template import (
     substitute_template,
     substitute_variables,
 )
-from .services import services
-from .setup import (
+from .size.prompt_lint import CHECKS
+from .tools.services import services
+from .tools.setup import (
     _extract_git_url,
     _is_local_path,
     _load_config,
@@ -83,7 +86,7 @@ from .setup import (
 )
 
 if TYPE_CHECKING:
-    from .manifest import AgentManifest, ClaudePermissionState
+    from .render.manifest import AgentManifest, ClaudePermissionState
 
 _LOAD_WHEN_KINDS = ("env", "tool")
 _REMOVED_GATE = "requires_"
@@ -822,7 +825,7 @@ class _CodexAgent(_Agent):
         skip_set: Container[Path] = frozenset(),
         previous_manifest: "dict[str, AgentManifest] | None" = None,
     ) -> set[str]:
-        from .manifest import read_rendered_rule, write_rendered_rules
+        from .render.manifest import read_rendered_rule, write_rendered_rules
 
         dest_dir = self.dest_dir("rules")
         vars_path = self.vars_path()
@@ -2542,7 +2545,7 @@ class _PiRuleBundle:
         Returns:
             The bundle.
         """
-        from .manifest import read_rendered_rule
+        from .render.manifest import read_rendered_rule
 
         vars_path = vars_path or agent.vars_path()
         cached_roles = (
@@ -3539,7 +3542,7 @@ def _install_pi_lead_rules(agent: _Agent, bundle: _PiRuleBundle) -> set[str]:
     Returns:
         The installed filenames.
     """
-    from .manifest import write_rendered_rules
+    from .render.manifest import write_rendered_rules
 
     log("debug", f"[{agent.name}] Installing rules...")
     dest_dir = agent.dest_dir("rules")
@@ -3937,7 +3940,7 @@ def _install_claude_mods(
     Returns:
         Names of the installed plugins; a later source wins on a name collision.
     """
-    from .settings import configured
+    from .config.settings import configured
 
     if not configured("claude.mods"):
         return set()
@@ -4563,7 +4566,7 @@ def _claude_plugin_skill_dirs() -> list[str] | None:
 
     Returns an empty list when the ``pi.claude_plugin_skills`` setting is off.
     """
-    from .settings import configured
+    from .config.settings import configured
 
     if not configured("pi.claude_plugin_skills"):
         return []
@@ -5072,7 +5075,7 @@ def _seed_claude_permissions(
         The rules llm-prompts manages, by resolved settings path, or ``previous``
         when the settings could not be read.
     """
-    from .manifest import record_claude_permissions
+    from .render.manifest import record_claude_permissions
 
     settings_path = (user_home() / ".claude" / "settings.json").resolve()
     key = str(settings_path)
@@ -5129,7 +5132,7 @@ def _install_memory(agent: str, label: str, kiro_agent_config: str = "") -> None
         label: The agent's display name.
         kiro_agent_config: The Kiro agent JSON to patch, for Kiro.
     """
-    from .manifest import record_memory
+    from .render.manifest import record_memory
 
     binary = user_binary("mcp-memory")
     if not binary:
@@ -5223,7 +5226,7 @@ def _cleanup_stale(
         current_files: Currently installed file paths for this agent.
         previous_manifest: The manifest from the previous installation.
     """
-    from .manifest import read_rendered_rule
+    from .render.manifest import read_rendered_rule
 
     rules_dir = _get_dirs().get(agent_name, {}).get("rules")
     previous_entry = previous_manifest.get(agent_name, {})
@@ -5435,7 +5438,7 @@ def _run_teardown(
 
 def _teardown_memory(remaining: "Mapping[str, AgentManifest]") -> None:
     """Remove the memory setup of the agents and Kiro configs no longer installed."""
-    from .manifest import read_memory_record, write_memory_record
+    from .render.manifest import read_memory_record, write_memory_record
 
     record = read_memory_record()
     kept_configs = {
@@ -5472,7 +5475,7 @@ def uninstall(agent_names: list[str] | None = None, *, verbose: bool = False) ->
         verbose: Show debug-level output.
     """
     console._verbose = verbose
-    from .manifest import (
+    from .render.manifest import (
         delete_agent,
         delete_rendered_rules,
         read_manifest,
@@ -5694,9 +5697,9 @@ def main(
             "Run the installed llm-prompts to remove them.",
         )
 
-    from .manifest import read_manifest
-    from .size_guard import check as run_size_check
-    from .size_guard import (
+    from .render.manifest import read_manifest
+    from .size.guard import check as run_size_check
+    from .size.guard import (
         check_source,
         format_report,
         parked_state_lines,
@@ -5769,7 +5772,7 @@ def main(
         _isolated, active_targets=active_targets, failed_tools=failed_tools
     )
 
-    from .plugins import (
+    from .tools.plugins import (
         _load_plugins,
         _stringify_override,
         _validate_plugins,
@@ -6115,7 +6118,7 @@ def main(
                 for name in review_targets:
                     installed_files[name].append(str(profile))
 
-    from .manifest import write_manifest
+    from .render.manifest import write_manifest
 
     pi_skills: list[str] | None = previous_manifest.get("pi", {}).get("skills")
     pi_mcp_rules: list[str] | None = previous_manifest.get("pi", {}).get(
@@ -6242,7 +6245,7 @@ def get_managed_files() -> set[str]:
     Returns:
         Set of absolute file path strings from the manifest.
     """
-    from .manifest import read_manifest
+    from .render.manifest import read_manifest
 
     files: set[str] = set()
     for entry in read_manifest().values():
@@ -6293,7 +6296,7 @@ def partial_source(path: Path) -> Path | None:
         reinstalled on its own (variables, settings, allowances, concatenated
         or plugin-sourced files, files outside every prompts root).
     """
-    from .size_guard import _owning_root
+    from .size.guard import _owning_root
 
     source = path.resolve()
     managed = get_managed_files()

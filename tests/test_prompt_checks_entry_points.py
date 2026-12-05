@@ -5,8 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 
 from llm_prompts.install import prompts_dir
-from llm_prompts.size_guard import check
-from llm_prompts.size_report import compare, render_markdown
+from llm_prompts.size.guard import check
+from llm_prompts.size.report import compare, render_markdown
 
 
 def test_check_and_size_report_work_as_the_workflow_runs_them(

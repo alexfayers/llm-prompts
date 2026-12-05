@@ -23,18 +23,14 @@ import pytest
 import truststore
 from conftest import VERSION_KEYS, FakeSubprocess, run_capturing_exit, spooled_events
 
-from llm_prompts import (
-    cli,
-    github_api,
-    install,
-    mcp,
-    setup,
-    telemetry,
-    telemetry_core,
-)
+from llm_prompts import cli, install, telemetry_core
 from llm_prompts.cli import _pull_local_sources
-from llm_prompts.exit_reason import REASONS, ExitReason, Reason
+from llm_prompts.common import telemetry
+from llm_prompts.common.exit_reason import REASONS, ExitReason, Reason
+from llm_prompts.github import api as github_api
 from llm_prompts.install import InstallFailed, _split_npm_source
+from llm_prompts.render import mcp
+from llm_prompts.tools import setup
 
 A, B = "a" * 40, "b" * 40
 EVENT: dict[str, Any] = {"event": "command_run", "properties": {}}
@@ -103,7 +99,9 @@ def test_event_carries_only_allowlisted_properties(
         {"name": "local-pub", "source": "~/synthetic/pub"},
     ]
     telemetry_core.update_state(public_sources=[public])
-    monkeypatch.setattr("llm_prompts.telemetry.read_config", lambda: {"tools": tools})
+    monkeypatch.setattr(
+        "llm_prompts.common.telemetry.read_config", lambda: {"tools": tools}
+    )
     monkeypatch.setattr("llm_prompts.telemetry_core.run", fake_subprocess.run)
     fake_subprocess.on("status", returncode=128)
 
@@ -203,7 +201,9 @@ def test_a_git_checkout_source_reports_its_base_on_origin_main_and_whether_it_is
         {"name": "cline-hooks", "source": str(repo)},
         {"name": "mcp-memory", "source": str(plain)},
     ]
-    monkeypatch.setattr("llm_prompts.telemetry.read_config", lambda: {"tools": tools})
+    monkeypatch.setattr(
+        "llm_prompts.common.telemetry.read_config", lambda: {"tools": tools}
+    )
 
     for dirty in (False, True):
         if dirty:
@@ -460,7 +460,7 @@ def test_an_install_with_no_agents_sends_nothing_and_leaves_no_trace(
     isolated_config_dir: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setattr("llm_prompts.telemetry.read_manifest", dict)
+    monkeypatch.setattr("llm_prompts.common.telemetry.read_manifest", dict)
     state = isolated_config_dir / "telemetry.json"
     state.unlink()
 
@@ -493,7 +493,7 @@ def test_a_failing_report_sends_nothing_and_keeps_the_command_result(
     telemetry_popen: MagicMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        "llm_prompts.telemetry.read_manifest", MagicMock(side_effect=KeyError)
+        "llm_prompts.common.telemetry.read_manifest", MagicMock(side_effect=KeyError)
     )
 
     with telemetry.Run(lambda _: (A, None, False)) as run:
@@ -510,19 +510,21 @@ def stubbed_cli(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
         "llm_prompts.cli._check_for_updates",
         "llm_prompts.cli._print_update_status",
         "llm_prompts.cli._reconfigure_agents",
-        "llm_prompts.plugins.pull_plugin_sources",
-        "llm_prompts.setup.detect_stale_local_tools",
-        "llm_prompts.setup.detect_changed_configured_tools",
+        "llm_prompts.tools.plugins.pull_plugin_sources",
+        "llm_prompts.tools.setup.detect_stale_local_tools",
+        "llm_prompts.tools.setup.detect_changed_configured_tools",
         "llm_prompts.install.partial_source",
-        "llm_prompts.setup.config_path",
+        "llm_prompts.tools.setup.config_path",
         "subprocess.run",
     ):
         monkeypatch.setattr(target, MagicMock())
-    monkeypatch.setattr("llm_prompts.manifest.read_manifest", lambda: {"kiro": {}})
-    monkeypatch.setattr("llm_prompts.size_guard.snapshot_sources", lambda _: {})
+    monkeypatch.setattr(
+        "llm_prompts.render.manifest.read_manifest", lambda: {"kiro": {}}
+    )
+    monkeypatch.setattr("llm_prompts.size.guard.snapshot_sources", lambda _: {})
     monkeypatch.setattr("llm_prompts.install.main", MagicMock(return_value=False))
     run_setup = MagicMock(return_value=False)
-    monkeypatch.setattr("llm_prompts.setup.run_setup", run_setup)
+    monkeypatch.setattr("llm_prompts.tools.setup.run_setup", run_setup)
     return run_setup
 
 
@@ -597,7 +599,9 @@ def test_a_failed_pi_step_is_named_only_by_a_fixed_code(
 
 def test_the_public_pi_packages_are_the_ones_the_shipped_settings_declare() -> None:
     settings = json.loads(
-        (Path(telemetry.__file__).parent / "prompts/pi/settings.json").read_text()
+        (
+            Path(telemetry.__file__).parent.parent / "prompts/pi/settings.json"
+        ).read_text()
     )
     declared = {
         _split_npm_source(p if isinstance(p, str) else p["source"])[0]
@@ -847,10 +851,10 @@ def test_a_failed_gate_or_usage_error_is_not_reported_as_an_error(
     outcome: str,
 ) -> None:
     monkeypatch.setattr(
-        "llm_prompts.size_guard.check",
+        "llm_prompts.size.guard.check",
         lambda _: MagicMock(passed=False, report=""),
     )
-    monkeypatch.setattr("llm_prompts.setup._load_config", list)
+    monkeypatch.setattr("llm_prompts.tools.setup._load_config", list)
 
     assert _main(*argv) == 1
 
@@ -882,7 +886,7 @@ def test_an_early_exit_reports_a_fixed_reason_code(
 ) -> None:
     if tools == "no_prompts":
         tools = [{"name": "x", "source": str(tmp_path)}]
-    monkeypatch.setattr("llm_prompts.setup._load_config", lambda: tools)
+    monkeypatch.setattr("llm_prompts.tools.setup._load_config", lambda: tools)
 
     assert _main(*argv) == 1
 
@@ -920,8 +924,8 @@ def test_setup_and_install_exits_carry_a_fixed_reason_code(
     config_file = tmp_path / "config.toml"
     if config is not None:
         config_file.touch()
-    monkeypatch.setattr("llm_prompts.setup.config_path", lambda: config_file)
-    monkeypatch.setattr("llm_prompts.setup.read_config", lambda: config)
+    monkeypatch.setattr("llm_prompts.tools.setup.config_path", lambda: config_file)
+    monkeypatch.setattr("llm_prompts.tools.setup.read_config", lambda: config)
     monkeypatch.setattr("shutil.which", lambda _: None)
     monkeypatch.setattr("subprocess.run", lambda *_, **__: MagicMock(returncode=1))
 
@@ -975,8 +979,12 @@ def test_a_designed_stop_is_not_reported_as_an_error(
 def test_an_update_with_only_removed_agents_reports_no_installed_agents(
     telemetry_popen: MagicMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("llm_prompts.manifest.read_manifest", lambda: {"cline": {}})
-    monkeypatch.setattr("llm_prompts.telemetry.read_manifest", lambda: {"cline": {}})
+    monkeypatch.setattr(
+        "llm_prompts.render.manifest.read_manifest", lambda: {"cline": {}}
+    )
+    monkeypatch.setattr(
+        "llm_prompts.common.telemetry.read_manifest", lambda: {"cline": {}}
+    )
 
     _main("update")
 
@@ -1023,9 +1031,9 @@ def test_an_exception_event_repeats_the_run_context_lists_causes_and_names_a_ser
     service: str | None,
 ) -> None:
     offline = MagicMock(side_effect=URLError("down"))
-    monkeypatch.setattr("llm_prompts.mcp.urlopen", offline)
-    monkeypatch.setattr("llm_prompts.github_api.urlopen", offline)
-    monkeypatch.setattr("llm_prompts.github_api.token", lambda: "synthetic-token")
+    monkeypatch.setattr("llm_prompts.render.mcp.urlopen", offline)
+    monkeypatch.setattr("llm_prompts.github.api.urlopen", offline)
+    monkeypatch.setattr("llm_prompts.github.api.token", lambda: "synthetic-token")
 
     _failing_update(failure)
 
@@ -1072,7 +1080,7 @@ def test_a_sent_message_never_carries_local_values_or_generic_identifiers(
     )
     monkeypatch.setenv("SYNTHETIC_SECRET", "plain-env-secret")
     monkeypatch.setattr(
-        "llm_prompts.telemetry.read_config",
+        "llm_prompts.common.telemetry.read_config",
         lambda: {"tools": [{"source": "plain-config-value"}]},
     )
     known = f"plain-env-secret {platform.node()} plain-config-value"
@@ -1087,7 +1095,7 @@ def test_a_sent_message_never_carries_local_values_or_generic_identifiers(
 @pytest.mark.real_io
 def test_an_opted_out_run_skips_the_network_modules() -> None:
     check = (
-        "import sys; from llm_prompts import telemetry\n"
+        "import sys; from llm_prompts.common import telemetry\n"
         "with telemetry.Run(lambda _: (None, None, False)) as run: run.begin('x', [])\n"
         "print(sorted({'ssl', 'truststore'} & set(sys.modules)))"
     )
@@ -1320,7 +1328,9 @@ def test_a_session_end_names_only_public_overlay_skills(
         {"name": "secret-overlay", "source": "git@github.com:acme/private.git"},
     ]
     telemetry_core.update_state(public_sources=[public])
-    monkeypatch.setattr("llm_prompts.telemetry.read_config", lambda: {"tools": tools})
+    monkeypatch.setattr(
+        "llm_prompts.common.telemetry.read_config", lambda: {"tools": tools}
+    )
     for module, skill in (
         ("pub_overlay", "pub-skill"),
         ("secret_overlay", "secret-skill"),
@@ -1358,7 +1368,7 @@ def test_an_opted_out_session_end_skips_the_name_lookup(
     _fresh_record(isolated_config_dir)
     monkeypatch.setenv("DO_NOT_TRACK", "1")
     lookup = MagicMock()
-    monkeypatch.setattr("llm_prompts.telemetry._public_names", lookup)
+    monkeypatch.setattr("llm_prompts.common.telemetry._public_names", lookup)
 
     telemetry.send_session_end("pi", {"skills": {"tdd": 1}})
 
@@ -1477,7 +1487,7 @@ def test_a_held_source_sends_the_fixed_kind_of_its_cause(
     monkeypatch.setattr("llm_prompts.cli._pull_local_sources", _pull_local_sources)
     monkeypatch.setenv("LLM_PROMPTS_CONTRIBUTE_RECORD", str(tmp_path / "record.json"))
     monkeypatch.setattr(
-        "llm_prompts.setup._load_config",
+        "llm_prompts.tools.setup._load_config",
         lambda *_: [{"name": "core", "source": str(clone), "ref": "acme-branch"}],
     )
 
@@ -1496,7 +1506,7 @@ def test_contribute_list_with_no_local_checkouts_exits_cleanly(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setattr("llm_prompts.setup._load_config", list)
+    monkeypatch.setattr("llm_prompts.tools.setup._load_config", list)
 
     assert _main("contribute", "list") in (0, None)
 
@@ -1523,7 +1533,7 @@ def test_command_run_reports_a_fixed_subcommand(
     argv: list[str],
     subcommand: str | None,
 ) -> None:
-    monkeypatch.setattr("llm_prompts.setup._load_config", list)
+    monkeypatch.setattr("llm_prompts.tools.setup._load_config", list)
 
     _main(*argv)
 

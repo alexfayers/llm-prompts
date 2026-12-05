@@ -18,7 +18,7 @@ from cline_hooks.core.vocabulary import PluginScope
 from cline_hooks.handlers.commands import ParsedCommand, extract_commands
 from cline_hooks.handlers.search_scope import effective_cwd
 
-from ..afk import afk_active, afk_factor, afk_limit
+from ..pi.afk import afk_active, afk_factor, afk_limit
 from ..telemetry_core import read_config
 from .gate import guards_active
 

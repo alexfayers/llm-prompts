@@ -11,7 +11,6 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import cast, get_args
 
-from llm_prompts import setup, size_report
 from llm_prompts.benchmark import paths, reuse
 from llm_prompts.benchmark.agents import AGENTS, DEFAULT_MODELS
 from llm_prompts.benchmark.agents.adapter import VariantBuildError
@@ -50,8 +49,10 @@ from llm_prompts.benchmark.types import (
     Scenario,
     Variant,
 )
-from llm_prompts.main_sync import latest_release_tag
-from llm_prompts.settings import DEFAULT_JOBS, at_least_one
+from llm_prompts.config.settings import DEFAULT_JOBS, at_least_one
+from llm_prompts.git.main_sync import latest_release_tag
+from llm_prompts.size import report as size_report
+from llm_prompts.tools import setup
 
 EXIT_CODES = {"ok": 0, "regressed": 1, "all errored": 2, "incomplete": 2, "aborted": 2}
 EXIT_STOPPED = 2

@@ -28,18 +28,12 @@ from worker_share import (
     start_workers,
 )
 
-from llm_prompts import (
-    cli,
-    clones,
-    github_api,
-    install,
-    setup,
-    telemetry,
-    telemetry_core,
-    tool_paths,
-)
-from llm_prompts.contribute import Pr
-from llm_prompts.size_guard import CheckResult
+from llm_prompts import cli, install, telemetry_core, tool_paths
+from llm_prompts.common import telemetry
+from llm_prompts.github import api as github_api
+from llm_prompts.github.contribute import Pr
+from llm_prompts.size.guard import CheckResult
+from llm_prompts.tools import clones, setup
 
 VERSION_KEYS = {"commit", "base", "local", "dirty", "ahead", "release", "label"}
 
@@ -246,7 +240,7 @@ def no_real_io(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) 
         return
     monkeypatch.setattr(subprocess, "run", _forbid_spawn)
     monkeypatch.setattr(subprocess, "Popen", _forbid_spawn)
-    monkeypatch.setattr("llm_prompts.network.RETRY_DELAY_SECONDS", 0)
+    monkeypatch.setattr("llm_prompts.git.network.RETRY_DELAY_SECONDS", 0)
 
 
 @pytest.fixture
@@ -672,7 +666,7 @@ def isolated_auto_update_state(
 ) -> None:
     """Keep the automatic-update lock, log and failure record out of the user's data dir."""
     state_dir = tmp_path_factory.mktemp("auto-update")
-    monkeypatch.setattr("llm_prompts.auto_update.state_dir", lambda: state_dir)
+    monkeypatch.setattr("llm_prompts.tools.auto_update.state_dir", lambda: state_dir)
 
 
 @pytest.fixture(autouse=True)
@@ -996,8 +990,10 @@ def telemetry_popen(
     monkeypatch.setattr("llm_prompts.telemetry_core._CODE_ROOT", isolated_config_dir)
     monkeypatch.chdir(isolated_config_dir)
     monkeypatch.setattr("llm_prompts.telemetry_core.read_config", dict)
-    monkeypatch.setattr("llm_prompts.telemetry.read_config", dict)
-    monkeypatch.setattr("llm_prompts.telemetry.read_manifest", lambda: {"kiro": {}})
+    monkeypatch.setattr("llm_prompts.common.telemetry.read_config", dict)
+    monkeypatch.setattr(
+        "llm_prompts.common.telemetry.read_manifest", lambda: {"kiro": {}}
+    )
     (isolated_config_dir / "telemetry.json").write_text(
         json.dumps({"install_id": "synthetic-id"}), encoding="utf-8"
     )
@@ -1113,7 +1109,7 @@ def synthetic_prompts(
     chosen = next((name for name in named if name in request.fixturenames), None)
     if chosen:
         monkeypatch.setattr(
-            "llm_prompts.size_guard.check",
+            "llm_prompts.size.guard.check",
             lambda *args, **kwargs: CheckResult(True, [], [], ""),
         )
         monkeypatch.setattr("llm_prompts.install.clear_read_cache", lambda: None)
@@ -1125,7 +1121,7 @@ def synthetic_prompts(
             return tree
         return real_prompts_dir(module) if chosen else tree
 
-    for module in ("install", "size_guard", "cli"):
+    for module in ("install", "size.guard", "cli"):
         monkeypatch.setattr(f"llm_prompts.{module}.prompts_dir", prompts_dir)
     return tree
 
@@ -1144,7 +1140,7 @@ def fake_mcp_server(tools: list[dict[str, Any]]) -> Any:
         response.headers = {}  # type: ignore[attr-defined]
         return response
 
-    return patch("llm_prompts.mcp.urlopen", urlopen)
+    return patch("llm_prompts.render.mcp.urlopen", urlopen)
 
 
 def pytest_xdist_auto_num_workers(config: pytest.Config) -> int:

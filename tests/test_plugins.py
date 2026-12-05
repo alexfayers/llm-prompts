@@ -8,8 +8,9 @@ from pathlib import Path
 import pytest
 from conftest import FakeSubprocess
 
-from llm_prompts import cli, plugins, setup
-from llm_prompts.exit_reason import ExitReason
+from llm_prompts import cli
+from llm_prompts.common.exit_reason import ExitReason
+from llm_prompts.tools import plugins, setup
 
 
 class TestLoadPlugins:

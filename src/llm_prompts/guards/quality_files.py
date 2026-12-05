@@ -6,7 +6,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from ..main_sync import run_git
+from ..git.main_sync import run_git
 from .quality_scope import quality_on
 
 

@@ -20,15 +20,16 @@ from typing import Any, Literal
 
 from cline_hooks.core.user_install import DEV_BIN_DIR_ENV
 
-from llm_prompts import setup, telemetry_core
+from llm_prompts import telemetry_core
 from llm_prompts.benchmark import paths
 from llm_prompts.benchmark.agents import AGENTS
 from llm_prompts.benchmark.agents.adapter import VariantBuildError
 from llm_prompts.benchmark.cell.audit import audit, cell_paths, foreign_hooks
 from llm_prompts.benchmark.cell.env import isolated_env
 from llm_prompts.benchmark.types import WORKTREE, Agent, Variant
+from llm_prompts.common.python_argv import python_argv
 from llm_prompts.install import prompts_dir
-from llm_prompts.python_argv import python_argv
+from llm_prompts.tools import setup
 
 SRC_COMPLETE = ".src-complete"
 BUILD_COMPLETE = ".complete"

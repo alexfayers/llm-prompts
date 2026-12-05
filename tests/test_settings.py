@@ -8,8 +8,9 @@ from pathlib import Path
 import pytest
 from conftest import FakeSubprocess, run_capturing_exit
 
-from llm_prompts import telemetry_core, tool_settings
+from llm_prompts import telemetry_core
 from llm_prompts.cli import main
+from llm_prompts.config import tool_settings
 
 
 @pytest.fixture(autouse=True)
@@ -252,10 +253,10 @@ def test_in_a_terminal_it_opens_the_editor(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    from llm_prompts.settings_app import SettingsApp
+    from llm_prompts.config.settings_app import SettingsApp
 
     opened: list[tuple[SettingsApp, bool]] = []
-    monkeypatch.setattr("llm_prompts.settings._has_terminal", lambda: True)
+    monkeypatch.setattr("llm_prompts.config.settings._has_terminal", lambda: True)
     monkeypatch.setattr(
         SettingsApp, "run", lambda app, inline=False: opened.append((app, inline))
     )
@@ -270,7 +271,7 @@ def test_in_a_terminal_invalid_toml_exits_without_the_editor(
     isolated_config_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _write_config(isolated_config_dir, "[tools")
-    monkeypatch.setattr("llm_prompts.settings._has_terminal", lambda: True)
+    monkeypatch.setattr("llm_prompts.config.settings._has_terminal", lambda: True)
 
     result = _run(monkeypatch)
 
@@ -294,13 +295,13 @@ def test_saving_changed_tools_or_plugins_installs_them(
     changed: set[str],
     commands: list[list[str]],
 ) -> None:
-    from llm_prompts.settings_app import SettingsApp
+    from llm_prompts.config.settings_app import SettingsApp
 
     def saved(app: SettingsApp, inline: bool = False) -> bool:
         app.changed_tables = changed
         return True
 
-    monkeypatch.setattr("llm_prompts.settings._has_terminal", lambda: True)
+    monkeypatch.setattr("llm_prompts.config.settings._has_terminal", lambda: True)
     monkeypatch.setattr(SettingsApp, "run", saved)
 
     assert _run(monkeypatch) in (None, 0)
@@ -316,13 +317,13 @@ def test_a_failed_install_after_saving_exits_with_an_error(
     monkeypatch: pytest.MonkeyPatch,
     fake_subprocess: FakeSubprocess,
 ) -> None:
-    from llm_prompts.settings_app import SettingsApp
+    from llm_prompts.config.settings_app import SettingsApp
 
     def saved(app: SettingsApp, inline: bool = False) -> bool:
         app.changed_tables = {"tools", "plugins"}
         return True
 
-    monkeypatch.setattr("llm_prompts.settings._has_terminal", lambda: True)
+    monkeypatch.setattr("llm_prompts.config.settings._has_terminal", lambda: True)
     monkeypatch.setattr(SettingsApp, "run", saved)
     fake_subprocess.on("llm-prompts", "setup", returncode=1)
 

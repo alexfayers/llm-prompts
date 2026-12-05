@@ -18,7 +18,7 @@ from llm_prompts.benchmark import paths
 from llm_prompts.benchmark.cell.home_dirs import declared_home_dirs
 from llm_prompts.benchmark.paths import live_home
 from llm_prompts.benchmark.types import Trace
-from llm_prompts.services import services
+from llm_prompts.tools.services import services
 
 DEFAULT_PORT = 3000
 PORT_HOSTS = ("localhost", "127.0.0.1")

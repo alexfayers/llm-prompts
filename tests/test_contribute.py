@@ -12,8 +12,9 @@ from unittest.mock import patch
 import pytest
 from conftest import ContributeRemote, FakeGitHub, FakeSubprocess
 
-from llm_prompts import contribute, github_api, repos
-from llm_prompts.contribute import (
+from llm_prompts.github import api as github_api
+from llm_prompts.github import contribute
+from llm_prompts.github.contribute import (
     WHAT_MARK,
     Commit,
     Pr,
@@ -27,6 +28,7 @@ from llm_prompts.contribute import (
     rewrite_what,
     stale_main_warning,
 )
+from llm_prompts.tools import repos
 from llm_prompts.watch.core.source import WatchError
 
 
@@ -271,7 +273,7 @@ class TestRunReady:
             returncode=labels_returncode,
             stderr="boom\n" * bool(labels_returncode),
         )
-        with patch("llm_prompts.contribute.GithubPrSource") as source:
+        with patch("llm_prompts.github.contribute.GithubPrSource") as source:
             source.return_value.poll.side_effect = (
                 ci
                 if isinstance(ci, WatchError)
@@ -770,7 +772,9 @@ def test_update_targets_runs_each_target_in_order_and_returns_max_status(
         seen.append(repo)
         return 1 if repo == Path("/repo-a") else 0
 
-    with patch("llm_prompts.contribute.run_update", side_effect=fake_update) as mock:
+    with patch(
+        "llm_prompts.github.contribute.run_update", side_effect=fake_update
+    ) as mock:
         status = contribute.update_targets(targets, True, (3,))
 
     assert status == 1
@@ -1088,7 +1092,7 @@ class TestWithoutGh:
     ) -> None:
         fake_github.on("POST", "/repos/octo/widgets/pulls", {"html_url": "https://x/9"})
 
-        with patch("llm_prompts.contribute.telemetry.send_pr_opened") as sent:
+        with patch("llm_prompts.github.contribute.telemetry.send_pr_opened") as sent:
             url = contribute.open_pr(tmp_path, "origin/main", "me:topic", "t", "b")
 
         assert url == "https://x/9"
@@ -1240,7 +1244,7 @@ def test_open_pr_with_gh_sends_pr_opened(
 ) -> None:
     fake_subprocess.on("gh", "pr", "create", stdout="https://x/pull/9\n")
 
-    with patch("llm_prompts.contribute.telemetry.send_pr_opened") as sent:
+    with patch("llm_prompts.github.contribute.telemetry.send_pr_opened") as sent:
         url = contribute.open_pr(tmp_path, "origin/main", "me:topic", "t", "b")
 
     assert url == "https://x/pull/9"

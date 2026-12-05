@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from llm_prompts.jsonfile import write_json_atomic
+from llm_prompts.common.jsonfile import write_json_atomic
 
 
 def test_writes_json_and_leaves_no_scratch_file(tmp_path: Path) -> None:

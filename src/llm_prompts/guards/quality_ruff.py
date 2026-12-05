@@ -8,8 +8,8 @@ import subprocess
 from functools import cache
 from pathlib import Path
 
-from ..main_sync import run_git
-from ..settings import configured
+from ..config.settings import configured
+from ..git.main_sync import run_git
 from .quality_files import changed_files, renamed_from
 
 _CONFIG_FILES = ("ruff.toml", ".ruff.toml")

@@ -23,9 +23,9 @@ from cline_hooks.settings import load_settings
 from cline_hooks.state.paths import get_data_dir
 from conftest import VERSION_KEYS, FakeSubprocess, spooled_events
 
-from llm_prompts import auto_update, telemetry
 from llm_prompts.cli import UpdateCheckFailure, _source_identity
-from llm_prompts.hooks import (
+from llm_prompts.common import telemetry
+from llm_prompts.hooks.reinstall import (
     _ANSI_COLOR,
     _ANSI_RESET,
     _AUTO_UPDATE_STARTED,
@@ -40,10 +40,11 @@ from llm_prompts.hooks import (
     _ReinstallDebouncer,
     refresh_update_check,
 )
-from llm_prompts.remedies import REAPPLY_INSTRUCTION
-from llm_prompts.setup import _UPDATE_INSTRUCTION, CHECK_ATTEMPTS, CHECK_TIMEOUT
-from llm_prompts.size_guard import CHECKED_TARGETS, CheckResult, Violation
-from llm_prompts.size_limits import FINALS, NO_LAZY_CONTINUATIONS, RULE_BYTES
+from llm_prompts.hooks.remedies import REAPPLY_INSTRUCTION
+from llm_prompts.size.guard import CHECKED_TARGETS, CheckResult, Violation
+from llm_prompts.size.limits import FINALS, NO_LAZY_CONTINUATIONS, RULE_BYTES
+from llm_prompts.tools import auto_update
+from llm_prompts.tools.setup import _UPDATE_INSTRUCTION, CHECK_ATTEMPTS, CHECK_TIMEOUT
 
 _UPDATE_COMMAND = ("llm-prompts", "update")
 _UPDATE_VERB = " ".join(_UPDATE_COMMAND)
@@ -84,7 +85,7 @@ def manifest_data(tmp_path: Path) -> dict[str, Any]:
 def plugin(manifest_data: dict[str, Any]) -> Iterator[AutoReinstallPlugin]:
     """Create a plugin whose manifest reads return the fixture data."""
     p = AutoReinstallPlugin()
-    with patch("llm_prompts.hooks.read_manifest", return_value=manifest_data):
+    with patch("llm_prompts.hooks.reinstall.read_manifest", return_value=manifest_data):
         yield p
 
 
@@ -176,7 +177,7 @@ class TestAutoReinstallPlugin:
             is None
         )
 
-    @patch("llm_prompts.hooks.read_manifest")
+    @patch("llm_prompts.hooks.reinstall.read_manifest")
     def test_triggers_reinstall_for_managed_file(
         self,
         mock_manifest: MagicMock,
@@ -195,7 +196,7 @@ class TestAutoReinstallPlugin:
         assert any("Auto-reinstalled" in note for note in result.notes)
         fake_subprocess.assert_sequence(_UPDATE_VERB)
 
-    @patch("llm_prompts.hooks.read_manifest")
+    @patch("llm_prompts.hooks.reinstall.read_manifest")
     def test_triggers_reinstall_for_claude_code_edit(
         self,
         mock_manifest: MagicMock,
@@ -214,7 +215,7 @@ class TestAutoReinstallPlugin:
         assert any("Auto-reinstalled" in note for note in result.notes)
         fake_subprocess.assert_sequence(_UPDATE_VERB)
 
-    @patch("llm_prompts.hooks.read_manifest")
+    @patch("llm_prompts.hooks.reinstall.read_manifest")
     def test_triggers_reinstall_for_claude_code_write(
         self,
         mock_manifest: MagicMock,
@@ -233,7 +234,7 @@ class TestAutoReinstallPlugin:
         assert any("Auto-reinstalled" in note for note in result.notes)
         fake_subprocess.assert_sequence(_UPDATE_VERB)
 
-    @patch("llm_prompts.hooks.read_manifest")
+    @patch("llm_prompts.hooks.reinstall.read_manifest")
     def test_reports_failure_on_nonzero_exit(
         self,
         mock_manifest: MagicMock,
@@ -251,14 +252,14 @@ class TestAutoReinstallPlugin:
         assert result is not None
         assert result.notes == ["Failed to auto-reinstall prompt files"]
 
-    @patch("llm_prompts.hooks.read_manifest")
+    @patch("llm_prompts.hooks.reinstall.read_manifest")
     def test_skips_the_reinstall_while_a_full_update_runs(
         self,
         mock_manifest: MagicMock,
         manifest_data: dict[str, Any],
         fake_subprocess: FakeSubprocess,
     ) -> None:
-        from llm_prompts.auto_update import UPDATE_RUNNING
+        from llm_prompts.tools.auto_update import UPDATE_RUNNING
 
         mock_manifest.return_value = manifest_data
         fake_subprocess.on(*_UPDATE_COMMAND, returncode=1, stderr=UPDATE_RUNNING)
@@ -273,7 +274,7 @@ class TestAutoReinstallPlugin:
             "Skipped auto-reinstall: a running llm-prompts update installs the edit"
         ]
 
-    @patch("llm_prompts.hooks.read_manifest")
+    @patch("llm_prompts.hooks.reinstall.read_manifest")
     def test_names_the_file_to_reinstall_while_an_update_check_runs(
         self,
         mock_manifest: MagicMock,
@@ -297,7 +298,7 @@ class TestAutoReinstallPlugin:
             )
         ]
 
-    @patch("llm_prompts.hooks.read_manifest")
+    @patch("llm_prompts.hooks.reinstall.read_manifest")
     def test_failure_note_includes_captured_stderr(
         self,
         mock_manifest: MagicMock,
@@ -324,7 +325,7 @@ class TestAutoReinstallPlugin:
             ),
         ]
 
-    @patch("llm_prompts.hooks.read_manifest")
+    @patch("llm_prompts.hooks.reinstall.read_manifest")
     def test_edit_updates_only_the_edited_file(
         self,
         mock_manifest: MagicMock,
@@ -410,7 +411,7 @@ class TestAutoReinstallPlugin:
 class TestShellChangedPaths:
     """Tests for the reinstall and size warning after a shell call changes files."""
 
-    @patch("llm_prompts.hooks.read_manifest")
+    @patch("llm_prompts.hooks.reinstall.read_manifest")
     def test_shell_change_to_a_managed_file_triggers_reinstall(
         self,
         mock_manifest: MagicMock,
@@ -429,7 +430,7 @@ class TestShellChangedPaths:
         assert any("Auto-reinstalled" in note for note in result.notes)
         fake_subprocess.assert_sequence(_UPDATE_VERB)
 
-    @patch("llm_prompts.hooks.read_manifest")
+    @patch("llm_prompts.hooks.reinstall.read_manifest")
     def test_shell_change_to_several_managed_files_runs_one_update(
         self,
         mock_manifest: MagicMock,
@@ -453,7 +454,7 @@ class TestShellChangedPaths:
             + [arg for file in files for arg in ("--only", str(Path(file).resolve()))]
         ]
 
-    @patch("llm_prompts.hooks.read_manifest")
+    @patch("llm_prompts.hooks.reinstall.read_manifest")
     def test_shell_deleted_managed_file_runs_no_update(
         self,
         mock_manifest: MagicMock,
@@ -473,7 +474,7 @@ class TestShellChangedPaths:
         assert result is None
         fake_subprocess.assert_sequence()
 
-    @patch("llm_prompts.hooks.read_manifest")
+    @patch("llm_prompts.hooks.reinstall.read_manifest")
     def test_shell_without_changed_paths_runs_no_update(
         self,
         mock_manifest: MagicMock,
@@ -489,7 +490,7 @@ class TestShellChangedPaths:
         assert result is None
         fake_subprocess.assert_sequence()
 
-    @patch("llm_prompts.hooks.read_manifest", return_value={})
+    @patch("llm_prompts.hooks.reinstall.read_manifest", return_value={})
     @patch("llm_prompts.install._discover_overlay_paths", return_value=[])
     def test_shell_change_to_other_files_does_nothing(
         self,
@@ -509,7 +510,7 @@ class TestShellChangedPaths:
         assert result is None
         fake_subprocess.assert_sequence()
 
-    @patch("llm_prompts.hooks.read_manifest", return_value={})
+    @patch("llm_prompts.hooks.reinstall.read_manifest", return_value={})
     def test_shell_write_over_budget_warns(
         self, mock_manifest: MagicMock, tmp_path: Path
     ) -> None:
@@ -519,7 +520,7 @@ class TestShellChangedPaths:
         path = root / "shared" / "rules" / "big.md"
         _write(path, "x" * (FINALS[RULE_BYTES] + 50) + "\n")
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=root):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=root):
             result = AutoReinstallPlugin().on_hook(
                 "PostToolUse",
                 tool_name="execute_command",
@@ -534,7 +535,7 @@ class TestShellChangedPaths:
         for part in (RULE_BYTES, "big.md", "MUST NOT split it or raise the ceiling"):
             assert part in warning
 
-    @patch("llm_prompts.hooks.read_manifest", return_value={})
+    @patch("llm_prompts.hooks.reinstall.read_manifest", return_value={})
     def test_shell_write_within_budget_does_not_warn(
         self, mock_manifest: MagicMock, tmp_path: Path
     ) -> None:
@@ -544,7 +545,7 @@ class TestShellChangedPaths:
         path = root / "shared" / "rules" / "small.md"
         _write(path, "# Small\n")
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=root):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=root):
             result = AutoReinstallPlugin().on_hook(
                 "PostToolUse",
                 tool_name="execute_command",
@@ -566,7 +567,7 @@ class TestPrOpenedFromShell:
     ) -> None:
         spec = None if frontend is None else SimpleNamespace(name=frontend)
         with patch(
-            "llm_prompts.hooks.get_protocol",
+            "llm_prompts.hooks.reinstall.get_protocol",
             lambda: SimpleNamespace(frontend_spec=spec),
         ):
             AutoReinstallPlugin().on_hook(
@@ -578,7 +579,7 @@ class TestPrOpenedFromShell:
 
     @pytest.mark.parametrize("frontend", ["kiro", None])
     def test_a_created_pr_is_sent_as_made_with_gh(self, frontend: str | None) -> None:
-        with patch("llm_prompts.telemetry.send_pr_opened") as sent:
+        with patch("llm_prompts.common.telemetry.send_pr_opened") as sent:
             self._shell(
                 "gh pr create --title t --body b",
                 "https://github.com/acme/repo/pull/9\n",
@@ -598,7 +599,7 @@ class TestPrOpenedFromShell:
     def test_other_calls_send_nothing(
         self, command: str, result: str, frontend: str
     ) -> None:
-        with patch("llm_prompts.telemetry.send_pr_opened") as sent:
+        with patch("llm_prompts.common.telemetry.send_pr_opened") as sent:
             self._shell(command, result, frontend)
 
         sent.assert_not_called()
@@ -616,7 +617,7 @@ class TestPromptSizeGate:
         path = root / "shared" / "rules" / "big.md"
         content = "x" * (FINALS[RULE_BYTES] + 50) + "\n"
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=root):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=root):
             result = plugin.on_hook(
                 "PreToolUse",
                 tool_name="write_to_file",
@@ -637,7 +638,7 @@ class TestPromptSizeGate:
         path = root / "shared" / "rules" / "big.md"
         content = "x" * (FINALS[RULE_BYTES] + 49) + "\n"
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=root):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=root):
             result = plugin.on_hook(
                 "PreToolUse",
                 tool_name="write_to_file",
@@ -658,7 +659,7 @@ class TestPromptSizeGate:
         content = "Format:\n+++++++ REPLACE\n" + "x" * (FINALS[RULE_BYTES] + 50)
         parameters = diff_envelope("content")({"path": str(path), "content": content})
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=root):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=root):
             result = plugin.on_hook(
                 "PreToolUse", tool_name="write_to_file", parameters=parameters
             )
@@ -678,7 +679,7 @@ class TestPromptSizeGate:
             "x" * (FINALS[RULE_BYTES] + 49) + "\n",
         )
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=root):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=root):
             result = plugin.on_hook(
                 "PreToolUse",
                 tool_name="replace_in_file",
@@ -700,7 +701,7 @@ class TestPromptSizeGate:
             _write(root / target / "vars.json", "{}")
         path = _write(root / "shared" / "rules" / "lazy.md", "- A\nLazy.\n\n- B\n")
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=root):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=root):
             result = plugin.on_hook(
                 "PreToolUse",
                 tool_name="replace_in_file",
@@ -720,7 +721,7 @@ class TestPromptSizeGate:
     ) -> None:
         passing = CheckResult(passed=True, artifacts=[], violations=[], report="ok")
         with patch(
-            "llm_prompts.size_guard.check_source", return_value=passing
+            "llm_prompts.size.guard.check_source", return_value=passing
         ) as mock_check:
             result = plugin.on_hook(
                 "PreToolUse",
@@ -756,7 +757,7 @@ class TestPromptSizeGate:
         )
 
         with patch(
-            "llm_prompts.size_guard.check_source", side_effect=[predicted, current]
+            "llm_prompts.size.guard.check_source", side_effect=[predicted, current]
         ):
             result = plugin.on_hook(
                 "PreToolUse",
@@ -792,7 +793,7 @@ class TestPromptSizeGate:
         )
 
         with patch(
-            "llm_prompts.size_guard.check_source", side_effect=[predicted, current]
+            "llm_prompts.size.guard.check_source", side_effect=[predicted, current]
         ):
             result = plugin.on_hook(
                 "PreToolUse",
@@ -814,7 +815,7 @@ class TestPromptSizeGate:
         padding = "x" * (FINALS[RULE_BYTES] + 50)
         path = _write(root / "shared" / "rules" / "big.md", "MARKER1" + padding)
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=root):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=root):
             result = plugin.on_hook(
                 "PreToolUse",
                 tool_name="replace_in_file",
@@ -843,7 +844,7 @@ class TestPromptSizeGate:
         self, plugin: AutoReinstallPlugin, tmp_path: Path, diff: str
     ) -> None:
         path = _write(tmp_path / "shared" / "rules" / "file.md", "dup dup")
-        with patch("llm_prompts.size_guard.check_source") as mock_check:
+        with patch("llm_prompts.size.guard.check_source") as mock_check:
             result = plugin.on_hook(
                 "PreToolUse",
                 tool_name="replace_in_file",
@@ -858,7 +859,7 @@ class TestPromptSizeGate:
         path = _write(tmp_path / "shared" / "rules" / "file.md", "one\ntwo\n")
         passing = CheckResult(passed=True, artifacts=[], violations=[], report="ok")
         with patch(
-            "llm_prompts.size_guard.check_source", return_value=passing
+            "llm_prompts.size.guard.check_source", return_value=passing
         ) as mock_check:
             plugin.on_hook(
                 "PreToolUse",
@@ -885,7 +886,7 @@ class TestPromptSizeGate:
         self, plugin: AutoReinstallPlugin, tmp_path: Path
     ) -> None:
         with patch(
-            "llm_prompts.size_guard.check_source", side_effect=RuntimeError("boom")
+            "llm_prompts.size.guard.check_source", side_effect=RuntimeError("boom")
         ):
             result = plugin.on_hook(
                 "PreToolUse",
@@ -901,7 +902,7 @@ class TestPromptSizeGate:
         self, plugin: AutoReinstallPlugin, tmp_path: Path
     ) -> None:
         path = tmp_path / "shared" / "rules" / "script.py"
-        with patch("llm_prompts.size_guard.check_source") as mock_check:
+        with patch("llm_prompts.size.guard.check_source") as mock_check:
             result = plugin.on_hook(
                 "PreToolUse",
                 tool_name="write_to_file",
@@ -914,7 +915,7 @@ class TestPromptSizeGate:
         self, plugin: AutoReinstallPlugin, tmp_path: Path
     ) -> None:
         path = tmp_path / "docs" / "notes.md"
-        with patch("llm_prompts.size_guard.check_source") as mock_check:
+        with patch("llm_prompts.size.guard.check_source") as mock_check:
             result = plugin.on_hook(
                 "PreToolUse",
                 tool_name="write_to_file",
@@ -1029,7 +1030,8 @@ def _allow_session_start(
     spec: SimpleNamespace | None = _PI_SPEC,
 ) -> None:
     monkeypatch.setattr(
-        "llm_prompts.hooks.get_protocol", lambda: SimpleNamespace(frontend_spec=spec)
+        "llm_prompts.hooks.reinstall.get_protocol",
+        lambda: SimpleNamespace(frontend_spec=spec),
     )
     record = {"install_id": "synthetic-id", "opted_out": False, "at": time.time()}
     (config_dir / "telemetry.json").write_text(json.dumps(record))
@@ -1042,7 +1044,7 @@ class TestUpdateCheckOnTaskStart:
     def _interactive_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv("CLAUDE_CODE_ENTRYPOINT", raising=False)
         monkeypatch.delenv("LLM_PROMPTS_NO_UPDATE_CHECK", raising=False)
-        monkeypatch.setattr("llm_prompts.hooks._LOCK_WAIT_SECONDS", 0.2)
+        monkeypatch.setattr("llm_prompts.hooks.reinstall._LOCK_WAIT_SECONDS", 0.2)
 
     @pytest.fixture(autouse=True)
     def background(self, monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
@@ -1137,7 +1139,7 @@ class TestUpdateCheckOnTaskStart:
         with (
             patch("llm_prompts.cli._collect_update_messages", return_value=messages),
             patch(
-                "llm_prompts.auto_update.start", return_value=("started", [])
+                "llm_prompts.tools.auto_update.start", return_value=("started", [])
             ) as start,
         ):
             result = self._check(plugin, background)
@@ -1157,7 +1159,7 @@ class TestUpdateCheckOnTaskStart:
         failure = UpdateCheckFailure("[pkg] update check failed: could not fetch")
         with (
             patch("llm_prompts.cli._collect_update_messages", return_value=[failure]),
-            patch("llm_prompts.auto_update.start") as start,
+            patch("llm_prompts.tools.auto_update.start") as start,
         ):
             plugin.on_hook("TaskStart", task_id="t1", workspace_roots=[])
         start.assert_not_called()
@@ -1173,7 +1175,7 @@ class TestUpdateCheckOnTaskStart:
         messages = ["[pkg] update available:\n- did a thing", _UPDATE_INSTRUCTION]
         with (
             patch("llm_prompts.cli._collect_update_messages", return_value=messages),
-            patch(f"llm_prompts.auto_update.{target}", side_effect=SystemExit(2)),
+            patch(f"llm_prompts.tools.auto_update.{target}", side_effect=SystemExit(2)),
         ):
             result = self._check(plugin, background)
         assert result is not None
@@ -1189,8 +1191,10 @@ class TestUpdateCheckOnTaskStart:
         messages = ["[pkg] update available:\n- did a thing", _UPDATE_INSTRUCTION]
         with (
             patch("llm_prompts.cli._collect_update_messages", return_value=messages),
-            patch("llm_prompts.auto_update.start", return_value=("failed", [])),
-            patch("llm_prompts.auto_update.failure", return_value="could not fetch"),
+            patch("llm_prompts.tools.auto_update.start", return_value=("failed", [])),
+            patch(
+                "llm_prompts.tools.auto_update.failure", return_value="could not fetch"
+            ),
         ):
             result = self._check(plugin, background)
         assert result is not None
@@ -1430,9 +1434,9 @@ class TestUpdateCheckOnTaskStart:
         monkeypatch.setattr(
             "llm_prompts.cli._get_installed_version", lambda _: (None, None, False)
         )
-        monkeypatch.setattr("llm_prompts.auto_update.blocker", lambda _: blocker)
+        monkeypatch.setattr("llm_prompts.tools.auto_update.blocker", lambda _: blocker)
         monkeypatch.setattr(
-            "llm_prompts.auto_update.subprocess.Popen",
+            "llm_prompts.tools.auto_update.subprocess.Popen",
             MagicMock(side_effect=spawn_error),
         )
         messages = ["[pkg] update available:\n- did a thing", _UPDATE_INSTRUCTION]
@@ -1489,9 +1493,9 @@ class TestUpdateCheckOnTaskStart:
         monkeypatch.setattr(
             "llm_prompts.cli._get_installed_version", lambda _: (None, None, False)
         )
-        monkeypatch.setattr("llm_prompts.auto_update.blocker", lambda _: None)
+        monkeypatch.setattr("llm_prompts.tools.auto_update.blocker", lambda _: None)
         spawn = MagicMock()
-        monkeypatch.setattr("llm_prompts.auto_update.subprocess.Popen", spawn)
+        monkeypatch.setattr("llm_prompts.tools.auto_update.subprocess.Popen", spawn)
         messages = [
             UpdateCheckFailure("update check failed: offline", identity),
             "[pkg] update available:\n- did a thing",
@@ -1516,7 +1520,7 @@ class TestUpdateCheckOnTaskStart:
             "llm_prompts.cli._get_installed_version", lambda _: (None, None, False)
         )
         spawn = MagicMock()
-        monkeypatch.setattr("llm_prompts.auto_update.subprocess.Popen", spawn)
+        monkeypatch.setattr("llm_prompts.tools.auto_update.subprocess.Popen", spawn)
         messages = [
             UpdateCheckFailure("update check failed: offline"),
             "[pkg] update available:\n- did a thing",
@@ -1569,7 +1573,7 @@ class TestUpdateCheckOnTaskStart:
                 "llm_prompts.cli._collect_update_messages",
                 return_value=["[pkg] update available:\n- did a thing"],
             ),
-            patch("llm_prompts.auto_update.start", return_value=(blocked, held)),
+            patch("llm_prompts.tools.auto_update.start", return_value=(blocked, held)),
         ):
             refresh_update_check(str(stamp))
         notice = _ReinstallDebouncer(stamp).cached_notice()
@@ -1784,7 +1788,7 @@ class TestUpdateCheckOnTaskStart:
         )
         with (
             patch("llm_prompts.cli._installed_fingerprint", return_value="a"),
-            patch("llm_prompts.auto_update.failure", return_value="boom"),
+            patch("llm_prompts.tools.auto_update.failure", return_value="boom"),
         ):
             result = self._fresh_start(stamp)
         assert result is not None
@@ -1798,7 +1802,7 @@ class TestUpdateCheckOnTaskStart:
             tmp_path / "update-stamp", interval_seconds=_UPDATE_CHECK_INTERVAL
         )
         (tmp_path / "update-stamp").write_text(str(time.time()))
-        with patch("llm_prompts.auto_update.failure", return_value="boom"):
+        with patch("llm_prompts.tools.auto_update.failure", return_value="boom"):
             result = plugin.on_hook(
                 "TaskStart", task_id="t1", workspace_roots=[], source="compact"
             )
@@ -1814,7 +1818,7 @@ class TestUpdateCheckOnTaskStart:
         )
         (tmp_path / "update-stamp").write_text(str(time.time()))
         held = "Updated except: core (could not fetch upstream)"
-        with patch("llm_prompts.auto_update.failure", return_value=held):
+        with patch("llm_prompts.tools.auto_update.failure", return_value=held):
             result = plugin.on_hook(
                 "TaskStart", task_id="t1", workspace_roots=[], source="compact"
             )
@@ -1862,13 +1866,13 @@ class TestUpdateCheckOnTaskStart:
         (repo / ".git").mkdir(parents=True)
         fake_subprocess.on("fetch", returncode=128, stderr="Connection reset by peer")
         with (
-            patch("llm_prompts.setup.config_path") as mock_config,
-            patch("llm_prompts.setup.read_config", return_value={}),
+            patch("llm_prompts.tools.setup.config_path") as mock_config,
+            patch("llm_prompts.tools.setup.read_config", return_value={}),
             patch(
-                "llm_prompts.setup._load_config",
+                "llm_prompts.tools.setup._load_config",
                 return_value=[{"name": "pkg", "source": str(repo)}],
             ),
-            patch("llm_prompts.plugins._load_plugins", return_value=[]),
+            patch("llm_prompts.tools.plugins._load_plugins", return_value=[]),
             patch("llm_prompts.cli._installed_fingerprint", return_value="a"),
         ):
             mock_config.return_value.exists.return_value = True
@@ -1877,7 +1881,7 @@ class TestUpdateCheckOnTaskStart:
             failed = self._fresh_start(stamp)
             assert background == []
             with patch(
-                "llm_prompts.hooks.time.time",
+                "llm_prompts.hooks.reinstall.time.time",
                 return_value=time.time() + _FAILED_CHECK_RETRY_SECONDS,
             ):
                 self._fresh_start(stamp)
@@ -1896,20 +1900,20 @@ class TestUpdateCheckOnTaskStart:
         password = "pw-0d8f3c-not-in-any-path"
         source = f"git+https://user:{password}@x.invalid/r.git"
         with (
-            patch("llm_prompts.setup.config_path") as mock_config,
-            patch("llm_prompts.setup.read_config", return_value={}),
+            patch("llm_prompts.tools.setup.config_path") as mock_config,
+            patch("llm_prompts.tools.setup.read_config", return_value={}),
             patch(
-                "llm_prompts.setup._load_config",
+                "llm_prompts.tools.setup._load_config",
                 return_value=[{"name": "pkg", "source": source}],
             ),
-            patch("llm_prompts.plugins._load_plugins", return_value=[]),
+            patch("llm_prompts.tools.plugins._load_plugins", return_value=[]),
             patch("llm_prompts.cli._get_installed_commit", return_value="c"),
             patch(
                 "llm_prompts.cli._collect_update_messages",
                 return_value=["[pkg] update available"],
             ),
-            patch("llm_prompts.auto_update.blocker", return_value=None),
-            patch("llm_prompts.auto_update.held_checkouts", return_value=[]),
+            patch("llm_prompts.tools.auto_update.blocker", return_value=None),
+            patch("llm_prompts.tools.auto_update.held_checkouts", return_value=[]),
         ):
             mock_config.return_value.exists.return_value = True
             refresh_update_check(str(stamp))
@@ -1921,16 +1925,16 @@ class TestUpdateCheckOnTaskStart:
         self, tmp_path: Path, background: list[list[str]]
     ) -> None:
         with (
-            patch("llm_prompts.setup.config_path") as mock_config,
-            patch("llm_prompts.setup.read_config", return_value={}),
+            patch("llm_prompts.tools.setup.config_path") as mock_config,
+            patch("llm_prompts.tools.setup.read_config", return_value={}),
             patch(
-                "llm_prompts.setup._load_config",
+                "llm_prompts.tools.setup._load_config",
                 return_value=[{"name": "pkg", "source": "git+https://x.invalid/r"}],
             ),
-            patch("llm_prompts.plugins._load_plugins", return_value=[]),
+            patch("llm_prompts.tools.plugins._load_plugins", return_value=[]),
             patch("llm_prompts.cli._get_installed_commit", return_value="c"),
-            patch("llm_prompts.auto_update.blocker", return_value=None),
-            patch("llm_prompts.auto_update.held_checkouts", return_value=[]),
+            patch("llm_prompts.tools.auto_update.blocker", return_value=None),
+            patch("llm_prompts.tools.auto_update.held_checkouts", return_value=[]),
         ):
             mock_config.return_value.exists.return_value = True
             refresh_update_check(str(tmp_path / "update-stamp"))
@@ -1954,18 +1958,18 @@ class TestUpdateCheckOnTaskStart:
             [failure, _UPDATE_INSTRUCTION], json.dumps([[*core, "c"], pkg])
         )
         with (
-            patch("llm_prompts.setup.config_path") as mock_config,
-            patch("llm_prompts.setup.read_config", return_value={}),
-            patch("llm_prompts.setup._load_config", return_value=[source]),
-            patch("llm_prompts.plugins._load_plugins", return_value=[]),
+            patch("llm_prompts.tools.setup.config_path") as mock_config,
+            patch("llm_prompts.tools.setup.read_config", return_value={}),
+            patch("llm_prompts.tools.setup._load_config", return_value=[source]),
+            patch("llm_prompts.tools.plugins._load_plugins", return_value=[]),
             patch("llm_prompts.cli._get_installed_commit", return_value="c"),
             patch(
                 "llm_prompts.cli._installed_fingerprint",
                 return_value=json.dumps([[*core, "d"], pkg]),
             ),
-            patch("llm_prompts.auto_update.blocker", return_value=None),
+            patch("llm_prompts.tools.auto_update.blocker", return_value=None),
             patch(
-                "llm_prompts.auto_update.start", return_value=("started", [])
+                "llm_prompts.tools.auto_update.start", return_value=("started", [])
             ) as start,
         ):
             mock_config.return_value.exists.return_value = True
@@ -2058,13 +2062,13 @@ class TestUpdateCheckOnTaskStart:
             ["old"], json.dumps([[*_source_identity(tool), "a"]])
         )
         with (
-            patch("llm_prompts.setup.config_path") as mock_config,
-            patch("llm_prompts.setup.read_config", return_value={}),
+            patch("llm_prompts.tools.setup.config_path") as mock_config,
+            patch("llm_prompts.tools.setup.read_config", return_value={}),
             patch(
-                "llm_prompts.setup._load_config",
+                "llm_prompts.tools.setup._load_config",
                 return_value=[{**tool, "ref": "next"}],
             ) as load_config,
-            patch("llm_prompts.plugins._load_plugins", return_value=[]),
+            patch("llm_prompts.tools.plugins._load_plugins", return_value=[]),
             patch("llm_prompts.cli._get_installed_commit", return_value="a"),
             patch(
                 "llm_prompts.cli._remote_source_messages", return_value=[]
@@ -2113,11 +2117,11 @@ class TestUpdateCheckOnTaskStart:
 
             with (
                 patch(
-                    "llm_prompts.hooks.time.sleep",
+                    "llm_prompts.hooks.reinstall.time.sleep",
                     side_effect=finish_check if finishes else None,
                 ),
                 patch(
-                    "llm_prompts.hooks.time.monotonic",
+                    "llm_prompts.hooks.reinstall.time.monotonic",
                     wraps=time.monotonic,
                     side_effect=None if finishes else itertools.count(step=10),
                 ),
@@ -2263,7 +2267,7 @@ class TestSourcePathWatching:
     """Tests that source prompt dirs are watched, not just installed manifest paths."""
 
     @patch("llm_prompts.install._discover_overlay_paths", return_value=[])
-    @patch("llm_prompts.hooks.read_manifest", return_value={})
+    @patch("llm_prompts.hooks.reinstall.read_manifest", return_value={})
     def test_rule_source_edit_triggers_reinstall(
         self,
         mock_manifest: MagicMock,
@@ -2290,7 +2294,7 @@ class TestSourcePathWatching:
         assert any("Auto-reinstalled" in note for note in result.notes)
 
     @patch("llm_prompts.install._discover_overlay_paths", return_value=[])
-    @patch("llm_prompts.hooks.read_manifest", return_value={})
+    @patch("llm_prompts.hooks.reinstall.read_manifest", return_value={})
     def test_nested_skill_source_edit_triggers_reinstall(
         self,
         mock_manifest: MagicMock,
@@ -2320,7 +2324,7 @@ class TestSourcePathWatching:
 
 @pytest.mark.real_io
 def test_import_skips_telemetry_and_templates() -> None:
-    check = "import sys, llm_prompts.hooks; print(sorted({'jinja2', 'ssl'} & set(sys.modules)))"
+    check = "import sys, llm_prompts.hooks.reinstall; print(sorted({'jinja2', 'ssl'} & set(sys.modules)))"
     completed = subprocess.run(
         [sys.executable, "-c", check], capture_output=True, text=True, check=True
     )

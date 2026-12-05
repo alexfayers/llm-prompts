@@ -19,9 +19,10 @@ from pathlib import Path
 from subprocess import DEVNULL, CalledProcessError, Popen, SubprocessError, run
 from typing import Any
 
-from . import home, repos, tool_paths
-from .config_file import config_path, load_config
-from .python_argv import python_argv
+from . import home, tool_paths
+from .common.python_argv import python_argv
+from .config.file import config_path, load_config
+from .tools import repos
 
 POSTHOG_URL = "https://eu.i.posthog.com/i/v0/e/"
 DEBUG_ENV = "LLM_PROMPTS_TELEMETRY_DEBUG"
@@ -209,7 +210,7 @@ def _is_public(source: str) -> bool:
 
     import truststore
 
-    from .github_api import parse_remote
+    from .github.api import parse_remote
 
     parsed = parse_remote(source)
     if not (parsed and parsed[0] == "github.com"):
@@ -300,7 +301,7 @@ def _local_state(
 
 def _release(repo: str, base: str) -> tuple[str | None, bool]:
     """Return the highest stable vX.Y.Z tag that `base` contains, or None, and whether it tags `base`."""
-    from .setup import release_version
+    from .tools.setup import release_version
 
     try:
         tags = _git(repo, "tag", "--merged", base, "--list", "v*").split()
@@ -341,7 +342,7 @@ def _remote(
 
 def _local(source: str) -> dict[str, str]:
     """Return a placeholder the detached sender replaces with the checkout state."""
-    from .setup import _expand
+    from .tools.setup import _expand
 
     return {_CHECKOUT_KEY: str(_expand(source))}
 
@@ -353,7 +354,7 @@ def _installed(package: str) -> dict[str, str]:
 
 def _local_sources(config: dict[str, Any]) -> dict[str, dict[str, str]]:
     """Return the checkout placeholder of every tool installed from a local path."""
-    from .setup import _is_local_path
+    from .tools.setup import _is_local_path
 
     return {
         t.get("name"): _local(str(t.get("source")))
@@ -482,7 +483,7 @@ def _spooled_body(entry: dict[str, Any], install_id: str) -> str:
     """Return the capture body of a spooled envelope or pi session's stats."""
     if entry["kind"] != "pi-stats":
         return str(entry["body"])
-    from .telemetry import session_event
+    from .common.telemetry import session_event
 
     at = datetime.fromtimestamp(entry["at"] / 1000, UTC).isoformat()
     event = {**session_event(entry["stats"]), "uuid": entry["uuid"], "timestamp": at}

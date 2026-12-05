@@ -13,15 +13,15 @@ import pytest
 from cline_hooks.plugins.file_structure import MAX_FILES_PER_FOLDER
 from jinja2 import TemplateSyntaxError
 
-from llm_prompts import repos
-from llm_prompts.render_template import (
+from llm_prompts.render.template import (
     _JINJA_ENV,
     _read_text,
     find_unreplaced_variables,
     load_vars,
     substitute_variables,
 )
-from llm_prompts.setup import config_path
+from llm_prompts.tools import repos
+from llm_prompts.tools.setup import config_path
 
 BRANCHED = (
     "before\n"
@@ -59,7 +59,7 @@ class TestSubstituteVariables:
     def test_has_command_branches_on_path_lookup(
         self, monkeypatch: pytest.MonkeyPatch, path: str | None, expected: str
     ) -> None:
-        monkeypatch.setattr("llm_prompts.render_template.shutil.which", lambda _: path)
+        monkeypatch.setattr("llm_prompts.render.template.shutil.which", lambda _: path)
 
         assert (
             substitute_variables('{% if has_command("tool") %}\nyes\n{% endif %}\n', {})

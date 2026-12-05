@@ -8,8 +8,9 @@ from typing import Any
 
 import pytest
 
-from llm_prompts import home, worktrees
-from llm_prompts.worktrees import (
+from llm_prompts import home
+from llm_prompts.git import worktrees
+from llm_prompts.git.worktrees import (
     CorruptRecord,
     Link,
     WorktreeEntry,

@@ -15,25 +15,20 @@ from unittest.mock import patch
 import pytest
 from conftest import run_capturing_exit
 
-from llm_prompts import (
-    cli,
-    contribute,
-    github_api,
-    main_sync,
-    network,
-    repos,
-    setup,
-    worktrees,
-)
-from llm_prompts.contribute import (
+from llm_prompts import cli
+from llm_prompts.common.exit_reason import Reason
+from llm_prompts.git import main_sync, network, worktrees
+from llm_prompts.git.worktrees import Link, WorktreeEntry, load_entries
+from llm_prompts.github import api as github_api
+from llm_prompts.github import contribute
+from llm_prompts.github.contribute import (
     Commit,
     SyncOptions,
     empty_sections_message,
     pr_title,
 )
-from llm_prompts.exit_reason import Reason
 from llm_prompts.guards.receipts import add_review, review_key
-from llm_prompts.worktrees import Link, WorktreeEntry, load_entries
+from llm_prompts.tools import repos, setup
 
 pytestmark = pytest.mark.real_io
 
@@ -499,12 +494,13 @@ def run_update(project: Project, exit_code: int | None = None) -> Any:
     with (
         patch("sys.argv", ["llm-prompts", "update"]),
         patch(
-            "llm_prompts.manifest.read_manifest", return_value={"kiro": {"files": []}}
+            "llm_prompts.render.manifest.read_manifest",
+            return_value={"kiro": {"files": []}},
         ),
-        patch("llm_prompts.setup.detect_stale_local_tools", return_value=set()),
-        patch("llm_prompts.setup.run_setup", return_value=False),
+        patch("llm_prompts.tools.setup.detect_stale_local_tools", return_value=set()),
+        patch("llm_prompts.tools.setup.run_setup", return_value=False),
         patch("llm_prompts.install.main", return_value=frozenset()) as install,
-        patch("llm_prompts.plugins.pull_plugin_sources", return_value={}),
+        patch("llm_prompts.tools.plugins.pull_plugin_sources", return_value={}),
     ):
         assert run_capturing_exit(cli.main) == exit_code
     return install
@@ -540,9 +536,12 @@ def test_update_says_when_main_has_no_copy_code_to_add_the_recorded_copies_next_
         "[llm-prompts] main has no copy-into-main code, so the next update cannot add "
         "recorded copies: feat/a" in capsys.readouterr().out
     )
-    (own / "src/llm_prompts").mkdir(parents=True)
+    (own / "src/llm_prompts/github").mkdir(parents=True)
     project.commit(
-        own, "src/llm_prompts/contribute.py", "def copy_recorded(): ...\n", "feat: copy"
+        own,
+        "src/llm_prompts/github/contribute.py",
+        "def copy_recorded(): ...\n",
+        "feat: copy",
     )
 
     cli._pull_local_sources()
@@ -592,12 +591,13 @@ def test_update_still_reinstalls_when_a_copy_conflicts_and_names_the_worktree(
     with (
         patch("sys.argv", ["llm-prompts", "update"]),
         patch(
-            "llm_prompts.manifest.read_manifest", return_value={"kiro": {"files": []}}
+            "llm_prompts.render.manifest.read_manifest",
+            return_value={"kiro": {"files": []}},
         ),
-        patch("llm_prompts.setup.detect_stale_local_tools", return_value=set()),
-        patch("llm_prompts.setup.run_setup", return_value=False),
+        patch("llm_prompts.tools.setup.detect_stale_local_tools", return_value=set()),
+        patch("llm_prompts.tools.setup.run_setup", return_value=False),
         patch("llm_prompts.install.main", return_value=frozenset()) as install,
-        patch("llm_prompts.plugins.pull_plugin_sources"),
+        patch("llm_prompts.tools.plugins.pull_plugin_sources"),
     ):
         cli.main()
 
@@ -619,7 +619,7 @@ def test_update_holds_a_source_whose_copy_fails_and_still_reinstalls(
 
     with (
         patch(
-            "llm_prompts.contribute.copy_recorded",
+            "llm_prompts.github.contribute.copy_recorded",
             side_effect=subprocess.CalledProcessError(1, "git", stderr="boom"),
         ),
     ):

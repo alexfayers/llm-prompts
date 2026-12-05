@@ -253,7 +253,7 @@ def _removed(path: Path, toplevel: Path, removed: set[str]) -> bool:
 def _detected_gate(toplevel: Path, removed: set[str]) -> _TestRun | None:
     """Return the test run of the gate overlay, then core, test-gates.json detects without the ``removed`` paths, or None."""
     from ..install import _discover_overlay_paths
-    from ..overlay_merge import TEST_GATES, merged_test_gates
+    from ..render.overlay import TEST_GATES, merged_test_gates
 
     present = _gate_files(toplevel, removed)
 
@@ -1198,7 +1198,7 @@ def _forces(words: list[str]) -> bool:
 
 def _reapply_commands(toplevel: Path) -> set[tuple[str, ...]]:
     """Return the git calls of each command llm-prompts printed to reapply what a sync set aside in the checkout."""
-    from ..main_sync import saved_conflicts  # ruff: ignore[import-outside-top-level]
+    from ..git.main_sync import saved_conflicts  # ruff: ignore[import-outside-top-level]
 
     commands = {
         (cmd.name, *words)

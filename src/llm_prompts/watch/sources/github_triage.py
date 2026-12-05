@@ -8,7 +8,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, ClassVar, Self
 
-from ...network import run_with_retries
+from ...git.network import run_with_retries
 from ..core.source import Fields, WatchError
 from .rest import conditional_get
 

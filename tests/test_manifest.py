@@ -9,10 +9,10 @@ from unittest.mock import patch
 
 import pytest
 
-from llm_prompts.exit_reason import ExitReason
+from llm_prompts.common.exit_reason import ExitReason
 from llm_prompts.install import main as install_main
 from llm_prompts.install import uninstall
-from llm_prompts.manifest import (
+from llm_prompts.render.manifest import (
     delete_agent,
     delete_rendered_rules,
     read_manifest,
@@ -26,7 +26,7 @@ from llm_prompts.manifest import (
 def manifest_path(tmp_path: Path) -> Iterator[Path]:
     """Redirect the manifest to a temp file for the duration of a test."""
     path = tmp_path / "installed.json"
-    with patch("llm_prompts.manifest.manifest_path", return_value=path):
+    with patch("llm_prompts.render.manifest.manifest_path", return_value=path):
         yield path
 
 
@@ -34,7 +34,7 @@ def manifest_path(tmp_path: Path) -> Iterator[Path]:
 def rendered_rules_dir(tmp_path: Path) -> Iterator[Path]:
     """Redirect the rendered-rule cache to a temp directory for the duration of a test."""
     path = tmp_path / "rendered-rules"
-    with patch("llm_prompts.manifest.rendered_rules_dir", return_value=path):
+    with patch("llm_prompts.render.manifest.rendered_rules_dir", return_value=path):
         yield path
 
 
@@ -147,12 +147,18 @@ class TestAtomicWrites:
         before = manifest_path.read_text(encoding="utf-8")
 
         with (
-            patch("llm_prompts.jsonfile.shutil.copymode", side_effect=OSError("disk")),
+            patch(
+                "llm_prompts.common.jsonfile.shutil.copymode",
+                side_effect=OSError("disk"),
+            ),
             pytest.raises(OSError),
         ):
             write_manifest("codex", ["b"])
         with (
-            patch("llm_prompts.jsonfile.shutil.copymode", side_effect=OSError("disk")),
+            patch(
+                "llm_prompts.common.jsonfile.shutil.copymode",
+                side_effect=OSError("disk"),
+            ),
             pytest.raises(OSError),
         ):
             delete_agent("kiro")

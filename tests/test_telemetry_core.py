@@ -15,7 +15,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from llm_prompts import telemetry, telemetry_core
+from llm_prompts import telemetry_core
+from llm_prompts.common import telemetry
 
 OPT_OUTS = ("DO_NOT_TRACK", "LLM_PROMPTS_NO_TELEMETRY", "CI")
 DAY = telemetry_core.OPT_STATE_MAX_AGE
@@ -32,7 +33,7 @@ def _state(config_dir: Path) -> dict[str, Any]:
 def test_importing_the_core_pulls_in_no_command_modules() -> None:
     script = (
         "import sys, llm_prompts.telemetry_core;"
-        "print([m for m in ('install', 'manifest', 'setup', 'cli')"
+        "print([m for m in ('install', 'render.manifest', 'tools.setup', 'cli')"
         " if f'llm_prompts.{m}' in sys.modules])"
     )
 

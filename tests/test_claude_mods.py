@@ -21,7 +21,7 @@ def _install(
         patch("llm_prompts.install.Path.home", return_value=home),
         patch("llm_prompts.install._claude_version", return_value=version),
         patch("llm_prompts.install._discover_overlay_paths", return_value=[]),
-        patch("llm_prompts.manifest.manifest_path", return_value=manifest),
+        patch("llm_prompts.render.manifest.manifest_path", return_value=manifest),
         patch("llm_prompts.install._running_as_installed_tool", return_value=True),
     ):
         install_main(["claude-code"])

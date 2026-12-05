@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from llm_prompts import mcp
+from llm_prompts.render import mcp
 
 URL = "http://mcp.test/mcp"
 

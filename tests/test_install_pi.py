@@ -16,8 +16,7 @@ import pytest
 import yaml
 from conftest import fake_mcp_server
 
-from llm_prompts import manifest as manifest_module
-from llm_prompts.exit_reason import ExitReason
+from llm_prompts.common.exit_reason import ExitReason
 from llm_prompts.install import (
     _expanded_definition,
     _linked_content,
@@ -35,11 +34,12 @@ from llm_prompts.install import (
     uninstall,
 )
 from llm_prompts.install import main as install_main
-from llm_prompts.prompt_lint import CHECKS
-from llm_prompts.render_template import clear_read_cache, strip_gating_keys
-from llm_prompts.setup import config_path
-from llm_prompts.size_guard import CheckResult, Violation, check
-from llm_prompts.size_limits import PI_ROLE_PROMPT_BYTES, RULE_BYTES
+from llm_prompts.render import manifest as manifest_module
+from llm_prompts.render.template import clear_read_cache, strip_gating_keys
+from llm_prompts.size.guard import CheckResult, Violation, check
+from llm_prompts.size.limits import PI_ROLE_PROMPT_BYTES, RULE_BYTES
+from llm_prompts.size.prompt_lint import CHECKS
+from llm_prompts.tools.setup import config_path
 
 _CORE_FRAGMENT = (
     Path(__file__).parent.parent
@@ -122,7 +122,7 @@ def _install(
         patch(
             "llm_prompts.install._discover_overlay_paths", return_value=overlays or []
         ),
-        patch("llm_prompts.manifest.manifest_path", return_value=manifest),
+        patch("llm_prompts.render.manifest.manifest_path", return_value=manifest),
         patch("llm_prompts.install._running_as_installed_tool", return_value=trusted),
     ):
         return install_main(targets or ["pi"], only=only)
@@ -378,7 +378,7 @@ class TestPiPackages:
     def _uninstall(self, home: Path, manifest: Path) -> None:
         with (
             patch("llm_prompts.install.Path.home", return_value=home),
-            patch("llm_prompts.manifest.manifest_path", return_value=manifest),
+            patch("llm_prompts.render.manifest.manifest_path", return_value=manifest),
         ):
             uninstall(["pi"])
 
@@ -674,7 +674,7 @@ class TestPiPackages:
         recorded["agents"]["pi"].update(records)
         manifest.write_text(json.dumps(recorded), encoding="utf-8")
         with patch(
-            "llm_prompts.size_guard.resolve_skip_set",
+            "llm_prompts.size.guard.resolve_skip_set",
             return_value=({}, frozenset({"pi"})),
         ):
             _install(home, manifest)
@@ -712,7 +712,7 @@ class TestPiPackages:
 
         with (
             patch("llm_prompts.install.Path.home", return_value=home),
-            patch("llm_prompts.manifest.manifest_path", return_value=manifest),
+            patch("llm_prompts.render.manifest.manifest_path", return_value=manifest),
         ):
             uninstall(["pi"])
 
@@ -901,7 +901,7 @@ class TestPiPluginSkills:
 
         with (
             patch("llm_prompts.install.Path.home", return_value=home),
-            patch("llm_prompts.manifest.manifest_path", return_value=manifest),
+            patch("llm_prompts.render.manifest.manifest_path", return_value=manifest),
         ):
             uninstall(["pi"])
 
@@ -1720,7 +1720,7 @@ class TestPiSeedFiles:
 
         with (
             patch("llm_prompts.install.Path.home", return_value=home),
-            patch("llm_prompts.manifest.manifest_path", return_value=manifest),
+            patch("llm_prompts.render.manifest.manifest_path", return_value=manifest),
         ):
             uninstall(["pi"])
         _install(home, manifest)
@@ -2333,7 +2333,7 @@ class TestHerdsmanAgents:
             tmp_path, "pi_skills: tdd", {"generate_variants": ["sonnet-low"]}
         )
         skipped = {"pi": {(tmp_path / "o/shared/agents/a.md").resolve()}}
-        skip = patch("llm_prompts.size_guard.resolve_skip_set")
+        skip = patch("llm_prompts.size.guard.resolve_skip_set")
         with skip as resolve:
             resolve.return_value = (skipped, frozenset())
             _install(tmp_path / "h", tmp_path / "i.json", [tmp_path / "o"])
@@ -2539,7 +2539,7 @@ class TestPiMcpPermissions:
 
         with (
             patch("llm_prompts.install.Path.home", return_value=home),
-            patch("llm_prompts.manifest.manifest_path", return_value=manifest),
+            patch("llm_prompts.render.manifest.manifest_path", return_value=manifest),
         ):
             uninstall(["pi"])
 
@@ -3000,7 +3000,7 @@ class TestPiRoleLifecycle:
 
         with (
             patch("llm_prompts.install.Path.home", return_value=home),
-            patch("llm_prompts.manifest.manifest_path", return_value=manifest),
+            patch("llm_prompts.render.manifest.manifest_path", return_value=manifest),
         ):
             uninstall(["pi"])
 
@@ -3050,7 +3050,7 @@ class TestPiRoleLifecycle:
         violation = Violation(RULE_BYTES, "pi", "zz_core.md", 9, 1, skipped)
 
         with patch(
-            "llm_prompts.size_guard.check",
+            "llm_prompts.size.guard.check",
             return_value=CheckResult(False, [], [violation], ""),
         ):
             _install(home, manifest, [overlay])
@@ -3075,7 +3075,7 @@ class TestPiRoleLifecycle:
         violation = Violation(RULE_BYTES, "pi", "zz_core.md", 9, 1, skipped)
 
         with patch(
-            "llm_prompts.size_guard.check",
+            "llm_prompts.size.guard.check",
             return_value=CheckResult(False, [], [violation], ""),
         ):
             _install(home, manifest, [overlay])
@@ -3304,7 +3304,7 @@ class TestPiPackageInstallFailure:
             passed=False, artifacts=[], violations=[violation], report="failed"
         )
 
-        with patch("llm_prompts.size_guard.check", return_value=failing):
+        with patch("llm_prompts.size.guard.check", return_value=failing):
             failed, _, _ = self._install(tmp_path, overlay, fail=True)
 
         assert failed == "pi_package_failed"
@@ -3487,7 +3487,7 @@ class TestPiPackageRemoval:
     def test_dropped_owned_package_is_removed_until_gone(self, tmp_path: Path) -> None:
         self._install(tmp_path, ["npm:acme-ext"])
         with patch(
-            "llm_prompts.size_guard.resolve_skip_set",
+            "llm_prompts.size.guard.resolve_skip_set",
             return_value=({}, frozenset({"pi"})),
         ):
             self._install(tmp_path, [])
@@ -3531,7 +3531,7 @@ class TestPiPackageRemoval:
             patch("llm_prompts.install.Path.home", return_value=tmp_path / "home"),
             patch("llm_prompts.install.shutil.which", return_value="/usr/bin/pi"),
             patch(
-                "llm_prompts.manifest.manifest_path",
+                "llm_prompts.render.manifest.manifest_path",
                 return_value=tmp_path / "installed.json",
             ),
             patch(

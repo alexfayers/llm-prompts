@@ -22,8 +22,8 @@ from llm_prompts.install import (
     get_managed_dirs,
 )
 from llm_prompts.install import main as install_main
-from llm_prompts.manifest import AgentManifest
-from llm_prompts.render_template import parse_frontmatter, split_frontmatter
+from llm_prompts.render.manifest import AgentManifest
+from llm_prompts.render.template import parse_frontmatter, split_frontmatter
 
 pytestmark = pytest.mark.usefixtures("bare_tree")
 
@@ -950,7 +950,7 @@ class TestClaudeCodeAgentsManifestTracking:
         self, claude_home: Path
     ) -> None:
         from llm_prompts.install import uninstall
-        from llm_prompts.manifest import read_manifest
+        from llm_prompts.render.manifest import read_manifest
 
         agents_dir = claude_home / ".claude" / "agents"
         manifest_files = set(read_manifest()["claude-code"]["files"])
@@ -1250,7 +1250,7 @@ class TestMainOnlyAgent:
                 "llm_prompts.install._discover_overlay_paths", return_value=[overlay]
             ),
             patch(
-                "llm_prompts.size_guard._discover_overlay_paths",
+                "llm_prompts.size.guard._discover_overlay_paths",
                 return_value=[overlay],
             ),
         ):

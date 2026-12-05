@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from llm_prompts import repos
 from llm_prompts.install import AGENT_CLASSES
+from llm_prompts.tools import repos
 
 pytestmark = pytest.mark.real_io
 
@@ -93,7 +93,7 @@ def home(tmp_path: Path) -> Path:
 
 def _registry() -> list[dict[str, str]]:
     entries: list[dict[str, str]] = json.loads(
-        (Path(repos.__file__).parent / "repos.json").read_text(encoding="utf-8")
+        (Path(repos.__file__).parent.parent / "repos.json").read_text(encoding="utf-8")
     )["repos"]
     return entries
 

@@ -9,8 +9,8 @@ import pytest
 from textual.geometry import Size
 from textual.widgets import Footer, Static
 
-from llm_prompts.config_edit import load_doc
-from llm_prompts.settings_app import ReviewScreen, SettingsApp
+from llm_prompts.config.edit import load_doc
+from llm_prompts.config.settings_app import ReviewScreen, SettingsApp
 
 SIZE = Size(100, 40)
 

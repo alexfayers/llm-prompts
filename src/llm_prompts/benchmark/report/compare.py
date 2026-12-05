@@ -9,12 +9,12 @@ from math import sqrt
 from statistics import median
 from typing import Literal
 
-from llm_prompts import size_report
 from llm_prompts.benchmark.agents import AGENTS
 from llm_prompts.benchmark.fail_fast import SETUP_ERROR
 from llm_prompts.benchmark.scenarios.checks import BUDGET_CHECKS
 from llm_prompts.benchmark.types import Agent, Gate, Level, ResultRow
-from llm_prompts.size_limits import COLLECTION_BYTES
+from llm_prompts.size import report as size_report
+from llm_prompts.size.limits import COLLECTION_BYTES
 
 BYTES_PER_KB = 1024
 MIN_GATED_RUNS = 3

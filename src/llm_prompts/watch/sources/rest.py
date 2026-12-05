@@ -9,7 +9,7 @@ import time
 from collections.abc import Mapping
 from typing import Any, NamedTuple
 
-from ...network import run_with_retries
+from ...git.network import run_with_retries
 from ..core.source import WatchError
 
 PAGE = "?per_page=100"

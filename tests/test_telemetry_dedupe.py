@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from llm_prompts.telemetry import session_event
+from llm_prompts.common.telemetry import session_event
 
 SESSION = {
     "role": "main",

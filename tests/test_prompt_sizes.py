@@ -9,10 +9,9 @@ from unittest.mock import patch
 
 import pytest
 
-from llm_prompts.collection_size import _agent_bytes
-from llm_prompts.prompt_lint import MAX_SENTENCE_WORDS
-from llm_prompts.render_template import resolve_frontmatter, split_frontmatter
-from llm_prompts.size_guard import (
+from llm_prompts.render.template import resolve_frontmatter, split_frontmatter
+from llm_prompts.size.collection import _agent_bytes
+from llm_prompts.size.guard import (
     ALLOWANCES_FILENAME,
     CHECKED_TARGETS,
     Artifact,
@@ -26,7 +25,7 @@ from llm_prompts.size_guard import (
     iter_artifacts,
     parked_state_lines,
 )
-from llm_prompts.size_limits import (
+from llm_prompts.size.limits import (
     AGENT_BASE_DESCRIPTION_MAX_CHARS,
     AGENT_DESCRIPTION_CHARS,
     ALWAYS_AGENT_FRONTMATTER_BYTES,
@@ -64,6 +63,7 @@ from llm_prompts.size_limits import (
     Schedule,
     ScheduleStep,
 )
+from llm_prompts.size.prompt_lint import MAX_SENTENCE_WORDS
 
 
 class TestFinalsAndUnits:
@@ -267,7 +267,7 @@ class TestIterArtifactsDispatch:
     ) -> None:
         _make_prompts_tree(tmp_path)
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=tmp_path):
             artifacts = list(iter_artifacts([tmp_path], targets=("claude-code",)))
 
         by_name = {a.dest_name: a for a in artifacts if a.metric == RULE_BYTES}
@@ -281,7 +281,7 @@ class TestIterArtifactsDispatch:
     ) -> None:
         _make_prompts_tree(tmp_path)
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=tmp_path):
             artifacts = list(iter_artifacts([tmp_path], targets=("claude-code",)))
 
         desc = next(
@@ -302,7 +302,7 @@ class TestIterArtifactsDispatch:
     ) -> None:
         _make_prompts_tree(tmp_path)
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=tmp_path):
             artifacts = list(iter_artifacts([tmp_path], targets=("claude-code",)))
 
         agent_names = {
@@ -318,7 +318,7 @@ class TestIterArtifactsDispatch:
         _make_prompts_tree(tmp_path, targets=("claude-code", "pi"))
         workflow_metrics = {WORKFLOW_BYTES, WORKFLOW_LINES}
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=tmp_path):
             artifacts = list(iter_artifacts([tmp_path], targets=("claude-code", "pi")))
 
         assert {a.target for a in artifacts if a.metric in workflow_metrics} == {"pi"}
@@ -328,7 +328,7 @@ class TestIterArtifactsDispatch:
     ) -> None:
         _make_prompts_tree(tmp_path)
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=tmp_path):
             artifacts = list(iter_artifacts([tmp_path], targets=("claude-code",)))
 
         assert all(
@@ -346,7 +346,7 @@ class TestIterArtifactsDispatch:
             "# Agent-only rule\n\nNever substituted: {{AGENT}}.\n",
         )
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=tmp_path):
             artifacts = list(iter_artifacts([tmp_path], targets=("claude-code",)))
 
         leaked = [
@@ -396,7 +396,7 @@ class TestIterArtifactsDispatch:
         )
         _write(tmp_path / "shared" / "skills" / "demo" / "part.md", f"{line}\n")
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=tmp_path):
             artifacts = list(iter_artifacts([tmp_path], targets=("claude-code",)))
 
         failed = {v.dest_name for v in evaluate(artifacts) if v.metric == NO_LONG_LINES}
@@ -410,7 +410,7 @@ class TestIterArtifactsDispatch:
         content = "---\nname: PiOnly\n---\n\n- Item\nLazy continuation.\n"
         _write(source, content)
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=tmp_path):
             artifacts = list(iter_artifacts([tmp_path], targets=("pi",)))
             result = check_source(source, content, targets=("pi",))
 
@@ -428,7 +428,7 @@ class TestIterArtifactsDispatch:
             f"---\nname: demo\ndescription: {'x' * MAX_LINE_CHARS}\n---\n\nBody.\n",
         )
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=tmp_path):
             artifacts = list(iter_artifacts([tmp_path], targets=("claude-code",)))
 
         assert not [v for v in evaluate(artifacts) if v.metric == NO_LONG_LINES]
@@ -442,7 +442,7 @@ class TestIterArtifactsDispatch:
             "x" * (MAX_LINE_CHARS + 1) + "\n",
         )
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=own):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=own):
             artifacts = list(iter_artifacts([own, overlay], targets=("claude-code",)))
 
         dest_names = {a.dest_name for a in artifacts}
@@ -489,7 +489,7 @@ class TestIterArtifactsDispatch:
         _make_prompts_tree(tmp_path)
         source = tmp_path / "shared" / "rules" / "shared-rule.md"
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=tmp_path):
             result = check_source(
                 source, "# Shared rule\n\n" + body, targets=("claude-code",)
             )
@@ -572,7 +572,7 @@ class TestIterArtifactsDispatch:
         _make_prompts_tree(tmp_path)
         source = tmp_path / "shared" / "rules" / "shared-rule.md"
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=tmp_path):
             result = check_source(
                 source, "# Shared rule\n\n" + body, targets=("claude-code",)
             )
@@ -590,7 +590,7 @@ class TestIterArtifactsDispatch:
         )
         source = tmp_path / "shared" / "rules" / "shared-rule.md"
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=tmp_path):
             result = check_source(
                 source,
                 f"# Shared rule\n\nFirst.\n{sentence.replace(' push', chr(10) + 'push')}\n",
@@ -615,7 +615,7 @@ class TestIterArtifactsDispatch:
         rules = tmp_path / "shared" / "rules"
         _write(rules / other, f"# Other\n\n{text}\n")
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=tmp_path):
             result = check_source(
                 rules / "shared-rule.md",
                 f"# Shared rule\n\n{text}\n",
@@ -635,7 +635,7 @@ class TestIterArtifactsDispatch:
                 "Report the change to the lead and stop there now.\n",
             )
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=tmp_path):
             violations = evaluate(iter_artifacts([tmp_path], targets=("claude-code",)))
 
         assert sorted(
@@ -664,7 +664,7 @@ class TestIterArtifactsDispatch:
     def test_workflow_bytes_and_lines_measured(self, tmp_path: Path) -> None:
         _make_prompts_tree(tmp_path, targets=("pi",))
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=tmp_path):
             artifacts = list(iter_artifacts([tmp_path], targets=("pi",)))
 
         flow_bytes = next(
@@ -691,7 +691,7 @@ class TestIterArtifactsDispatch:
         _write(first / "shared" / "rules" / "one.md", "# One\n")
         _write(second / "shared" / "rules" / "two.md", "# Two\n")
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=own_root):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=own_root):
             names = {
                 a.dest_name
                 for a in iter_artifacts([first, second], targets=("claude-code",))
@@ -832,7 +832,7 @@ class TestCheck:
     ) -> None:
         _make_prompts_tree(tmp_path)
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=tmp_path):
             result = check([tmp_path], targets=("claude-code",))
 
         assert result.passed is True
@@ -855,7 +855,7 @@ class TestCheck:
             "---\nname: demo\ndescription: Broken.\n---\n\n{% if AGENT %}\n",
         )
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=tmp_path):
             result = check([tmp_path], targets=("claude-code",))
 
         assert result.passed is False
@@ -873,7 +873,7 @@ class TestCheck:
             "# Shared rule\n\n" + ("x " * FINALS[RULE_BYTES]),
         )
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=tmp_path):
             result = check([tmp_path], targets=("claude-code",))
 
         assert result.passed is False
@@ -895,7 +895,7 @@ class TestCheck:
             + "\n",
         )
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=tmp_path):
             result = check([tmp_path], targets=("claude-code",))
 
         expected = (
@@ -917,7 +917,7 @@ class TestCheck:
         _write(own_root / "shared" / "rules" / "own.md", "# Own\n")
         _write(overlay_root / "shared" / "rules" / "overlay.md", "# Overlay\n")
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=own_root):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=own_root):
             names = {
                 a.dest_name
                 for a in iter_artifacts([overlay_root], targets=("claude-code",))
@@ -933,7 +933,7 @@ class TestCheckWiresCollectionMetric:
     ) -> None:
         _make_prompts_tree(tmp_path, targets=("claude-code", "kiro"))
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=tmp_path):
             result = check([tmp_path], targets=("claude-code", "kiro"))
 
         collection = {
@@ -947,7 +947,7 @@ class TestCheckWiresCollectionMetric:
     ) -> None:
         _make_prompts_tree(tmp_path)
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=tmp_path):
             result = check([tmp_path], targets=("claude-code",))
 
         assert result.passed is True
@@ -959,7 +959,7 @@ class TestCollectionSplitsAlwaysLoadedFromOnDemand:
     def _measure(tmp_path: Path) -> dict[tuple[str, str], int]:
         targets = ("claude-code", "kiro")
         _make_prompts_tree(tmp_path, targets=targets)
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=tmp_path):
             result = check([tmp_path], targets=targets)
         return {(a.metric, a.target): int(a.value) for a in result.artifacts}
 
@@ -998,7 +998,7 @@ class TestCollectionSplitsAlwaysLoadedFromOnDemand:
     ) -> None:
         _make_prompts_tree(tmp_path, targets=("kiro",))
         _write(tmp_path / "shared" / "skills" / "demo" / "part.md", "Part text.\n")
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=tmp_path):
             result = check([tmp_path], targets=("kiro",))
 
         measured = {a.metric: int(a.value) for a in result.artifacts}
@@ -1016,7 +1016,7 @@ class TestCollectionSplitsAlwaysLoadedFromOnDemand:
             overlay / "shared" / "skills" / "demo" / "SKILL.md",
             "---\nname: demo\ndescription: A demo skill.\n---\n\nOverlay.\n",
         )
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=tmp_path):
             result = check([tmp_path, overlay], targets=("kiro",))
 
         measured = {a.metric: int(a.value) for a in result.artifacts}
@@ -1030,7 +1030,7 @@ class TestCollectionSplitsAlwaysLoadedFromOnDemand:
         overlay = tmp_path / "overlay"
         _make_prompts_tree(tmp_path, targets=("kiro",))
         _write(overlay / "shared" / "skills" / "demo" / "extra.md", "Extra part.\n")
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=tmp_path):
             result = check([tmp_path, overlay], targets=("kiro",))
 
         measured = {a.metric: int(a.value) for a in result.artifacts}
@@ -1051,9 +1051,9 @@ class TestCollectionSplitsAlwaysLoadedFromOnDemand:
     def test_rules_load_always_and_workflows_on_demand(self, tmp_path: Path) -> None:
         _make_prompts_tree(tmp_path)
         with (
-            patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path),
+            patch("llm_prompts.size.guard._own_root_dir", return_value=tmp_path),
             patch(
-                "llm_prompts.collection_size.content_subdirs",
+                "llm_prompts.size.collection.content_subdirs",
                 return_value=["rules", "workflows"],
             ),
         ):
@@ -1068,7 +1068,7 @@ class TestDeclaredAllowances:
     def test_absent_file_leaves_allowance_none(self, tmp_path: Path) -> None:
         _make_prompts_tree(tmp_path)
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=tmp_path):
             artifacts = list(iter_artifacts([tmp_path], targets=("claude-code",)))
 
         assert all(a.allowance is None for a in artifacts)
@@ -1080,7 +1080,7 @@ class TestDeclaredAllowances:
             json.dumps({SKILL_BODY_BYTES: {"demo": 9_000}}),
         )
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=tmp_path):
             artifacts = list(iter_artifacts([tmp_path], targets=("claude-code",)))
 
         by_metric_name = {(a.metric, a.dest_name): a for a in artifacts}
@@ -1102,7 +1102,7 @@ class TestDeclaredAllowances:
             json.dumps({RULE_BYTES: {"shared-rule.md": 4_000}}),
         )
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=tmp_path):
             artifacts = list(iter_artifacts([tmp_path], targets=CHECKED_TARGETS))
 
         rule_bytes = [
@@ -1122,7 +1122,7 @@ class TestDeclaredAllowances:
             json.dumps({FRONTMATTER_VALID: {"demo": 1}}),
         )
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=tmp_path):
             allowances, errors = _declared_allowances(tmp_path)
             artifacts = list(iter_artifacts([tmp_path], targets=("claude-code",)))
 
@@ -1151,7 +1151,7 @@ class TestAllowanceScoping:
             "# Shared\n\n" + ("x " * FINALS[RULE_BYTES]),
         )
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=own_root):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=own_root):
             artifacts = list(
                 iter_artifacts([overlay_a, overlay_b], targets=("claude-code",))
             )
@@ -1183,7 +1183,7 @@ class TestAllowanceScoping:
             json.dumps({RULE_BYTES: {"core.md": 50_000}}),
         )
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=own_root):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=own_root):
             artifacts = list(
                 iter_artifacts([own_root, overlay_root], targets=("claude-code",))
             )
@@ -1259,7 +1259,7 @@ class TestDeclarationErrors:
             tmp_path / ALLOWANCES_FILENAME, json.dumps({"not_a_metric": {"a": 1}})
         )
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=tmp_path):
             result = check([tmp_path], targets=("claude-code",))
 
         assert result.passed is False
@@ -1279,7 +1279,7 @@ class TestStaleAllowances:
             json.dumps({RULE_BYTES: {"nonexistent.md": 1_000}}),
         )
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=tmp_path):
             result = check([tmp_path], targets=("claude-code",))
 
         assert result.passed is True
@@ -1294,7 +1294,7 @@ class TestStaleAllowances:
             json.dumps({RULE_BYTES: {"shared-rule.md": 1_000}}),
         )
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=tmp_path):
             result = check([tmp_path], targets=("claude-code",))
 
         assert result.stale == []
@@ -1303,7 +1303,7 @@ class TestStaleAllowances:
 class TestCollectionShareCredit:
     @staticmethod
     def _check(own: Path, *overlays: Path) -> CheckResult:
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=own):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=own):
             return check([own, *overlays], targets=("pi",))
 
     def _cap_own_collection(self, own: Path, room: int = 0) -> int:
@@ -1549,7 +1549,7 @@ class TestCheckSource:
         source = tmp_path / "shared" / "rules" / "big.md"
         content = "# Big\n\n" + ("x " * FINALS[RULE_BYTES])
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=tmp_path):
             result = check_source(source, content, targets=("claude-code",))
 
         assert result.passed is False
@@ -1562,7 +1562,7 @@ class TestCheckSource:
         source = tmp_path / "shared" / "rules" / "small.md"
         content = "# Small\n\nJust a little text.\n"
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=tmp_path):
             result = check_source(source, content, targets=("claude-code",))
 
         assert result.passed is True
@@ -1574,7 +1574,7 @@ class TestCheckSource:
         source = tmp_path / "shared" / "rules" / "leaky.md"
         content = "# Leaky\n\nUses {{UNDEFINED_VAR}} here.\n"
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=tmp_path):
             result = check_source(source, content, targets=("claude-code",))
 
         assert any(v.metric == NO_UNSUBSTITUTED_PLACEHOLDERS for v in result.violations)
@@ -1588,7 +1588,7 @@ class TestCheckSource:
         source = tmp_path / "shared" / "rules" / "leaky.md"
         content = "# Leaky\n\nUses {{UNDEFINED_VAR}} here.\n"
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=tmp_path):
             result = check_source(source, content, targets=targets)
 
         [line] = [
@@ -1609,7 +1609,7 @@ class TestCheckSource:
             "---\ndescription: >- [opus, medium effort]\n  Body line.\n---\n\nBody.\n"
         )
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=tmp_path):
             result = check_source(source, content, targets=("claude-code",))
 
         assert any(v.metric == FRONTMATTER_VALID for v in result.violations)
@@ -1621,7 +1621,7 @@ class TestCheckSource:
             f"---\nname: demo-skill\ndescription: {long_description}\n---\n\nBody.\n"
         )
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=tmp_path):
             result = check_source(source, content, targets=("claude-code",))
 
         assert any(v.metric == SKILL_DESCRIPTION_CHARS for v in result.violations)
@@ -1629,7 +1629,7 @@ class TestCheckSource:
     def test_vars_json_is_not_gated(self, tmp_path: Path) -> None:
         source = tmp_path / "shared" / "vars.json"
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=tmp_path):
             result = check_source(source, "{}", targets=("claude-code",))
 
         assert result.passed is True
@@ -1640,7 +1640,7 @@ class TestCheckSource:
     def test_root_level_file_is_not_gated(self, tmp_path: Path) -> None:
         source = tmp_path / ALLOWANCES_FILENAME
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=tmp_path):
             result = check_source(source, "{}", targets=("claude-code",))
 
         assert result.passed is True
@@ -1658,7 +1658,7 @@ class TestCheckSource:
         )
         source = tmp_path / "shared" / "rules" / "big.md"
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=tmp_path):
             result = check_source(source, content, targets=("claude-code",))
 
         assert result.passed is True
@@ -1671,7 +1671,7 @@ class TestCheckSource:
         content = "# Big\n\n" + ("x " * FINALS[RULE_BYTES])
 
         with (
-            patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path),
+            patch("llm_prompts.size.guard._own_root_dir", return_value=tmp_path),
             patch("tempfile.TemporaryDirectory") as mock_tmp,
         ):
             mirror = tmp_path / "mirror_dir"
@@ -1691,7 +1691,7 @@ class TestCheckSource:
         source = tmp_path / "shared" / "rules" / "small.md"
         content = "# Small\n\nJust a little text.\n"
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=tmp_path):
             result = check_source(source, content, targets=("claude-code",))
 
         assert result.artifacts
@@ -1754,7 +1754,7 @@ class TestSharedAgentsAreMeasured:
             "---\nname: helper\ndescription: Helps.\n---\n\n" + "x" * 1000 + "\n",
         )
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=tmp_path):
             artifacts = list(iter_artifacts([tmp_path], targets=("claude-code",)))
 
         description = next(
@@ -1782,7 +1782,7 @@ def _make_pi_tree(root: Path, lead_text: str = "BBB") -> None:
 
 def _pi_check(root: Path) -> dict[str, int]:
     """Return the pi role-prompt bytes of a synthetic tree by artifact name."""
-    with patch("llm_prompts.size_guard._own_root_dir", return_value=root):
+    with patch("llm_prompts.size.guard._own_root_dir", return_value=root):
         result = check([root], targets=("pi",))
     return {
         a.dest_name: int(a.value)
@@ -1809,7 +1809,7 @@ class TestPiRolePromptBytes:
             "---\nroles: wizard\n---\n\n# B\n",
         )
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=tmp_path):
             result = check([tmp_path], targets=("pi",))
 
         assert [(v.metric, v.dest_name) for v in result.violations] == [
@@ -1820,7 +1820,7 @@ class TestPiRolePromptBytes:
 class TestPiCollectionCountsFilesNotExpansions:
     def test_a_rule_in_agents_md_counts_once(self, tmp_path: Path) -> None:
         def pi_total(root: Path) -> int:
-            with patch("llm_prompts.size_guard._own_root_dir", return_value=root):
+            with patch("llm_prompts.size.guard._own_root_dir", return_value=root):
                 result = check([root], targets=("pi",))
             return next(
                 int(a.value) for a in result.artifacts if a.metric == COLLECTION_BYTES
@@ -1843,7 +1843,7 @@ class TestPiAgentDefinitionsSplitFrontmatterFromBody:
         )
         if not agent:
             (root / "shared" / "agents" / "helper.md").unlink()
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=root):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=root):
             result = check([root], targets=("pi",))
         return {a.metric: int(a.value) for a in result.artifacts if a.target == "pi"}
 
@@ -1887,7 +1887,7 @@ class TestPiRulesSplitByLoad:
             tmp_path / "shared" / "rules" / "w.md",
             "---\nroles: worker\n---\n\n# W\n\n" + "W" * 100 + "\n",
         )
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=tmp_path):
             result = check([tmp_path], targets=("pi",))
 
         measured = {a.metric: int(a.value) for a in result.artifacts}
@@ -1904,7 +1904,7 @@ class TestPiRulesSplitByLoad:
                     root / "shared" / "rules" / "w.md",
                     "---\nroles: worker\n---\n\n# W\n\n" + "W" * 100 + "\n",
                 )
-            with patch("llm_prompts.size_guard._own_root_dir", return_value=root):
+            with patch("llm_prompts.size.guard._own_root_dir", return_value=root):
                 result = check([root], targets=("pi",))
             return {a.metric: int(a.value) for a in result.artifacts}
 
@@ -1927,7 +1927,7 @@ class TestCheckSourceMeasuresDependentPiRoles:
         source = tmp_path / "shared" / "rules" / "b.md"
         content = "---\nroles: lead\n---\n\n# B\n\n" + ("B" * 100 + "\n") * 5
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=tmp_path):
             result = check_source(source, content, targets=("pi",))
 
         assert [(v.metric, v.dest_name) for v in result.violations] == [
@@ -1946,7 +1946,7 @@ class TestHerdrGatedRulesMeasuredOnPi:
             "---\nload_when: tool:herdr\n---\n\n# Gated\n",
         )
 
-        with patch("llm_prompts.size_guard._own_root_dir", return_value=tmp_path):
+        with patch("llm_prompts.size.guard._own_root_dir", return_value=tmp_path):
             result = check([tmp_path], targets=("pi",))
 
         measured = {a.dest_name for a in result.artifacts if a.metric == RULE_BYTES}

@@ -19,14 +19,17 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, Self
 from urllib.parse import urlparse
 
-from . import github_api, repos, telemetry, telemetry_core
-from .console import log
-from .exit_reason import ExitReason, Reason
+from . import telemetry_core
+from .common import telemetry
+from .common.console import log
+from .common.exit_reason import ExitReason, Reason
+from .git.network import run_with_retries, stderr_text
+from .github import api as github_api
 from .guards.receipts import REVIEW_RECEIPTS, record_review
 from .home import set_root
 from .install import AGENT_CLASSES, REMOVED_AGENTS, prompts_dir, user_binary
-from .network import run_with_retries, stderr_text
-from .setup import (
+from .tools import repos
+from .tools.setup import (
     _UPDATE_INSTRUCTION,
     CHECK_ATTEMPTS,
     CHECK_TIMEOUT,
@@ -42,10 +45,10 @@ from .setup import (
 )
 
 if TYPE_CHECKING:
-    from .contribute import SyncOptions
-    from .manifest import AgentManifest
-    from .size_guard import Artifact
-    from .worktrees import WorktreeEntry
+    from .git.worktrees import WorktreeEntry
+    from .github.contribute import SyncOptions
+    from .render.manifest import AgentManifest
+    from .size.guard import Artifact
 
 _AGENTS = tuple(AGENT_CLASSES)
 _MEMORY_TOOL = "mcp-memory"
@@ -179,7 +182,7 @@ def _size_guard_roots() -> list[Path]:
 
     Used by the `check` subcommand, which measures the full checked union a
     real install would see - unlike the pytest suite, which is confined to
-    this package's own root (see `size_guard`'s module docstring).
+    this package's own root (see `size.guard`'s module docstring).
     """
     from .install import _discover_overlay_paths
 
@@ -192,9 +195,9 @@ def _print_parked_state(artifacts: list[Artifact]) -> None:
     """Print one visibility line per metric with artifacts still over final.
 
     Args:
-        artifacts: Every measured artifact from a `size_guard.check()` run.
+        artifacts: Every measured artifact from a `size.guard.check()` run.
     """
-    from .size_guard import parked_state_lines
+    from .size.guard import parked_state_lines
 
     for line in parked_state_lines(artifacts):
         print(line)
@@ -202,7 +205,7 @@ def _print_parked_state(artifacts: list[Artifact]) -> None:
 
 def _run_size_check() -> None:
     """Run the prompt-size guard against the full checked union and report."""
-    from .size_guard import check as run_size_check
+    from .size.guard import check as run_size_check
 
     result = run_size_check(_size_guard_roots())
     print(result.report)
@@ -215,7 +218,7 @@ def _run_size_check() -> None:
 
 def _run_extension_factory_check() -> None:
     """Report pi extensions lacking a default factory or summary header and exit 1 if any."""
-    from .extension_factories import (
+    from .pi.extension_factories import (
         find_missing_default_factory,
         find_missing_summary_header,
     )
@@ -393,9 +396,9 @@ def _update_check_or_failure(
 
 def _waiting_conflict_messages(name: str, source: str) -> list[str]:
     """Return a message per saved conflict branch or kept stash, and when local main waits on an unresolved conflict in its resolve worktree."""
-    from .main_sync import resolve_worktree, run_git
-    from .remedies import saved_conflict_notes
-    from .setup import _expand
+    from .git.main_sync import resolve_worktree, run_git
+    from .hooks.remedies import saved_conflict_notes
+    from .tools.setup import _expand
 
     repo = _expand(source)
     if not (repo / ".git").is_dir():
@@ -427,8 +430,8 @@ def _local_source_messages(
     Returns:
         Message lines describing available updates, or an empty list.
     """
-    from .main_sync import UPSTREAM, point_upstream, run_git, unreleased
-    from .setup import _expand, release_version
+    from .git.main_sync import UPSTREAM, point_upstream, run_git, unreleased
+    from .tools.setup import _expand, release_version
 
     repo = _expand(source)
     if not (repo / ".git").is_dir():
@@ -557,7 +560,7 @@ def _contribute_target(name: str) -> tuple[Path, str]:
         The local checkout path and the repo-relative prompts-dir prefix
         (e.g. "src/llm_prompts/prompts/"), trailing slash included.
     """
-    from .setup import _expand, _is_local_path, _load_config
+    from .tools.setup import _expand, _is_local_path, _load_config
 
     for tool in _load_config():
         if str(tool.get("name", "")) == name:
@@ -599,7 +602,7 @@ def _contribute_targets(*, allow_empty: bool = False) -> list[_ContributeTarget]
     Returns:
         The matching targets, in config order.
     """
-    from .setup import _expand, _is_local_path, _load_config
+    from .tools.setup import _expand, _is_local_path, _load_config
 
     targets: list[_ContributeTarget] = []
     for tool in _load_config():
@@ -634,7 +637,7 @@ class _PullOutcome(NamedTuple):
 
 def _source_test_warnings(name: str, repo: Path, test: str) -> list[str]:
     """Run a source's test command and describe how it went wrong, if it did."""
-    from .main_sync import PRE_SYNC_REF
+    from .git.main_sync import PRE_SYNC_REF
 
     try:
         if not (argv := shlex.split(test)):
@@ -665,9 +668,9 @@ def _pull_one_local_source(
     name: str, source: str, test: str = "", ref: str = ""
 ) -> _PullOutcome:
     """Pull a single local-path tool source, warning when its main then holds commits on no open PR."""
-    from . import worktrees
-    from .main_sync import UPSTREAM, unpublished
-    from .setup import _expand
+    from .git import worktrees
+    from .git.main_sync import UPSTREAM, unpublished
+    from .tools.setup import _expand
 
     outcome = _sync_local_source(name, source, test, ref)
     repo = _expand(source)
@@ -697,8 +700,8 @@ def _sync_local_source(
     Returns:
         Whether the source moved, and message lines describing the pull outcome.
     """
-    from . import worktrees
-    from .main_sync import (
+    from .git import worktrees
+    from .git.main_sync import (
         GIT_TIMED_OUT,
         PRE_SYNC_REF,
         UPSTREAM,
@@ -711,8 +714,8 @@ def _sync_local_source(
         sync_diverged,
         unreleased,
     )
-    from .remedies import saved_conflict_notes
-    from .setup import _expand, _is_local_path
+    from .hooks.remedies import saved_conflict_notes
+    from .tools.setup import _expand, _is_local_path
 
     unchanged = _PullOutcome(name, False, [])
     if not _is_local_path(source):
@@ -849,7 +852,7 @@ def _sync_local_source(
 
 def _local_sources(tools: list[dict[str, Any]]) -> dict[str, Path]:
     """Map each local-path tool source that is a git checkout to its checkout."""
-    from .setup import _expand, _is_local_path
+    from .tools.setup import _expand, _is_local_path
 
     sources = {
         str(tool.get("name", "")): _expand(str(tool.get("source", "")))
@@ -863,7 +866,7 @@ def _recorded_sources(
     tools: list[dict[str, Any]], entries: list[WorktreeEntry]
 ) -> dict[str, Path]:
     """Map each local-path tool source with recorded worktrees to its checkout."""
-    from .contribute import _repo_key
+    from .github.contribute import _repo_key
 
     recorded = {entry.repo for entry in entries}
     return {
@@ -875,7 +878,7 @@ def _recorded_sources(
 
 def _copy_blocker(repo: Path) -> str | None:
     """Return why ``repo`` cannot take copies of recorded worktrees, or None when it can."""
-    from .main_sync import _operation_in_progress, run_git
+    from .git.main_sync import _operation_in_progress, run_git
 
     if (operation := _operation_in_progress(repo)) is not None:
         return f"a {operation} is in progress"
@@ -895,8 +898,12 @@ def _copy_recorded_into(
     Returns:
         Whether main moved, why copying failed or None, and the updated record entries.
     """
-    from .contribute import _repo_key, copy_recorded, first_stderr_line
-    from .main_sync import run_git
+    from .git.main_sync import run_git
+    from .github.contribute import (
+        _repo_key,
+        copy_recorded,
+        first_stderr_line,
+    )
 
     key = _repo_key(repo)
     others = [entry for entry in entries if entry.repo != key]
@@ -922,6 +929,7 @@ def _copy_recorded_into(
             "main",
             "--",
             "src/llm_prompts/contribute.py",
+            "src/llm_prompts/github/contribute.py",
         )
         if has_copy_code.returncode != 0:
             print(
@@ -956,8 +964,8 @@ def _pull_and_copy(
     """
     from functools import partial
 
-    from .contribute import first_stderr_line, unrecorded_warning
-    from .setup import _run_parallel_ordered
+    from .github.contribute import first_stderr_line, unrecorded_warning
+    from .tools.setup import _run_parallel_ordered
 
     local = _local_sources(tools)
     recorded = _recorded_sources(tools, entries)
@@ -1026,8 +1034,8 @@ def _pull_local_sources(
     Returns:
         The names of the tool sources that actually moved.
     """
-    from . import worktrees
-    from .setup import _load_config, config_path
+    from .git import worktrees
+    from .tools.setup import _load_config, config_path
 
     if not config_path().exists():
         return set()
@@ -1060,8 +1068,8 @@ UpdateSources = tuple[list[dict[str, Any]], list[dict[str, Any]]]
 
 def _update_sources() -> UpdateSources:
     """Return the configured tools and plugins, or none without a config file."""
-    from .plugins import _load_plugins
-    from .setup import _load_config, config_path, read_config
+    from .tools.plugins import _load_plugins
+    from .tools.setup import _load_config, config_path, read_config
 
     if not config_path().exists():
         return [], []
@@ -1086,8 +1094,8 @@ def _collect_update_messages(
     """
     from functools import partial
 
-    from .plugins import plugin_source_messages
-    from .setup import _is_local_path, _run_parallel_ordered
+    from .tools.plugins import plugin_source_messages
+    from .tools.setup import _is_local_path, _run_parallel_ordered
 
     tools, plugins = sources or _update_sources()
     checks: list[Callable[[], list[str]]] = []
@@ -1141,9 +1149,9 @@ def _installed_fingerprint(sources: UpdateSources | None = None) -> str:
     Args:
         sources: The configured tools and plugins, read from config when omitted.
     """
-    from .main_sync import run_git
-    from .plugins import _checkout_dir
-    from .setup import _expand, _is_local_path
+    from .git.main_sync import run_git
+    from .tools.plugins import _checkout_dir
+    from .tools.setup import _expand, _is_local_path
 
     tools, plugins = sources or _update_sources()
     versions: list[list[str]] = []
@@ -1334,7 +1342,7 @@ def _flush_memory_telemetry() -> None:
 
 def _sync_options(args: argparse.Namespace) -> SyncOptions:
     """Return the ``contribute sync`` options the parsed ``args`` ask for."""
-    from .contribute import SyncOptions
+    from .github.contribute import SyncOptions
 
     return SyncOptions(
         args.apply,
@@ -1374,7 +1382,7 @@ def _get_gh_login() -> str:
 
 def _print_held(held: Mapping[str, Sequence[str]]) -> None:
     """Print each source the update left held and the summary of what it skipped."""
-    from .auto_update import UPDATED_EXCEPT
+    from .tools.auto_update import UPDATED_EXCEPT
 
     for name in held:
         print(
@@ -1602,7 +1610,7 @@ def _run_command(
     )
     subparsers.add_parser(
         "check",
-        help="Check prompt sizes against size_limits.py's thresholds and pi extensions for default factories and summary headers.",
+        help="Check prompt sizes against size/limits.py's thresholds and pi extensions for default factories and summary headers.",
     )
     session_telemetry_parser = subparsers.add_parser(
         "session-telemetry",
@@ -1967,7 +1975,7 @@ def _run_command(
         )
 
     if _changes_installed_versions(args):
-        from .auto_update import LOCK_FD_ENV, busy_message, lock
+        from .tools.auto_update import LOCK_FD_ENV, busy_message, lock
 
         if not stack.enter_context(lock()):
             raise ExitReason("update_running", busy_message())
@@ -1979,7 +1987,7 @@ def _run_command(
                 "[root] Skipping setup, hook and memory installs: they cannot target --root.",
             )
         if not args.no_update and not args.root:
-            from .setup import (
+            from .tools.setup import (
                 config_path,
                 detect_stale_local_tools,
                 run_setup,
@@ -2062,7 +2070,7 @@ def _run_command(
                 try_install_hooks,
                 try_install_memory,
             )
-            from .manifest import read_manifest, write_manifest
+            from .render.manifest import read_manifest, write_manifest
 
             patch_kiro_agent_config(args.agent_config)
             if not args.root:
@@ -2083,7 +2091,7 @@ def _run_command(
     elif args.command == "source":
         _print_sources(args.agent)
     elif args.command == "setup":
-        from .setup import init_config, run_setup
+        from .tools.setup import init_config, run_setup
 
         if args.init:
             init_config()
@@ -2092,7 +2100,7 @@ def _run_command(
             run_setup(args.tool, dry_run=args.dry_run)
             moved = standalone_before_setup - _standalone_tool_envs()
             if moved:
-                from .manifest import read_manifest
+                from .render.manifest import read_manifest
 
                 manifest = read_manifest()
                 if manifest:
@@ -2101,7 +2109,7 @@ def _run_command(
                     _restart_memory_service()
     elif args.command == "update":
         if args.check:
-            from .auto_update import busy_message, lock
+            from .tools.auto_update import busy_message, lock
 
             with lock(check=True) as free:
                 if not free:
@@ -2109,8 +2117,8 @@ def _run_command(
                 _check_for_updates()
             sys.exit(0)
 
-        from .manifest import read_manifest
-        from .setup import (
+        from .render.manifest import read_manifest
+        from .tools.setup import (
             config_path,
             detect_changed_configured_tools,
             detect_stale_local_tools,
@@ -2145,7 +2153,7 @@ def _run_command(
 
         resumed = os.environ.pop(_UPDATE_RESUME_ENV, None)
         if resumed is None:
-            from .size_guard import snapshot_sources
+            from .size.guard import snapshot_sources
 
             failed_sources: dict[str, Reason] = {}
             kinds: dict[str, str] = {}
@@ -2156,7 +2164,7 @@ def _run_command(
                 changed_sources = _pull_local_sources(failed_sources, hold, kinds)
                 hold |= set(failed_sources)
 
-                from .plugins import pull_plugin_sources
+                from .tools.plugins import pull_plugin_sources
 
                 failed_plugins = pull_plugin_sources(
                     {
@@ -2235,7 +2243,7 @@ def _run_command(
             _print_held(held)
             raise ExitReason("partial_update", code=PARTIAL_UPDATE_EXIT)
     elif args.command == "settings":
-        from .settings import run as run_settings
+        from .config.settings import run as run_settings
 
         run_settings(check=args.check)
     elif args.command == "uninstall":
@@ -2249,7 +2257,7 @@ def _run_command(
             _run_size_check()
             _run_extension_factory_check()
     elif args.command == "size-report":
-        from .size_report import build_report
+        from .size.report import build_report
 
         print(build_report(args.base_root))
     elif args.command == "watch":
@@ -2288,7 +2296,7 @@ def _run_command(
             benchmark_parser.error(str(error))
         return run_benchmark(options)
     elif args.command == "contribute":
-        from .contribute import (
+        from .github.contribute import (
             check_body,
             list_targets,
             run_ready,
@@ -2327,7 +2335,7 @@ def _run_command(
             _contribute_targets() if linking else targets,
         )
     elif args.command == "pr":
-        from .pr import run_pr
+        from .github.pr import run_pr
 
         with run.exit_outcome("usage_error"):
             repo, prefix = _contribute_target(args.tool)
