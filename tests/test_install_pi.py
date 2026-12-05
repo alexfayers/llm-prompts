@@ -451,6 +451,9 @@ class TestPiPackages:
         fresh = tmp_path / "fresh"
         _install(fresh, tmp_path / "fresh.json")
         fresh_settings = _settings(fresh)
+        assert (
+            fresh_settings["$schema"] == "https://pi.dev/schemas/settings.schema.json"
+        )
         assert fresh_settings["steeringMode"] == "all"
         assert fresh_settings["followUpMode"] == "all"
         assert fresh_settings["cacheWarming"] == "idle"
@@ -474,6 +477,7 @@ class TestPiPackages:
                     "enableInstallTelemetry": True,
                     "notices": {"cacheMisses": False},
                     "markdown": {"mermaid": "off"},
+                    "$schema": "https://example.com/user.schema.json",
                 }
             ),
             encoding="utf-8",
@@ -486,6 +490,7 @@ class TestPiPackages:
         assert settings["enableInstallTelemetry"] is True
         assert settings["notices"] == {"cacheMisses": False}
         assert settings["markdown"] == {"mermaid": "off"}
+        assert settings["$schema"] == "https://example.com/user.schema.json"
 
     @pytest.mark.parametrize(
         ("user_notices", "expected_cache_misses"),
