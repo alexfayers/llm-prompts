@@ -8,7 +8,6 @@ import os
 import shutil
 import subprocess
 import sys
-import tempfile
 import threading
 import urllib.error
 import urllib.request
@@ -20,6 +19,7 @@ from typing import Any, Self, cast
 from unittest.mock import MagicMock, patch
 
 import pytest
+from temp_root import isolate_temp_root, real_temp_root
 from worker_share import (
     SharedScheduling,
     available_cores,
@@ -40,6 +40,8 @@ from llm_prompts import (
 )
 from llm_prompts.contribute import Pr
 from llm_prompts.size_guard import CheckResult
+
+isolate_temp_root()
 
 VERSION_KEYS = {"commit", "base", "local", "dirty", "ahead", "release", "label"}
 
@@ -1139,7 +1141,7 @@ def fake_mcp_server(tools: list[dict[str, Any]]) -> Any:
     return patch("llm_prompts.mcp.urlopen", urlopen)
 
 
-_RUN_DIR = Path(tempfile.gettempdir()) / f"llm-prompts-pytest-runs-{os.getuid()}"
+_RUN_DIR = real_temp_root() / f"llm-prompts-pytest-runs-{os.getuid()}"
 
 
 def pytest_xdist_auto_num_workers(config: pytest.Config) -> int:
