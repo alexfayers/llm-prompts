@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from llm_prompts import repos
+from llm_prompts.install import AGENT_CLASSES
 
 pytestmark = pytest.mark.real_io
 
@@ -345,3 +346,19 @@ def test_an_existing_config_reinstalls_the_configured_tools(home: Path) -> None:
     calls = _run(home)
 
     assert calls[-2:] == ["llm-prompts setup --init", "llm-prompts setup"]
+
+
+def test_the_script_does_not_hardcode_the_agent_names() -> None:
+    text = _SCRIPT.read_text() + (_SCRIPT.parent / "README.md").read_text()
+    install_lines = [
+        line for line in text.splitlines() if "llm-prompts install" in line
+    ]
+
+    assert not [
+        name
+        for name in AGENT_CLASSES
+        if any(
+            re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", line)
+            for line in install_lines
+        )
+    ]
