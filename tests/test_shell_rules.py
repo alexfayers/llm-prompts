@@ -157,6 +157,7 @@ class TestShellRules:
             'echo "set -e"',
             "cat <<EOF\nset -e\nEOF",
             "make",
+            "git push 2>&1 | tail -2",
         ],
     )
     def test_leaves_other_commands(self, command: str) -> None:

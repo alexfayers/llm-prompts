@@ -103,7 +103,7 @@ def _all_set_edits(node: Any) -> list[tuple[int, int, str]]:
         *(getattr(node, "parts", None) or []),
         *(getattr(node, "list", None) or []),
         *([node.command] if getattr(node, "command", None) else []),
-        *([node.output] if getattr(node, "output", None) else []),
+        *([node.output] if hasattr(getattr(node, "output", None), "kind") else []),
     ]
     return edits + [edit for child in children for edit in _all_set_edits(child)]
 
