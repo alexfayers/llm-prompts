@@ -9,6 +9,8 @@ from unittest.mock import patch
 
 import pytest
 
+from llm_prompts.exit_reason import ExitReason
+from llm_prompts.install import main as install_main
 from llm_prompts.install import uninstall
 from llm_prompts.manifest import (
     delete_agent,
@@ -157,3 +159,21 @@ class TestAtomicWrites:
 
         assert manifest_path.read_text(encoding="utf-8") == before
         assert [p.name for p in manifest_path.parent.iterdir()] == ["installed.json"]
+
+
+class TestUnreadableManifest:
+    def test_install_stops_and_keeps_the_manifest(
+        self, manifest_path: Path, tmp_path: Path
+    ) -> None:
+        manifest_path.write_text('{"agents": {', encoding="utf-8")
+
+        with (
+            patch("llm_prompts.install.Path.home", return_value=tmp_path / "home"),
+            patch("llm_prompts.install._discover_overlay_paths", return_value=[]),
+            patch("llm_prompts.install._running_as_installed_tool", return_value=True),
+            pytest.raises(ExitReason) as stopped,
+        ):
+            install_main(["claude-code"])
+
+        assert stopped.value.reason == "manifest_corrupt"
+        assert manifest_path.read_text(encoding="utf-8") == '{"agents": {'

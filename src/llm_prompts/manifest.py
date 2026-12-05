@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, NotRequired, TypedDict
 
 from . import home
+from .exit_reason import ExitReason
 from .jsonfile import write_json_atomic
 
 
@@ -59,29 +60,46 @@ class MemoryRecord(TypedDict):
     service_created: bool
 
 
-def _read() -> dict[str, Any]:
-    """Read the whole manifest, or an empty one where it is missing or invalid."""
+def _read(*, strict: bool = False) -> dict[str, Any]:
+    """Read the whole manifest, or an empty one where it is missing or invalid.
+
+    Args:
+        strict: Raise instead of returning an empty manifest when the file is invalid.
+
+    Raises:
+        ExitReason: ``manifest_corrupt`` when ``strict`` and the file is not a JSON object.
+    """
     if not manifest_path().exists():
         return {}
     try:
         data = json.loads(manifest_path().read_text(encoding="utf-8"))
     except json.JSONDecodeError:
-        return {}
-    return data if isinstance(data, dict) else {}
+        data = None
+    if isinstance(data, dict):
+        return data
+    if strict:
+        raise ExitReason(
+            "manifest_corrupt",
+            f"{manifest_path()} is not a valid manifest. Fix it, then run the command again.",
+        )
+    return {}
 
 
 def _save(agents: dict[str, AgentManifest]) -> None:
     """Write the manifest through a scratch file and a rename."""
-    write_json_atomic(manifest_path(), {**_read(), "agents": agents})
+    write_json_atomic(manifest_path(), {**_read(strict=True), "agents": agents})
 
 
-def read_manifest() -> dict[str, AgentManifest]:
+def read_manifest(*, strict: bool = False) -> dict[str, AgentManifest]:
     """Read the installed agents manifest.
+
+    Args:
+        strict: Raise ``ExitReason`` instead of returning nothing when the file is invalid.
 
     Returns:
         Mapping of agent name to manifest entry.
     """
-    agents: dict[str, AgentManifest] = _read().get("agents", {})
+    agents: dict[str, AgentManifest] = _read(strict=strict).get("agents", {})
     return agents
 
 
@@ -97,7 +115,7 @@ def read_memory_record() -> MemoryRecord:
 
 def write_memory_record(record: MemoryRecord) -> None:
     """Save what llm-prompts set up through mcp-memory, keeping the agent entries."""
-    write_json_atomic(manifest_path(), {**_read(), "memory": record})
+    write_json_atomic(manifest_path(), {**_read(strict=True), "memory": record})
 
 
 def record_memory(

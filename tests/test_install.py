@@ -474,7 +474,7 @@ class TestInstallSkillsGating:
         assert {
             path.relative_to(skill).as_posix(): path.read_text(encoding="utf-8")
             for path in skill.rglob("*")
-            if path.is_file() and path.name != "SKILL.md"
+            if path.is_file() and path.name not in {"SKILL.md", ".llm-prompts"}
         } == {"a.txt": "overlay", "ref/one.md": "1", "ref/two.md": "2", "ref/x": "o"}
 
 
@@ -737,7 +737,7 @@ class TestMaterializeOverrideSkill:
 
         _materialize_override_skill(src, dest, {"name": "adhd"}, set())
 
-        assert sorted(p.name for p in dest.iterdir()) == ["SKILL.md", "reference.md"]
+        assert sorted(os.listdir(dest)) == [".llm-prompts", "SKILL.md", "reference.md"]
 
     def test_sibling_removed_upstream_is_pruned(self, tmp_path: Path) -> None:
         src = self._make_skill(
