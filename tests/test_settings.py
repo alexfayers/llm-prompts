@@ -61,6 +61,7 @@ def test_check_prints_values_with_defaults(
         "quality.max_complexity = 10 (default)\n"
         "quality.max_test_ratio = 3 (default)\n"
         "work.max_in_flight = 3 (default)\n"
+        "afk.limit_factor = 1.0 (default)\n"
         "maintenance.enabled = false (default)\n"
         "pi.claude_plugin_skills = true (default)\n"
         "claude.mods = false (default)\n"
@@ -225,6 +226,24 @@ def test_check_rejects_a_count_below_one(
     assert _run(monkeypatch, "--check") == 1
 
     assert f"{name} must be at least 1, got" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("value", ["0", "-0.5", '"2"', "true"])
+def test_check_rejects_an_afk_factor_that_is_not_above_zero(
+    isolated_config_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    value: str,
+) -> None:
+    _write_config(
+        isolated_config_dir,
+        '[[tools]]\nname = "a"\nsource = "https://github.com/example/a.git"\n'
+        f"[afk]\nlimit_factor = {value}\n",
+    )
+
+    assert _run(monkeypatch, "--check") == 1
+
+    assert "afk.limit_factor must be a number above 0" in capsys.readouterr().err
 
 
 def test_in_a_terminal_it_opens_the_editor(

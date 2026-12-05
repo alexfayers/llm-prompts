@@ -18,6 +18,7 @@ from cline_hooks.core.vocabulary import PluginScope
 from cline_hooks.handlers.commands import ParsedCommand, extract_commands
 from cline_hooks.handlers.search_scope import effective_cwd
 
+from ..afk import afk_active, afk_factor, afk_limit
 from ..telemetry_core import read_config
 from .gate import guards_active
 
@@ -100,8 +101,19 @@ def open_pr_count(cwd: str, repo: str) -> int | None:
     return count - len(queued.split()) if queued is not None else count
 
 
-def review_limit(scope: str) -> int:
-    """Return the most reviews the user may have open in ``scope``."""
+def review_limit(scope: str, afk: bool | None = None) -> int:
+    """Return the most reviews the user may have open in ``scope``, scaled by the AFK factor while a session is AFK (``afk``, else read from the state files)."""
+    limit = _configured_review_limit(scope)
+    return afk_limit(limit, afk_factor()) if (_afk() if afk is None else afk) else limit
+
+
+def _afk() -> bool:
+    from ..install import _pi_agent_dir
+
+    return afk_active(_pi_agent_dir())
+
+
+def _configured_review_limit(scope: str) -> int:
     try:
         reviews = read_config().get("reviews", {})
         repos = {key.lower(): value for key, value in reviews.get("repos", {}).items()}
@@ -117,10 +129,14 @@ def limit_block(scope: str, count: int, brief: bool = False) -> str | None:
 
     ``brief`` gives a one-line form for CLI output instead of the agent-facing text.
     """
-    limit = review_limit(scope)
+    afk = _afk()
+    limit = review_limit(scope, afk)
     if count < limit:
         return None
-    state = f"{count} of your reviews in {scope} are open, at the limit of {limit}"
+    note = f" (x{afk_factor():g} while a session is AFK)" if afk else ""
+    state = (
+        f"{count} of your reviews in {scope} are open, at the limit of {limit}{note}"
+    )
     if brief:
         return f"{state} (`max_in_flight` under `[reviews]`)"
     return (

@@ -11,4 +11,7 @@ roles: lead, worker, reviewer
 - MUST include at least one "Commit changes" item when building a {{TASK_PROGRESS}} checklist, and SHOULD add commit steps throughout it not only at the end.
 - In a batch or multi-delegate run, MUST give each related area one owner and one PR, within the PR size guideline - MUST NOT open one per delegate or pick.
   MUST stay within the in-flight review limit (`max_in_flight` under `[reviews]` in llm-prompts' `config.toml`) and raise it only on the user's direction.
+{% if AGENT == "pi" %}
+  A session that is AFK scales that limit by `limit_factor` under `[afk]`.
+{% endif %}
 - MUST merge PRs in dependency order: a base PR before the PRs that build on it.

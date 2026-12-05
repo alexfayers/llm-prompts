@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -170,3 +171,27 @@ def test_import_skips_the_shell_parser() -> None:
         [sys.executable, "-c", check], capture_output=True, text=True, check=True
     )
     assert completed.stdout.strip() == "False"
+
+
+@pytest.mark.usefixtures("open_prs")
+def test_the_limit_scales_by_the_afk_factor_while_a_session_is_afk(
+    isolated_config_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = isolated_config_dir / "config.toml"
+    config.write_text("[reviews]\nmax_in_flight = 5\n[afk]\nlimit_factor = 2\n")
+    monkeypatch.setenv("PI_CODING_AGENT_DIR", str(tmp_path))
+    assert _guard("gh pr create --fill") is not None
+    afk = tmp_path / "pi-context" / "afk"
+    afk.mkdir(parents=True)
+    (afk / "session.pid").write_text(str(os.getpid()))
+    assert _guard("gh pr create --fill") is None
+    config.write_text("[reviews]\nmax_in_flight = 2\n[afk]\nlimit_factor = 2\n")
+    result = _guard("gh pr create --fill")
+    assert result is not None and "at the limit of 4 (x2 while a session is AFK)" in (
+        result.block or ""
+    )
+    config.write_text("[reviews]\nmax_in_flight = 5\n")
+    assert _guard("gh pr create --fill") is not None
+    config.write_text("[reviews]\nmax_in_flight = 5\n[afk]\nlimit_factor = 0.5\n")
+    result = _guard("gh pr create --fill")
+    assert result is not None and "at the limit of 2 (x0.5" in (result.block or "")

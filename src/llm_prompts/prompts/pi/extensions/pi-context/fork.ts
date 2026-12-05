@@ -21,6 +21,7 @@ import type { ForkLimits } from "./cap.ts";
 import { RpcChild, type Turn, type UiAnswer, type UiRequest } from "./runner.ts";
 import { retainSession } from "./usage-sessions.ts";
 import { branchOf } from "./branch.ts";
+import { afkScaled } from "./afk-state.ts";
 import { installedValue } from "./installed.ts";
 
 const holdsCall = (entry: SessionEntry, toolCallId: string) =>
@@ -144,8 +145,7 @@ const STUB_SUFFIX = 'That is all the shared context. Once you have read it, call
 /** The conversation a queued fork was called with, kept in its files so a resume starts it from that point. */
 const QUEUED_ENTRIES = "queued-entries.json";
 
-const DEFAULT_MAX_LIVE = 10;
-const DEFAULT_MAX_WORK = 3;
+const DEFAULT_MAX_LIVE = 10, DEFAULT_MAX_WORK = 3;
 
 /** Whether a warm fork runs its MCP calls in main: unless `mcpProxy` is false, and, when it is unset, not after a reload, because main runs no MCP call until it next runs a tool. */
 const proxiesMcp = (mcpProxy: boolean | undefined, reloaded = false) => mcpProxy ?? !reloaded;
@@ -155,8 +155,8 @@ type ForkSettings = { mcpProxy?: boolean; privateNames?: string; readMcp?: unkno
 /** The `llmPrompts.forks` object of pi's settings. */
 const rawForkSettings = (pi: ExtensionAPI) => ((pi.getSettings?.() as { llmPrompts?: { forks?: object } } | undefined)?.llmPrompts?.forks ?? {}) as ForkSettings;
 
-/** The most forks that run at once: `maxLive` of the installed `pi-context/forks.json` when it is a positive integer, else the default. */
-export const maxLive = (agentDir = getAgentDir()) => installedLimit("maxLive", DEFAULT_MAX_LIVE, agentDir);
+/** The most forks that run at once, scaled by `afkFactor` of the installed `pi-context/forks.json` while a session is AFK: `maxLive` of that file when it is a positive integer, else the default. */
+export const maxLive = (agentDir = getAgentDir()) => afkScaled(installedLimit("maxLive", DEFAULT_MAX_LIVE, agentDir), installedValue("afkFactor", agentDir), agentDir);
 
 /** The most user asks in progress at once in one session: `maxWork` of the installed `pi-context/forks.json` when it is a positive integer, else the default. */
 export const maxWork = (agentDir = getAgentDir()) => installedLimit("maxWork", DEFAULT_MAX_WORK, agentDir);

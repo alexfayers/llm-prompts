@@ -4,6 +4,7 @@
 // Config: llmPrompts.inlineGuard in pi settings ({limit, commands, mcp}: the top-level session's work calls allowed since the last fork, ask_user or checkpoint rewind, default 3, the shell command prefixes and MCP tool globs it does not count, default git push, gh pr, llm-prompts contribute and mcp__memory__*)
 // Env: PI_CONTEXT_CHILD (path of the handshake JSON `{role, worktree?, bridge?}`; set only in a delegated session), PI_CONTEXT_ROLE (`team` in a coordinator, the only delegate that forks)
 import { getAgentDir, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { registerAfkState } from "./afk-state.ts";
 import { afkOn, Background, registerBackgroundHooks, renderResults, RESULTS_TYPE } from "./background.ts";
 import { readBridgeConfig, registerChildBridge, trackPrefix, useCacheKey, useLeadPrefix, useServersSection, useStubPrefix } from "./bridge.ts";
 import { maxLive, registerFork, sweepFinished } from "./fork.ts";
@@ -45,7 +46,8 @@ export default function (pi: ExtensionAPI) {
 		trackPrefix(pi);
 		registerBackgroundHooks(pi, background);
 		let session: ExtensionContext | undefined;
-		background.capacity = { limit: () => maxLive(), workNote: () => (session ? workNote(session) : ""), afk: () => !!session && afkOn(branchOf(session.sessionManager)) };
+		const afk = registerAfkState(pi, getAgentDir(), (ctx) => afkOn(branchOf(ctx.sessionManager)));
+		background.capacity = { limit: () => maxLive(), workNote: () => (session ? workNote(session) : ""), afk: () => afk() };
 		registerOrchestrator(pi);
 		registerInlineGuard(pi);
 		pi.on("session_start", (_event, ctx) => {

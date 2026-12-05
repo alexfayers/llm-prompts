@@ -22,6 +22,9 @@ description: Run a long unattended session as lead while the user is away, deliv
 
 ## Work
 
+{% if AGENT == "pi" %}
+- While AFK, the fork and review limits scale by `limit_factor` under `[afk]` in llm-prompts' `config.toml` (default 1). The change applies to every session and agent.
+{% endif %}
 - MUST staff, review and merge changes per the `lead` skill, with one change or many. MUST apply its Watching section only once a change is pushed.
 - While fork slots are free, the lead MUST fill them with open work that needs no user decision and that no one else owns, one delegate per item.
   MUST NOT answer a check-in with only an emoji while such an item is unstaffed.

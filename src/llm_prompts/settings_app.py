@@ -22,7 +22,7 @@ from tomlkit.items import Table
 
 from .config_edit import LoadedConfig, load_doc, save_doc
 from .exit_reason import ExitReason
-from .settings import SETTINGS, Setting, config_problems
+from .settings import SETTINGS, Setting, config_problems, parse_value
 from .setup import config_errors, config_path
 from .tool_settings import Tool, ToolSetting, shown, toml_text, value_text
 
@@ -32,7 +32,7 @@ def _table(config: dict[str, Any], name: str) -> dict[str, Any]:
     return table if isinstance(table, dict) else {}
 
 
-Value = bool | int | None
+Value = bool | int | float | None
 
 
 Repos = dict[str, int]
@@ -701,12 +701,7 @@ class SettingsApp(App[bool]):
             ValueError: When the text is not a value the line takes.
         """
         if item.setting:
-            try:
-                self._own[item.setting] = int(text) if text else None
-            except ValueError:
-                raise ValueError(
-                    f"{item.setting.table}.{item.setting.key} must be a whole number"
-                ) from None
+            self._own[item.setting] = parse_value(item.setting, text) if text else None
         elif item.kind == "repo":
             try:
                 self._repos[item.name] = int(text)
@@ -737,7 +732,7 @@ class SettingsApp(App[bool]):
             raise ValueError("Enter a repo that is not listed yet, as owner/repo")
         limit = next(s for s in SETTINGS if s.table == "reviews")
         value = self._own[limit]
-        self._repos[scope] = value if isinstance(value, int) else limit.default
+        self._repos[scope] = value if isinstance(value, int) else int(limit.default)
         node = self._find(repos)
         if node is not None:
             self._fill_repos(node)

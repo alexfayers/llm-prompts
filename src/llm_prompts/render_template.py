@@ -281,7 +281,7 @@ def env_set(name: str) -> bool:
     return str(value).strip().lower() in _TRUTHY_ENV_VALUES
 
 
-def _setting(name: str) -> bool | int:
+def _setting(name: str) -> bool | int | float:
     """Return a ``config.toml`` setting, or its default when the file leaves it out.
 
     Args:

@@ -74,7 +74,7 @@ auto = false
 
 ### Review limit
 
-`gh pr create` is blocked once you have this many open PRs in a repo. PRs in the merge queue do not count:
+`gh pr create` is blocked once you have this many open PRs in a repo. PRs in the merge queue do not count. While any pi session is AFK, `limit_factor` under `[afk]` scales the limit and the fork limit for every session and agent. It defaults to 1 (no change). A value above 1 raises them and a value below 1 lowers them, rounded down to at least 1:
 
 ```toml
 [reviews]
@@ -82,6 +82,9 @@ max_in_flight = 5
 
 [reviews.repos]
 "owner/repo" = 10
+
+[afk]
+limit_factor = 2
 ```
 
 ### Code quality checks
