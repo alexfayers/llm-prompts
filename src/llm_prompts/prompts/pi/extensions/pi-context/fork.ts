@@ -16,7 +16,7 @@ import { describeMain, LEAD_PREFIX_FILE, narrowBridge, readBridgeConfig, serveBr
 import { createWorktree, dropIfClean, gitOut, land, restoreWorktree, resumeWorktree, type Event, type Landing, type Worktree } from "./merge.ts";
 import { checkReadMcp, COLD_CARD, declaredRole, delegateRulesFile, expandHome, forwardCall, isTeam, readHandshake, readOnlyMcp, ROLES, withReadMcp, WRITER_RULES, type ReadMcp, type Role } from "./roles.ts";
 import { findModel, tokens } from "./live-view.ts";
-import { autoResumes, cacheLeftMs, cacheRetentionOf, cacheText, canResume, FINISHED, isLive, isOwnRun, mainToolsContext, MEMBERS_FILE, recordMainTools, registryOf, runsElsewhere, sessionFileOf, type ForkMode, type Run, type RunState } from "./registry.ts";
+import { autoResumes, cacheLeftMs, cacheRetentionOf, cacheText, canResume, FINISHED, isLive, isOwnRun, mainToolsContext, MEMBERS_FILE, recordMainTools, registryOf, runsElsewhere, sessionFileOf, type ForkMode, type Registry, type Run, type RunState } from "./registry.ts";
 import type { ForkLimits } from "./cap.ts";
 import { RpcChild, type Turn, type UiAnswer, type UiRequest } from "./runner.ts";
 import { retainSession } from "./usage-sessions.ts";
@@ -477,6 +477,9 @@ const sameDir = (a: string, b: string) => fs.realpathSync(a) === fs.realpathSync
 export const canContinue = (run: Run): boolean => !run.stub && [...FINISHED, "cancelled"].includes(run.state) && Boolean(run.files && sessionFileOf(run.files, Boolean(run.model)));
 
 /** The latest finished run named `name` whose session is still there. */
+/** The run `fork_steer` reaches by `name`: its first live fork, else its newest finished one it can continue. */
+export const steerTarget = (registry: Registry, name: string): Run | undefined => registry.live().find((run) => !run.stub && run.name === name) ?? registry.all().filter((run) => run.name === name && canContinue(run)).at(-1);
+
 export function finishedRun(runs: Run[], name: string): Run & { files: string } {
 	const finished = runs.filter(canContinue);
 	const run = finished.filter((candidate) => candidate.name === name).at(-1);
@@ -978,13 +981,18 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 		async execute(toolCallId, params, _signal, _onUpdate, ctx) {
 			recordMainTools(ctx, toolCallId);
 			assertMayFork();
-			const isLiveFork = registry.live().some((run) => !run.stub && run.name === params.name);
-			registry.unarchive(params.name);
-			if (!isLiveFork && registry.all().some((run) => run.name === params.name && canContinue(run))) return continueRun(ctx, params.name, params.message, toolCallId);
-			const held = await background.steer(params.name, isLiveFork ? withNamedRefs(ctx.sessionManager.getBranch(), params.message) : params.message);
-			return { content: [{ type: "text", text: held ?? `steered fork ${params.name}` }], details: { name: params.name } };
+			return steerFork(ctx, params.name, params.message, toolCallId, true);
 		},
 	});
+
+	/** Steers the live fork `name`, or continues it with `message` as its new task when it finished. `refs` names the lead's refs in a live fork's message. */
+	async function steerFork(ctx: ExtensionToolContext, name: string, message: string, callId: string, refs: boolean) {
+		registry.unarchive(name);
+		const target = steerTarget(registry, name);
+		if (target && !isLive(target)) return continueRun(ctx, name, message, callId);
+		const held = await background.steer(name, target && refs ? withNamedRefs(ctx.sessionManager.getBranch(), message) : message);
+		return { content: [{ type: "text" as const, text: held ?? `steered fork ${name}` }], details: { name } };
+	}
 
 	const resuming = new Set<string>();
 	pi.on("session_shutdown", () => recordMainTools(undefined));
@@ -1009,4 +1017,7 @@ export function registerFork(pi: ExtensionAPI, command?: string[], background = 
 		if (failed.length) pi.sendMessage({ customType: RESULTS_TYPE, content: `could not resume lost forks: ${failed.join(", ")}. fork_resume continues each.`, display: true }, { deliverAs: "nextTurn" });
 		if (resumed.length) pi.sendMessage({ customType: RESULTS_TYPE, content: `resumed forks: ${resumed.join(", ")}`, display: true }, { deliverAs: "nextTurn" });
 	});
+	/** Steers or continues fork `name` from outside a tool call, as the user's fork view does, and returns the outcome line. */
+	const steerOutside = async (ctx: ExtensionContext, name: string, message: string) => (await steerFork(ctx as ExtensionToolContext, name, message, `view-${newRunId()}`, false)).content[0].text;
+	return { steer: steerOutside };
 }
