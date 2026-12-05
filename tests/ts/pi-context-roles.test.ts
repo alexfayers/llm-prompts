@@ -412,7 +412,7 @@ describe("inline-work guard", () => {
 		assert.equal(await blocked(ext, "ls"), true);
 		assert.equal(await blocked(ext, "edit"), false);
 		await blocked(ext, "fork");
-		for (const toolName of ["codemode", "mcp__semble__search", "result_query"]) assert.equal(await blocked(ext, toolName), false, toolName);
+		for (const toolName of ["find", "mcp__semble__search", "result_query"]) assert.equal(await blocked(ext, toolName), false, toolName);
 		assert.equal(await blocked(ext, "web_search"), true);
 		for (const reset of ["fork", "fork_resume", "fork_steer", "ask_user"]) {
 			await blocked(ext, reset);
