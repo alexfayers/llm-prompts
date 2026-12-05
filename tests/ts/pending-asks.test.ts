@@ -51,13 +51,14 @@ describe("pending asks", () => {
 		await ext.fire("tool_call", { toolCallId: "u3", toolName: "ask_user", input: {} }, ctx);
 		await ext.callTool("asks", { action: "add", text: "later" }, ctx);
 		await ext.fire("tool_result", { toolCallId: "u3", toolName: "ask_user", content: [{ type: "text", text: "A" }], details: { cancelled: false }, isError: false }, ctx);
-		assert.deepEqual(lastWidget(), ["Pending asks \u00b7 /answer or ctrl+shift+a", " a2  later"]);
+		assert.deepEqual(lastWidget(), ["Pending asks \u00b7 1 \u00b7 /answer", " a2  later"]);
 	});
 
-	test("a long ask wraps under its text, not under its id", async () => {
+	test("each ask stays on one line, cut with an ellipsis, under a header that counts the asks", async () => {
 		const { ext, ctx, lastWidget } = await load();
-		await ext.callTool("asks", { action: "add", text: "relaunch this session with the hook server on" }, ctx);
-		assert.deepEqual(lastWidget(24), ["Pending asks \u00b7 /answe...", " a1  relaunch this", "     session with the", "     hook server on"]);
+		await ext.callTool("asks", { action: "add", text: "relaunch this session\nwith the hook server on" }, ctx);
+		await ext.callTool("asks", { action: "add", text: "ok?" }, ctx);
+		assert.deepEqual(lastWidget(24), ["Pending asks \u00b7 2 \u00b7 /a...", " a1  relaunch this se...", " a2  ok?"]);
 	});
 
 	test("without a UI nothing is drawn", async () => {
@@ -128,5 +129,6 @@ describe("pending asks", () => {
 		const lines = lastWidget()!;
 		assert.equal(lines.length, 10);
 		assert.match(lines.at(-1)!, /^\.\.\. \(\d+ more\)$/);
+		assert.deepEqual(lastWidget(8)!.filter((line) => line.length > 8), []);
 	});
 });

@@ -36,7 +36,8 @@ const refresh = (ctx: AskContext) => {
 		WIDGET_KEY,
 		asks.length
 			? panel((theme) => ({
-					header: theme.bold("Pending asks") + theme.fg("dim", `${DOT}/answer or ${ANSWER_SHORTCUT}`),
+					title: "Pending asks",
+					meta: `${asks.length}${DOT}/answer`,
 					rows: asks.map((ask) => ({ label: theme.fg("accent", ask.id), text: ask.text })),
 				}))
 			: undefined,
