@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, describe, test } from "node:test";
-import { loadExtension, useEnv } from "./helpers.ts";
+import { loadExtension, tempDir, useEnv } from "./helpers.ts";
 import { ROLES, UPGRADE_HINT, checkReadMcp, decide, forwardCall, readOnlyMcp, rewriteForWorktree, withReadMcp } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/roles.ts";
 
 describe("decide", () => {
@@ -209,7 +209,7 @@ describe("rewriteForWorktree", () => {
 		const input = { command: "ls ~/proj/a $HOME/proj ${HOME}/proj/b ~/proj2 ~/projx/c" };
 		rewriteForWorktree("bash", input, wt, home);
 		assert.equal(input.command, "cd '/wt/a' && ls /wt/a/a /wt/a /wt/a/b ~/proj2 ~/projx/c");
-		const real = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "pi-context-alias-")));
+		const real = fs.realpathSync(tempDir("pi-context-alias"));
 		const link = `${real}-link`;
 		fs.symlinkSync(real, link);
 		const viaReal = { command: `cat ${real}/x ${link}/y` };
@@ -231,7 +231,7 @@ describe("rewriteForWorktree", () => {
 });
 
 describe("child mode", () => {
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-context-roles-"));
+	const dir = tempDir("pi-context-roles");
 	after(() => fs.rmSync(dir, { recursive: true }));
 	const handshake = (data: unknown) => {
 		const file = path.join(dir, `h${fs.readdirSync(dir).length}.json`);
@@ -339,7 +339,7 @@ describe("orchestrate mode", () => {
 	});
 
 	test("with --orchestrate a delegate keeps its own role", async () => {
-		const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "pi-context-orchestrate-")), "h.json");
+		const file = path.join(tempDir("pi-context-orchestrate"), "h.json");
 		fs.writeFileSync(file, JSON.stringify({ role: "writer", worktree: "/wt/a" }));
 		process.env.PI_CONTEXT_CHILD = file;
 		const ext = await main();
@@ -361,7 +361,7 @@ describe("orchestrate mode", () => {
 	});
 
 	describe("reads", () => {
-		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-context-orchestrate-"));
+		const dir = tempDir("pi-context-orchestrate");
 		after(() => fs.rmSync(dir, { recursive: true }));
 		const agent = path.join(dir, "agent");
 		const repo = path.join(dir, "repo");
@@ -449,7 +449,7 @@ describe("inline-work guard", () => {
 	});
 
 	test("does not count reads of the agent dir's rules and skills or the loaded skill files", async () => {
-		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-context-inline-"));
+		const dir = tempDir("pi-context-inline");
 		after(() => fs.rmSync(dir, { recursive: true }));
 		const agent = path.join(dir, "agent");
 		for (const file of ["agent/AGENTS.md", "agent/rules/a.md", "agent/skills/tdd/SKILL.md", "repo/README.md"]) {

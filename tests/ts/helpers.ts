@@ -1,6 +1,7 @@
 // Loads a pi extension against fake pi / ctx / ui objects that record what the extension registers and does.
 import "./clean-env.ts";
 import fs from "node:fs";
+import os from "node:os";
 import { after, afterEach, before, beforeEach, mock } from "node:test";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -8,6 +9,18 @@ import { stripVTControlCharacters } from "node:util";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 const EXTENSIONS_DIR = join(import.meta.dirname, "../../src/llm_prompts/prompts/pi/extensions");
+
+const tempDirs: string[] = [];
+process.on("exit", () => {
+	for (const dir of tempDirs) fs.rmSync(dir, { recursive: true, force: true });
+});
+
+/** Makes a temp dir that is removed when the test process exits. */
+export function tempDir(prefix: string): string {
+	const dir = fs.mkdtempSync(join(os.tmpdir(), `${prefix}-`));
+	tempDirs.push(dir);
+	return dir;
+}
 
 export type Handler = (event: any, ctx: any) => unknown;
 export type Tool = { name: string; execute: (id: string, params: any, signal?: AbortSignal, onUpdate?: unknown, ctx?: any) => Promise<any> } & Record<string, any>;

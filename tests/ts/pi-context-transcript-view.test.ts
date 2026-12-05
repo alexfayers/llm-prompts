@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { LiveView } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/live-view.ts";
 import { MEMBERS_FILE, registryOf, type Run } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/registry.ts";
 import { registerForkPicker } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/transcript-view.ts";
-import { loadExtension } from "./helpers.ts";
+import { loadExtension, tempDir } from "./helpers.ts";
 
 delete process.env.PI_CONTEXT_CHILD;
 
@@ -19,19 +18,18 @@ const seedOf = (files: string, entries: object[]) => {
 	fs.writeFileSync(path.join(files, "seed.jsonl"), [{ type: "session", id: "h" }, ...entries].map((entry) => JSON.stringify(entry)).join("\n") + "\n");
 };
 const LEAD = [message("lead-1", { role: "user", content: "lead secret" }), message("lead-2", { role: "assistant", content: [{ type: "text", text: "lead reply" }] })];
-const tempDir = () => fs.mkdtempSync(path.join(os.tmpdir(), "transcript-view-"));
 
 test("/forks picks a fork and opens an overlay with its own turns, following its file until escape", async () => {
-	const files = tempDir();
+	const files = tempDir("transcript-view");
 	const own = [
 		message("f1", { role: "user", content: [{ type: "text", text: "find the bug" }] }),
 		message("f2", { role: "assistant", content: [{ type: "text", text: "Looking." }, { type: "toolCall", id: "c1", name: "bash", arguments: { command: "rg bug" } }] }),
 		message("f3", { role: "toolResult", toolName: "bash", content: [{ type: "text", text: ["a", "b", "c", "d", "e", "f"].join("\n") }] }),
 	];
 	seedOf(files, [...LEAD, ...own]);
-	const extension = await loadExtension("pi-context/index", { agentDir: tempDir() });
+	const extension = await loadExtension("pi-context/index", { agentDir: tempDir("transcript-view") });
 	registryOf().start(run({ id: "tv-live", agent: "reasoner", files }));
-	const team = tempDir();
+	const team = tempDir("transcript-view");
 	fs.writeFileSync(path.join(team, MEMBERS_FILE), JSON.stringify([run({ id: "tv-member", state: "done", startedAt: 2_000 })]));
 	registryOf().start(run({ id: "tv-team", name: "crew", role: "team", state: "done", files: team, startedAt: 3_000 }));
 	let options: string[] = [];
@@ -64,7 +62,7 @@ test("/forks picks a fork and opens an overlay with its own turns, following its
 });
 
 test("/forks opens nothing outside the TUI", async () => {
-	const extension = await loadExtension("pi-context/index", { agentDir: tempDir() });
+	const extension = await loadExtension("pi-context/index", { agentDir: tempDir("transcript-view") });
 	registryOf().start(run({ id: "tv-headless" }));
 	let asked = false;
 	const ui = { ...extension.ctx.ui, select: async () => ((asked = true), undefined) };
@@ -86,7 +84,7 @@ const type = (component: any, text: string) => [...text, "\r"].forEach((key) => 
 
 test("the fork view sends typed text to a live fork as the user's steer, shows the outcome and tells the lead", async () => {
 	const messages: unknown[][] = [];
-	const extension = await loadExtension("pi-context/index", { agentDir: tempDir(), pi: { sendMessage: (...args: unknown[]) => void messages.push(args) } });
+	const extension = await loadExtension("pi-context/index", { agentDir: tempDir("transcript-view"), pi: { sendMessage: (...args: unknown[]) => void messages.push(args) } });
 	registryOf().start(run({ id: "tv-steer", name: "steered", startedAt: 9_000 }));
 	const component = await overlayOf(extension, /steered/);
 	type(component, "try the other file");
@@ -98,13 +96,13 @@ test("the fork view sends typed text to a live fork as the user's steer, shows t
 
 test("the fork view is read-only for a team member, a stub and an older fork of the same name", async () => {
 	const messages: unknown[] = [];
-	const extension = await loadExtension("pi-context/index", { agentDir: tempDir(), pi: { sendMessage: (...args: unknown[]) => void messages.push(args) } });
-	const team = tempDir();
+	const extension = await loadExtension("pi-context/index", { agentDir: tempDir("transcript-view"), pi: { sendMessage: (...args: unknown[]) => void messages.push(args) } });
+	const team = tempDir("transcript-view");
 	fs.writeFileSync(path.join(team, MEMBERS_FILE), JSON.stringify([run({ id: "tv-ro-member", name: "helper", startedAt: 9_800 })]));
 	registryOf().start(run({ id: "tv-ro-team", name: "squad", role: "team", files: team, startedAt: 9_700 }));
 	registryOf().start(run({ id: "tv-ro-stub", name: "stubby", stub: true, startedAt: 9_600 }));
 	for (const [id, startedAt] of [["tv-ro-old", 9_400], ["tv-ro-new", 9_500]] as const) {
-		const files = tempDir();
+		const files = tempDir("transcript-view");
 		seedOf(files, []);
 		registryOf().start(run({ id, name: "twin", state: "done", files, startedAt }));
 	}
@@ -120,10 +118,10 @@ test("the fork view is read-only for a team member, a stub and an older fork of 
 });
 
 test("the fork view streams a live fork's message before its session file holds it, then shows it once", async () => {
-	const files = tempDir();
+	const files = tempDir("transcript-view");
 	const prompt = message("s1", { role: "user", content: "count files" });
 	seedOf(files, [...LEAD, prompt]);
-	const extension = await loadExtension("pi-context/index", { agentDir: tempDir() });
+	const extension = await loadExtension("pi-context/index", { agentDir: tempDir("transcript-view") });
 	const view = new LiveView(registryOf());
 	registerForkPicker(extension.pi, async () => "", registryOf(), view);
 	registryOf().start(run({ id: "tv-stream", name: "streamer", files, startedAt: 9_900 }));

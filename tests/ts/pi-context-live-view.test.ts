@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { tempDir } from "./helpers.ts";
 import { Background } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/background.ts";
 import { LiveView, registerLiveView } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/live-view.ts";
 import { MEMBERS_FILE, Registry, type Run } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/registry.ts";
@@ -136,7 +137,7 @@ test("forks started from a source are children of its row, which is dimmed once 
 });
 
 test("a team's members show under its row from the file the team writes in its run dir", () => {
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "team-"));
+	const dir = tempDir("team");
 	const registry = new Registry();
 	const view = new LiveView(registry);
 	registry.start(run({ id: "t", name: "lead-team", role: "team", files: dir, startedAt: 5_000 }));
@@ -151,7 +152,7 @@ test("a team's members show under its row from the file the team writes in its r
 });
 
 test("a team writes its members' state to its run dir", () => {
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "team-"));
+	const dir = tempDir("team");
 	const file = path.join(dir, MEMBERS_FILE);
 	const registry = new Registry(file);
 	registry.start(run({ id: "m1", name: "builder", owner: "t" }));
@@ -177,7 +178,7 @@ test("a fork row with a long command fits in 100 columns and shows the tool with
 });
 
 test("a restored team writes its lost members to its run dir, so its lead's widget drops them", () => {
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "team-"));
+	const dir = tempDir("team");
 	const file = path.join(dir, MEMBERS_FILE);
 	const registry = new Registry(file);
 	registry.restore([run({ id: "m1", name: "builder", owner: "t" })]);
@@ -251,7 +252,7 @@ test("forks whose sources start each other still show", () => {
 });
 
 test("a row two levels down keeps a rail under its non-last parent", () => {
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "team-"));
+	const dir = tempDir("team");
 	const registry = new Registry();
 	const view = new LiveView(registry);
 	registry.start(run({ id: "t", name: "lead-team", role: "team", files: dir, startedAt: 5_000 }));

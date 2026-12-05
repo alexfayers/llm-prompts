@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import http from "node:http";
-import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
+import { tempDir } from "./helpers.ts";
 import { describeMain } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/bridge.ts";
 import { copySession, coldArgs, rehomeSession } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/fork.ts";
 import { COLD_CARD, declaredRole, ROLES } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/roles.ts";
@@ -31,7 +31,7 @@ const prefixOf = ({ messages, tools }: Request) => ({ system: messages.filter(({
 
 /** A temp agent dir on the stub provider, and a runner that starts a cold reader on `files` in `cwd` and sends it one message. */
 function coldHarness() {
-	const work = fs.mkdtempSync(path.join(os.tmpdir(), "stub-prompt-"));
+	const work = tempDir("stub-prompt");
 	const agentDir = path.join(work, "agent");
 	fs.mkdirSync(agentDir);
 	fs.writeFileSync(path.join(agentDir, "AGENTS.md"), "main rules");
