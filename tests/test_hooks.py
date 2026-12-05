@@ -40,6 +40,7 @@ from llm_prompts.hooks import (
     _ReinstallDebouncer,
     refresh_update_check,
 )
+from llm_prompts.remedies import REAPPLY_INSTRUCTION
 from llm_prompts.setup import _UPDATE_INSTRUCTION, CHECK_ATTEMPTS, CHECK_TIMEOUT
 from llm_prompts.size_guard import CHECKED_TARGETS, CheckResult, Violation
 from llm_prompts.size_limits import FINALS, NO_LAZY_CONTINUATIONS, RULE_BYTES
@@ -530,8 +531,8 @@ class TestShellChangedPaths:
         assert result.block is None
         warning = "\n".join(result.notes)
         assert "over the prompt-size guard" in warning
-        assert RULE_BYTES in warning
-        assert "big.md" in warning
+        for part in (RULE_BYTES, "big.md", "MUST NOT split it or raise the ceiling"):
+            assert part in warning
 
     @patch("llm_prompts.hooks.read_manifest", return_value={})
     def test_shell_write_within_budget_does_not_warn(
@@ -624,9 +625,8 @@ class TestPromptSizeGate:
 
         assert result is not None
         assert result.block is not None
-        assert RULE_BYTES in result.block
-        assert "big.md" in result.block
-        assert str(FINALS[RULE_BYTES]) in result.block
+        for part in (RULE_BYTES, "big.md", str(FINALS[RULE_BYTES]), "edits first"):
+            assert part in result.block
 
     def test_block_names_the_bytes_to_cut(
         self, plugin: AutoReinstallPlugin, tmp_path: Path
@@ -1230,11 +1230,11 @@ class TestUpdateCheckOnTaskStart:
         )
         with patch(
             "llm_prompts.cli._collect_update_messages",
-            return_value=[message, _UPDATE_INSTRUCTION],
+            return_value=[message, REAPPLY_INSTRUCTION, _UPDATE_INSTRUCTION],
         ):
             result = self._check(plugin, background)
         assert result is not None
-        assert result.notes == [message, _UPDATE_INSTRUCTION]
+        assert result.notes == [message, REAPPLY_INSTRUCTION, _UPDATE_INSTRUCTION]
         assert result.user_notes[0].user_text == _format_user_text(user_text)
 
     def test_multiple_messages_produce_single_banner(

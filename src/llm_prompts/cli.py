@@ -298,7 +298,6 @@ def _get_installed_version(
     return installed[1], tag, vcs_info.get("requested_revision") == tag
 
 
-# Update prompts/shared/rules/hooks-llm-prompts.md if this message text changes.
 _GIT_SOURCE_NOTE = "its source is a git URL. The next update moves it to a clone."
 
 
@@ -394,13 +393,14 @@ def _update_check_or_failure(
 
 def _waiting_conflict_messages(name: str, source: str) -> list[str]:
     """Return a message per saved conflict branch or kept stash, and when local main waits on an unresolved conflict in its resolve worktree."""
-    from .main_sync import resolve_worktree, run_git, saved_conflicts
+    from .main_sync import resolve_worktree, run_git
+    from .remedies import saved_conflict_notes
     from .setup import _expand
 
     repo = _expand(source)
     if not (repo / ".git").is_dir():
         return []
-    messages = [f"[{name}] {line}" for line in saved_conflicts(repo)]
+    messages = saved_conflict_notes(repo, name)
     if not (work := resolve_worktree(repo)).exists():
         return messages
     if unmerged := run_git(
@@ -708,10 +708,10 @@ def _sync_local_source(
         point_upstream,
         rebuild_local,
         run_git,
-        saved_conflicts,
         sync_diverged,
         unreleased,
     )
+    from .remedies import saved_conflict_notes
     from .setup import _expand, _is_local_path
 
     unchanged = _PullOutcome(name, False, [])
@@ -808,7 +808,7 @@ def _sync_local_source(
         synced = SyncResult("failed", detail=pull.stderr.strip())
     else:
         synced = sync_diverged(repo, UPSTREAM)
-        pending = [f"[{name}] {line}" for line in saved_conflicts(repo)]
+        pending = saved_conflict_notes(repo, name)
     if synced.mode == "held":
         return held(synced, pending)
     if synced.mode == "failed":
@@ -1132,7 +1132,7 @@ def _collect_update_messages(
         messages.extend(result)
     if any(not m.endswith(f"] {_GIT_SOURCE_NOTE}") for m in messages):
         messages.append(_UPDATE_INSTRUCTION)
-    return messages
+    return list(dict.fromkeys(messages))
 
 
 def _installed_fingerprint(sources: UpdateSources | None = None) -> str:
