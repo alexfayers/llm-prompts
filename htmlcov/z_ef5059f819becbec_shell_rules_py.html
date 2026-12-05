@@ -65,7 +65,7 @@
             <a id="nextFileLink" class="nav" href="z_e0ac35ffd7a69d64_handoff_block_py.html">&#xbb; next</a>
             &nbsp; &nbsp; &nbsp;
             <a class="nav" href="https://coverage.readthedocs.io/en/7.17.5">coverage.py v7.17.5</a>,
-            created at 2026-12-05 18:27 +0000
+            created at 2026-12-05 18:31 +0000
         </p>
         <aside class="hidden">
             <button type="button" class="button_next_chunk" data-shortcut="j"></button>
@@ -185,7 +185,7 @@
     <p class="run run2"><span class="n"><a id="t103" href="#t103">103</a></span><span class="t">        <span class="op">*</span><span class="op">(</span><span class="nam">getattr</span><span class="op">(</span><span class="nam">node</span><span class="op">,</span> <span class="str">&quot;parts&quot;</span><span class="op">,</span> <span class="key">None</span><span class="op">)</span> <span class="key">or</span> <span class="op">[</span><span class="op">]</span><span class="op">)</span><span class="op">,</span>&nbsp;</span><span class="r"></span></p>
     <p class="run run2"><span class="n"><a id="t104" href="#t104">104</a></span><span class="t">        <span class="op">*</span><span class="op">(</span><span class="nam">getattr</span><span class="op">(</span><span class="nam">node</span><span class="op">,</span> <span class="str">&quot;list&quot;</span><span class="op">,</span> <span class="key">None</span><span class="op">)</span> <span class="key">or</span> <span class="op">[</span><span class="op">]</span><span class="op">)</span><span class="op">,</span>&nbsp;</span><span class="r"></span></p>
     <p class="run run2"><span class="n"><a id="t105" href="#t105">105</a></span><span class="t">        <span class="op">*</span><span class="op">(</span><span class="op">[</span><span class="nam">node</span><span class="op">.</span><span class="nam">command</span><span class="op">]</span> <span class="key">if</span> <span class="nam">getattr</span><span class="op">(</span><span class="nam">node</span><span class="op">,</span> <span class="str">&quot;command&quot;</span><span class="op">,</span> <span class="key">None</span><span class="op">)</span> <span class="key">else</span> <span class="op">[</span><span class="op">]</span><span class="op">)</span><span class="op">,</span>&nbsp;</span><span class="r"></span></p>
-    <p class="run run2"><span class="n"><a id="t106" href="#t106">106</a></span><span class="t">        <span class="op">*</span><span class="op">(</span><span class="op">[</span><span class="nam">node</span><span class="op">.</span><span class="nam">output</span><span class="op">]</span> <span class="key">if</span> <span class="nam">getattr</span><span class="op">(</span><span class="nam">node</span><span class="op">,</span> <span class="str">&quot;output&quot;</span><span class="op">,</span> <span class="key">None</span><span class="op">)</span> <span class="key">else</span> <span class="op">[</span><span class="op">]</span><span class="op">)</span><span class="op">,</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run run2"><span class="n"><a id="t106" href="#t106">106</a></span><span class="t">        <span class="op">*</span><span class="op">(</span><span class="op">[</span><span class="nam">node</span><span class="op">.</span><span class="nam">output</span><span class="op">]</span> <span class="key">if</span> <span class="nam">hasattr</span><span class="op">(</span><span class="nam">getattr</span><span class="op">(</span><span class="nam">node</span><span class="op">,</span> <span class="str">&quot;output&quot;</span><span class="op">,</span> <span class="key">None</span><span class="op">)</span><span class="op">,</span> <span class="str">&quot;kind&quot;</span><span class="op">)</span> <span class="key">else</span> <span class="op">[</span><span class="op">]</span><span class="op">)</span><span class="op">,</span>&nbsp;</span><span class="r"></span></p>
     <p class="run run2"><span class="n"><a id="t107" href="#t107">107</a></span><span class="t">    <span class="op">]</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t108" href="#t108">108</a></span><span class="t">    <span class="key">return</span> <span class="nam">edits</span> <span class="op">+</span> <span class="op">[</span><span class="nam">edit</span> <span class="key">for</span> <span class="nam">child</span> <span class="key">in</span> <span class="nam">children</span> <span class="key">for</span> <span class="nam">edit</span> <span class="key">in</span> <span class="nam">_all_set_edits</span><span class="op">(</span><span class="nam">child</span><span class="op">)</span><span class="op">]</span>&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t109" href="#t109">109</a></span><span class="t">&nbsp;</span><span class="r"></span></p>
@@ -341,7 +341,7 @@
             <a class="nav" href="z_e0ac35ffd7a69d64_handoff_block_py.html">&#xbb; next</a>
             &nbsp; &nbsp; &nbsp;
             <a class="nav" href="https://coverage.readthedocs.io/en/7.17.5">coverage.py v7.17.5</a>,
-            created at 2026-12-05 18:27 +0000
+            created at 2026-12-05 18:31 +0000
         </p>
     </div>
 </footer>
