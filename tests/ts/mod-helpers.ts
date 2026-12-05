@@ -20,5 +20,5 @@ export async function loadMod(hooksFile: string) {
 	register((event: string, filterOrHandler: Record<string, string> | Handler, handler?: Handler) =>
 		hooks.push(typeof filterOrHandler === "function" ? { event, filter: {}, handler: filterOrHandler } : { event, filter: filterOrHandler, handler: handler! }),
 	);
-	return { fire: (event: string, $: object, payload: object, next: Handler = async (e) => e) => hooks.filter((hook) => hook.event === event).map((hook) => hook.handler($, payload, next)) };
+	return { fire: (event: string, $: object, payload: object, next: Handler = async (e) => e) => hooks.filter((hook) => hook.event === event && Object.entries(hook.filter).every(([key, value]) => !(key in payload) || (payload as Record<string, unknown>)[key] === value)).map((hook) => hook.handler($, payload, next)) };
 }
