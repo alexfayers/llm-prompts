@@ -14,8 +14,8 @@ describe("decide", () => {
 		assert.equal(decide(ROLES.reader, "fork", {})?.reason, "role reader may not use fork");
 	});
 
-	test("readers and writers may compact and consult", () => {
-		for (const role of [ROLES.reader, ROLES.writer]) for (const tool of ["compact_now", "consult"]) assert.equal(decide(role, tool, {}, "/wt"), undefined);
+	test("readers and writers may compact, consult and sleep", () => {
+		for (const role of [ROLES.reader, ROLES.writer]) for (const tool of ["compact_now", "consult", "sleep"]) assert.equal(decide(role, tool, {}, "/wt"), undefined);
 	});
 
 	test("only a team may fork, and its fork tools are the only ones a role adds to a writer", () => {
