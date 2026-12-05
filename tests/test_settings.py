@@ -234,13 +234,15 @@ def test_in_a_terminal_it_opens_the_editor(
 ) -> None:
     from llm_prompts.settings_app import SettingsApp
 
-    opened: list[SettingsApp] = []
+    opened: list[tuple[SettingsApp, bool]] = []
     monkeypatch.setattr("llm_prompts.settings._has_terminal", lambda: True)
-    monkeypatch.setattr(SettingsApp, "run", lambda app: opened.append(app))
+    monkeypatch.setattr(
+        SettingsApp, "run", lambda app, inline=False: opened.append((app, inline))
+    )
 
     assert _run(monkeypatch) in (None, 0)
 
-    assert len(opened) == 1
+    assert [inline for _, inline in opened] == [True]
     assert capsys.readouterr().out == ""
 
 
@@ -274,7 +276,7 @@ def test_saving_changed_tools_or_plugins_installs_them(
 ) -> None:
     from llm_prompts.settings_app import SettingsApp
 
-    def saved(app: SettingsApp) -> bool:
+    def saved(app: SettingsApp, inline: bool = False) -> bool:
         app.changed_tables = changed
         return True
 
@@ -296,7 +298,7 @@ def test_a_failed_install_after_saving_exits_with_an_error(
 ) -> None:
     from llm_prompts.settings_app import SettingsApp
 
-    def saved(app: SettingsApp) -> bool:
+    def saved(app: SettingsApp, inline: bool = False) -> bool:
         app.changed_tables = {"tools", "plugins"}
         return True
 
