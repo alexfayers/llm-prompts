@@ -3,27 +3,20 @@
 from __future__ import annotations
 
 import copy
+import dataclasses
 import re
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, ClassVar, NamedTuple
 
 import tomlkit
+from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.binding import Binding, BindingType
-from textual.containers import Horizontal, VerticalScroll
+from textual.containers import VerticalScroll
 from textual.screen import Screen
-from textual.widget import Widget
-from textual.widgets import (
-    Button,
-    Collapsible,
-    Footer,
-    Input,
-    Label,
-    Select,
-    Static,
-    Switch,
-)
+from textual.widgets import Footer, Input, Static, Tree
+from textual.widgets.tree import TreeNode
 from tomlkit import TOMLDocument
 from tomlkit.exceptions import TOMLKitError
 from tomlkit.items import Table
@@ -35,16 +28,14 @@ from .setup import config_errors, config_path
 from .tool_settings import Tool, ToolSetting, shown, toml_text, value_text
 
 
-def _widget_id(setting: Setting) -> str:
-    return f"{setting.table}-{setting.key}"
-
-
 def _table(config: dict[str, Any], name: str) -> dict[str, Any]:
     table = config.get(name)
     return table if isinstance(table, dict) else {}
 
 
 Value = bool | int | None
+
+
 Repos = dict[str, int]
 
 
@@ -76,7 +67,11 @@ ENTRY_FIELDS = {
         ),
     ),
 }
+
+
 Row = tuple[int | None, dict[str, str]]
+
+
 """An entry's index in the loaded file (None for a new one) and its field texts."""
 
 
@@ -158,85 +153,6 @@ def _describe_rows(table: str, before: list[Row], rows: list[Row]) -> list[str]:
     return lines
 
 
-class EntriesScreen(Screen[list[Row]]):
-    """Edit, add, move and remove the entries of ``[[tools]]`` or ``[[plugins]]``."""
-
-    BINDINGS: ClassVar[list[BindingType]] = [
-        ("escape", "done", "Done"),
-        Binding("ctrl+s", "done", "Done", show=False),
-    ]
-
-    def __init__(self, table: str, rows: list[Row]) -> None:
-        super().__init__()
-        self._table = table
-        self._rows = rows
-
-    def compose(self) -> ComposeResult:
-        fields = ENTRY_FIELDS[self._table]
-        with VerticalScroll():
-            yield Static(
-                f"[[{self._table}]] entries. An empty field uses the default shown in it.",
-                id="intro",
-                markup=False,
-            )
-            for number, (_, texts) in enumerate(self._rows):
-                yield Label(
-                    f"{number + 1}. {texts['name'] or 'new entry'}",
-                    classes="entry-title",
-                    markup=False,
-                )
-                for field in fields:
-                    with Horizontal(classes="field"):
-                        yield Label(field.key, classes="key", markup=False)
-                        yield Input(
-                            texts[field.key],
-                            placeholder=field.hint,
-                            id=f"{self._table}-{number}-{field.key}",
-                            compact=True,
-                        )
-                with Horizontal(classes="field"):
-                    yield Static(classes="key")
-                    yield Button(
-                        "Move up", id=f"up-{number}", disabled=not number, compact=True
-                    )
-                    yield Button("Remove", id=f"remove-{number}", compact=True)
-        with Horizontal(id="buttons"):
-            yield Button(f"Add {self._table[:-1]}", id="add", compact=True)
-            yield Button("Done", id="done", variant="primary", compact=True)
-        yield Footer()
-
-    def _read(self) -> None:
-        for number, (_, texts) in enumerate(self._rows):
-            for key in texts:
-                texts[key] = self.query_one(
-                    f"#{self._table}-{number}-{key}", Input
-                ).value
-
-    async def on_button_pressed(self, event: Button.Pressed) -> None:
-        self._read()
-        action, _, number = (event.button.id or "").partition("-")
-        if action == "done":
-            self.action_done()
-            return
-        if action == "add":
-            self._rows.append(
-                (None, {field.key: "" for field in ENTRY_FIELDS[self._table]})
-            )
-        elif action == "up":
-            index = int(number)
-            self._rows[index - 1], self._rows[index] = (
-                self._rows[index],
-                self._rows[index - 1],
-            )
-        elif action == "remove":
-            del self._rows[int(number)]
-        await self.recompose()
-
-    def action_done(self) -> None:
-        self._read()
-        self.dismiss(self._rows)
-
-
 def _doc_table(doc: dict[str, Any], name: str) -> dict[str, Any]:
     """Return the table called ``name`` in ``doc``, adding it when missing.
 
@@ -286,31 +202,6 @@ def _edited(
     for name, rows in entries.items():
         _apply_rows(doc, name, rows)
     return doc
-
-
-def _repos_text(config: dict[str, Any]) -> str:
-    repos = _table(config, "reviews").get("repos")
-    if not isinstance(repos, dict):
-        return ""
-    return ", ".join(f"{scope}={limit}" for scope, limit in repos.items())
-
-
-def _parse_repos(text: str) -> Repos:
-    """Return the scope=number pairs in ``text``.
-
-    Raises:
-        ValueError: When a pair has no scope or its limit is not a whole number.
-    """
-    repos: Repos = {}
-    for pair in filter(None, (part.strip() for part in text.split(","))):
-        scope, _, limit = pair.rpartition("=")
-        try:
-            if not scope.strip():
-                raise ValueError
-            repos[scope.strip()] = int(limit)
-        except ValueError:
-            raise ValueError("reviews.repos must be scope=number pairs") from None
-    return repos
 
 
 def _describe(setting: Setting, value: Value) -> str:
@@ -377,6 +268,8 @@ def _problems_without_values(config: dict[str, Any]) -> list[str]:
 
 
 LoadedTool = tuple[Tool, LoadedConfig] | str
+
+
 """A tool and its loaded config file, or the line shown in place of its settings."""
 
 
@@ -391,35 +284,6 @@ def _load_tool(tool: Tool | str) -> LoadedTool:
         return f"{tool.name}: {tool.config_file} cannot be read"
 
 
-def _tool_widget(
-    setting: ToolSetting, value: Any, widget_id: str
-) -> Select[str] | Input:
-    valid = value is not None and setting.problem(value) is None
-    if setting.kind == "boolean":
-        return Select(
-            [("true", "true"), ("false", "false")],
-            prompt=f"default: {shown(setting.default)}",
-            value=shown(value) if valid else Select.NULL,
-            id=widget_id,
-            compact=True,
-        )
-    if setting.kind == "array":
-        text = _list_text(setting, value) if valid else ""
-    else:
-        text = "" if value is None else str(value)
-    return Input(
-        text,
-        placeholder=f"default: {shown(setting.default)}",
-        type="integer"
-        if setting.kind == "integer"
-        else "number"
-        if setting.kind == "number"
-        else "text",
-        id=widget_id,
-        compact=True,
-    )
-
-
 def _list_text(setting: ToolSetting, items: list[Any]) -> str:
     """Return ``items`` as comma-separated TOML values, or as a TOML array when that text would not parse back to them."""
     text = ", ".join(
@@ -429,28 +293,6 @@ def _list_text(setting: ToolSetting, items: list[Any]) -> str:
         return text if setting.parse(text) == items else toml_text(items)
     except ValueError:
         return toml_text(items)
-
-
-def _on_off(value: bool) -> str:
-    return "on" if value else "off"
-
-
-def _row(
-    key: str, widget: Widget, description: str, problem: str = ""
-) -> ComposeResult:
-    """Yield one setting's row: an edit mark, its key and its widget, then its description and any file problem."""
-    with Horizontal(classes="row"):
-        yield Static(" ", id=f"mark-{widget.id}", classes="mark")
-        yield Label(key, classes="key -invalid" if problem else "key", markup=False)
-        yield widget
-        if isinstance(widget, Switch):
-            yield Static(
-                _on_off(widget.value), id=f"state-{widget.id}", classes="state"
-            )
-    if problem:
-        yield Static(f"Invalid in the file: {problem}", classes="problem", markup=False)
-    if description:
-        yield Static(description, classes="desc", markup=False)
 
 
 class ReviewScreen(Screen[None]):
@@ -489,26 +331,23 @@ class ReviewScreen(Screen[None]):
                 "\n".join(self._changes) or "No changes.", id="changes", markup=False
             )
             yield Static("\n".join(self._errors), id="errors", markup=False)
-        with Horizontal(id="buttons"):
-            yield Button(
-                "Save",
-                id="save",
-                variant="primary",
-                disabled=not self._changes
-                or (self._own_changed and bool(self._errors)),
-                compact=True,
+            yield Static(
+                "Fix these in the editor to save."
+                if self._blocked
+                else "ctrl+s saves. esc goes back."
+                if self._changes
+                else "Nothing to save. esc goes back.",
+                id="hint",
+                markup=False,
             )
-            yield Button("Back", id="back", compact=True)
         yield Footer()
 
-    def on_button_pressed(self, event: Button.Pressed) -> None:
-        if event.button.id == "back":
-            self.app.pop_screen()
-        else:
-            self.action_save()
+    @property
+    def _blocked(self) -> bool:
+        return self._own_changed and bool(self._errors)
 
     def action_save(self) -> None:
-        if self.query_one("#save", Button).disabled:
+        if not self._changes or self._blocked:
             return
         while self._pending:
             path, edited = self._pending[0]
@@ -526,38 +365,71 @@ class ReviewScreen(Screen[None]):
         self.app.exit(True)
 
 
+def _plain(value: object) -> str:
+    return str(value).lower() if isinstance(value, bool) else str(value)
+
+
+def _tool_text(setting: ToolSetting, value: Any) -> str:
+    """Return the editor text of a tool setting's file value, empty for its default or a value it cannot show."""
+    valid = value is not None and setting.problem(value) is None
+    if setting.kind == "boolean":
+        return shown(value) if valid else ""
+    if setting.kind == "array":
+        return _list_text(setting, value) if valid else ""
+    return "" if value is None else str(value)
+
+
+@dataclasses.dataclass(eq=False)
+class Item:
+    """What one line of the settings tree shows and edits.
+
+    ``kind`` is group, setting, repos, repo, table, entry, field, tool or info.
+    """
+
+    kind: str
+    name: str = ""
+    setting: Setting | None = None
+    table: str = ""
+    texts: dict[str, str] = dataclasses.field(default_factory=dict)
+    entry_field: Field | None = None
+    tool: ToolSetting | None = None
+    tool_id: str = ""
+    help: str = ""
+
+    @property
+    def key(self) -> str:
+        """The name the line shows before its value."""
+        if self.kind == "entry":
+            return self.texts["name"].strip() or f"new {self.table[:-1]}"
+        return self.name
+
+
+KEY_WIDTH = 30
+EDITABLE = {"setting", "repo", "field", "tool"}
+
+
+class SettingsTree(Tree[Item]):
+    """The settings as one keyboard-driven tree."""
+
+    BINDINGS: ClassVar[list[BindingType]] = [
+        Binding("a", "app.add", "Add"),
+        Binding("d", "app.reset", "Reset or remove"),
+        Binding("shift+up", "app.move(-1)", "Move up", show=False),
+        Binding("shift+down", "app.move(1)", "Move down", show=False),
+    ]
+
+
 class SettingsApp(App[bool]):
     """Edit the config file's settings, then review the change and save it."""
 
     TITLE = "llm-prompts settings"
     CSS = """
-    #intro, .path, .desc { color: $text-muted; }
-    .desc, .problem { padding-left: 4; }
-    .problem, .key.-invalid { color: $error; }
-    .row { height: auto; margin-top: 1; }
-    .row .mark { width: 2; color: $accent; text-style: bold; }
-    .row .key { width: 30; }
-    .row Input, .row Select { width: 1fr; max-width: 48; background: $foreground 8%; }
-    .row Button { background: $foreground 12%; }
-    #reviews-repos { max-width: 100%; }
-    .row .state { width: auto; padding-left: 1; }
-    .row Switch { border: none; height: 1; padding: 0; }
-    .row Switch:focus > .switch--slider { background: $accent; }
-    .readonly { padding-left: 2; margin-top: 1; }
-    Input > .input--placeholder, SelectCurrent > Static#label { color: $text-muted; }
-    SelectCurrent.-has-value > Static#label { color: $foreground; }
-    Collapsible { padding-bottom: 1; }
-    .entry-title { margin-top: 1; text-style: bold; }
-    .field { height: auto; padding-left: 2; }
-    .field .key { width: 24; }
-    .field Input { width: 1fr; background: $foreground 8%; }
-    .field Button { margin-right: 2; background: $foreground 12%; }
-    #errors, #input-errors { color: $error; }
-    #buttons { height: auto; padding: 1 1 0 1; }
-    #buttons Button { margin-right: 2; }
+    SettingsTree { height: 1fr; padding: 0 1; }
+    #help { height: auto; padding: 0 1; color: $text-muted; }
+    #help.-error { color: $error; }
     """
     BINDINGS: ClassVar[list[BindingType]] = [
-        ("escape", "quit", "Quit"),
+        ("escape", "leave", "Quit"),
         ("ctrl+s", "review", "Review and save"),
     ]
 
@@ -566,164 +438,424 @@ class SettingsApp(App[bool]):
         self._loaded = loaded
         self._tools = [_load_tool(tool) for tool in tools]
         config = loaded.doc.unwrap()
+        self._initial_own = {
+            setting: _table(config, setting.table).get(setting.key)
+            for setting in SETTINGS
+        }
+        self._own = dict(self._initial_own)
+        repos = _table(config, "reviews").get("repos")
+        self._initial_repos: Repos = dict(repos) if isinstance(repos, dict) else {}
+        self._repos = dict(self._initial_repos)
         self._initial_rows = {table: _rows(config, table) for table in ENTRY_FIELDS}
         self._rows = copy.deepcopy(self._initial_rows)
+        self._initial_tools = {
+            f"tool-{number}-{index}": _tool_text(
+                setting, entry[1].doc.unwrap().get(setting.key)
+            )
+            for number, entry in enumerate(self._tools)
+            if not isinstance(entry, str)
+            for index, setting in enumerate(entry[0].settings)
+        }
+        self._tool_values = dict(self._initial_tools)
+        self._editing: Item | None = None
         self.changed_tables: set[str] = set()
-        self._titles: dict[str, str] = {}
-        self._initial_tools: dict[str, object] | None = None
 
     def compose(self) -> ComposeResult:
-        config = self._loaded.doc.unwrap()
-        with VerticalScroll():
-            yield Static(
-                "Tab moves between fields. Enter opens a group. "
-                "An empty field uses its default. * marks an unsaved edit.",
-                id="intro",
-            )
-            with self._group("group-own", "llm-prompts", collapsed=False):
-                yield Static(str(config_path()), classes="path", markup=False)
-                for setting in SETTINGS:
-                    value = _table(config, setting.table).get(setting.key)
-                    widget: Widget
-                    if isinstance(setting.default, bool):
-                        widget = Switch(
-                            value=setting.default if value is None else bool(value),
-                            id=_widget_id(setting),
-                        )
-                    else:
-                        widget = Input(
-                            "" if value is None else str(value),
-                            placeholder=f"default: {setting.default}",
-                            type="integer",
-                            id=_widget_id(setting),
-                            compact=True,
-                        )
-                    yield from _row(
-                        f"{setting.table}.{setting.key}", widget, setting.description
-                    )
-                yield from _row(
+        tree = SettingsTree("settings")
+        tree.show_root = False
+        own = tree.root.add("", Item("group", "llm-prompts"), expand=True)
+        own.add_leaf(
+            Text(str(config_path()), style="dim"), Item("info", help="The config file.")
+        )
+        for setting in SETTINGS:
+            name = f"{setting.table}.{setting.key}"
+            own.add_leaf("", Item("setting", name, setting, help=setting.description))
+        self._fill_repos(
+            own.add(
+                "",
+                Item(
+                    "repos",
                     "reviews.repos",
-                    Input(
-                        _repos_text(config),
-                        placeholder="owner/repo=number, ...",
-                        id="reviews-repos",
-                        compact=True,
-                    ),
-                    "Review limits for single repos, as owner/repo=number pairs.",
-                )
-                for table in ENTRY_FIELDS:
-                    rows = self._initial_rows[table]
-                    with Horizontal(classes="row"):
-                        yield Static(" ", classes="mark")
-                        yield Label(f"[[{table}]]", classes="key", markup=False)
-                        yield Button(
-                            f"Edit {table} ({len(rows or [])})",
-                            id=table,
-                            disabled=rows is None,
-                            compact=True,
-                        )
-            for number, entry in enumerate(self._tools):
-                if isinstance(entry, str):
-                    yield Label(entry, classes="readonly", markup=False)
-                    continue
-                tool, tool_doc = entry
-                values = tool_doc.doc.unwrap()
-                with self._group(
-                    f"group-{number}",
-                    f"{tool.name} ({len(tool.settings)} settings)",
-                    collapsed=True,
-                ):
-                    yield Static(str(tool.config_file), classes="path", markup=False)
-                    for index, tool_setting in enumerate(tool.settings):
-                        if not tool_setting.editable:
-                            yield Label(
-                                f"{tool_setting.key} = {value_text(tool_setting, values)}",
-                                classes="readonly",
-                                markup=False,
-                            )
-                            yield Static(
-                                tool_setting.description, classes="desc", markup=False
-                            )
-                            continue
-                        problem = (
-                            tool_setting.problem(values[tool_setting.key])
-                            if tool_setting.key in values
-                            else None
-                        )
-                        yield from _row(
-                            tool_setting.key,
-                            _tool_widget(
-                                tool_setting,
-                                values.get(tool_setting.key),
-                                f"tool-{number}-{index}",
-                            ),
-                            tool_setting.description,
-                            problem or "",
-                        )
-            yield Static(id="input-errors", markup=False)
-        with Horizontal(id="buttons"):
-            yield Button(
-                "Review and save", id="review", variant="primary", compact=True
+                    help="Review limits for single repos. a adds a repo.",
+                ),
+                expand=True,
             )
-            yield Button("Quit", id="quit", compact=True)
+        )
+        for table in ENTRY_FIELDS:
+            help = f"a adds a {table[:-1]}, d removes one, shift+up and shift+down move one."
+            self._fill_table(own.add("", Item("table", table, table=table, help=help)))
+        for number, entry in enumerate(self._tools):
+            if isinstance(entry, str):
+                tree.root.add_leaf(entry, Item("info", entry))
+                continue
+            tool, tool_doc = entry
+            values = tool_doc.doc.unwrap()
+            group = tree.root.add("", Item("group", tool.name))
+            group.add_leaf(
+                Text(str(tool.config_file), style="dim"),
+                Item("info", help="The config file."),
+            )
+            for index, tool_setting in enumerate(tool.settings):
+                problem = (
+                    tool_setting.problem(values[tool_setting.key])
+                    if tool_setting.key in values
+                    else None
+                )
+                help = tool_setting.description + (
+                    f"\nInvalid in the file: {problem}" if problem else ""
+                )
+                if tool_setting.editable:
+                    item = Item(
+                        "tool",
+                        tool_setting.key,
+                        tool=tool_setting,
+                        tool_id=f"tool-{number}-{index}",
+                        help=help,
+                    )
+                    group.add_leaf("", item)
+                else:
+                    group.add_leaf(
+                        f"  {tool_setting.key} = {value_text(tool_setting, values)}",
+                        Item("info", tool_setting.key, help=help),
+                    )
+        yield tree
+        yield Static(id="help", markup=False)
+        yield Input(id="editor", compact=True)
         yield Footer()
 
-    def _group(self, group_id: str, title: str, *, collapsed: bool) -> Collapsible:
-        self._titles[group_id] = title
-        return Collapsible(title=title, collapsed=collapsed, id=group_id)
-
     def on_mount(self) -> None:
-        self._initial = self._widget_values()
-        self._initial_repos = self.query_one("#reviews-repos", Input).value
-        self._initial_tools = self._tool_values()
+        self.query_one("#editor").display = False
+        self._relabel()
 
-    def _mark_edits(self) -> None:
-        """Mark each widget whose value differs from the loaded one, and count the edits in its group's title."""
-        if self._initial_tools is None:
+    def _fill_repos(self, node: TreeNode[Item]) -> None:
+        node.remove_children()
+        for scope in self._repos:
+            help = "Review limit for this repo. d removes it."
+            node.add_leaf("", Item("repo", scope, help=help))
+
+    def _fill_table(self, node: TreeNode[Item]) -> None:
+        """Rebuild the entries of a table line, keeping open the entries that were open."""
+        open_rows = [c.data.texts for c in node.children if c.data and c.is_expanded]
+        node.remove_children()
+        table, help = (node.data.table, node.data.help) if node.data else ("", "")
+        rows = self._rows[table]
+        if rows is None:
+            text = f"[[{table}]] is not a list of tables. Edit it in the file."
+            node.add_leaf(text, Item("info"))
             return
-        initial: dict[str, object] = {
-            _widget_id(setting): value for setting, value in self._initial.items()
-        }
-        initial["reviews-repos"] = self._initial_repos
-        initial.update(self._initial_tools)
-        current: dict[str, object] = {
-            _widget_id(setting): value
-            for setting, value in self._widget_values().items()
-        }
-        current["reviews-repos"] = self.query_one("#reviews-repos", Input).value
-        current.update(self._tool_values())
-        edits = dict.fromkeys(self._titles, 0)
-        for widget_id, value in current.items():
-            edited = value != initial[widget_id]
-            self.query_one(f"#mark-{widget_id}", Static).update("*" if edited else " ")
-            group = (
-                f"group-{widget_id.split('-')[1]}"
-                if widget_id.startswith("tool-")
-                else "group-own"
+        for _, texts in rows:
+            entry = node.add(
+                "",
+                Item("entry", table=table, texts=texts, help=help),
+                expand=any(texts is row for row in open_rows),
             )
-            edits[group] += edited
-        for group, count in edits.items():
-            self.query_one(f"#{group}", Collapsible).title = self._titles[group] + (
-                f" - {count} unsaved" if count else ""
+            for entry_field in ENTRY_FIELDS[table]:
+                item = Item(
+                    "field",
+                    entry_field.key,
+                    table=table,
+                    texts=texts,
+                    entry_field=entry_field,
+                    help=f"Empty uses the default: {entry_field.hint}.",
+                )
+                entry.add_leaf("", item)
+
+    def _text(self, item: Item) -> str:
+        """Return the editor text of an editable line, empty for its default."""
+        if item.setting:
+            value = self._own[item.setting]
+            return "" if value is None else _plain(value)
+        if item.kind == "repo":
+            return str(self._repos[item.name])
+        if item.entry_field:
+            return item.texts[item.entry_field.key]
+        return self._tool_values.get(item.tool_id, "")
+
+    def _value(self, item: Item) -> str:
+        """Return the text the line shows after its key."""
+        if item.kind == "repos":
+            return "" if self._repos else "none"
+        if item.kind == "table":
+            return str(len(self._rows[item.table] or []))
+        if item.kind not in EDITABLE:
+            return ""
+        text = self._text(item)
+        if text or item.kind == "repo":
+            return text
+        if item.setting:
+            return f"{_plain(item.setting.default)} (default)"
+        if item.tool:
+            return f"{shown(item.tool.default)} (default)"
+        return item.entry_field.hint if item.entry_field else ""
+
+    def _origin(self, item: Item) -> Row | None:
+        rows = self._rows[item.table] or []
+        return next((row for row in rows if row[1] is item.texts), None)
+
+    def _is_edited(self, item: Item) -> bool:
+        if item.kind in ("entry", "field"):
+            row = self._origin(item)
+            if row is None or row[0] is None:
+                return item.kind == "entry" or bool(self._text(item))
+            before = (self._initial_rows[item.table] or [])[row[0]][1]
+            keys = [item.entry_field.key] if item.entry_field else list(before)
+            return any(item.texts[key].strip() != before[key] for key in keys)
+        if item.kind == "repos":
+            return self._repos != self._initial_repos
+        if item.kind == "table":
+            return self._rows[item.table] != self._initial_rows[item.table]
+        if item.kind == "repo":
+            return self._initial_repos.get(item.name) != self._repos[item.name]
+        if item.setting:
+            return self._own[item.setting] != self._initial_own[item.setting]
+        if item.tool:
+            return self._tool_values[item.tool_id] != self._initial_tools[item.tool_id]
+        return False
+
+    def _removed(self) -> int:
+        """Return how many repos and entries of the loaded file were removed."""
+        repos = sum(scope not in self._repos for scope in self._initial_repos)
+        return repos + sum(
+            len(self._initial_rows[table] or [])
+            - sum(origin is not None for origin, _ in self._rows[table] or [])
+            for table in ENTRY_FIELDS
+        )
+
+    def _label(self, item: Item, width: int) -> Text:
+        """Return the line's label, with its value starting after ``width`` columns of key."""
+        value = self._value(item)
+        default = value.endswith("(default)") or (
+            item.entry_field is not None and not self._text(item)
+        )
+        text = Text(("* " if self._is_edited(item) else "  ") + f"{item.key:<{width}} ")
+        text.append(value, style="dim" if default else "")
+        if "Invalid in the file" in item.help:
+            text.stylize("red")
+        return text
+
+    def _relabel(self) -> None:
+        """Set every line's label, marking each unsaved edit and counting them in its group's line."""
+        tree = self.query_one(SettingsTree)
+        for group in tree.root.children:
+            if group.data is None or group.data.kind != "group":
+                continue
+            count = self._removed() if group.data.name == "llm-prompts" else 0
+            stack = [(node, KEY_WIDTH) for node in group.children]
+            while stack:
+                node, width = stack.pop()
+                stack.extend(
+                    (child, width - tree.guide_depth) for child in node.children
+                )
+                if node.data is not None and node.data.kind != "info":
+                    node.set_label(self._label(node.data, width))
+                    count += node.data.kind in EDITABLE and self._is_edited(node.data)
+            title = group.data.name + (f" - {count} unsaved" if count else "")
+            group.set_label(Text(title, style="bold"))
+
+    def _cursor(self) -> TreeNode[Item] | None:
+        return self.query_one(SettingsTree).cursor_node
+
+    def _say(self, text: str, *, error: bool = False) -> None:
+        help = self.query_one("#help", Static)
+        help.update(text)
+        help.set_class(error, "-error")
+
+    def on_tree_node_highlighted(self, event: Tree.NodeHighlighted[Item]) -> None:
+        self._say(event.node.data.help if event.node.data else "")
+
+    def on_tree_node_selected(self, event: Tree.NodeSelected[Item]) -> None:
+        item = event.node.data
+        if item is None or item.kind not in EDITABLE:
+            return
+        if item.setting and isinstance(item.setting.default, bool):
+            value = self._own[item.setting]
+            self._own[item.setting] = not (
+                item.setting.default if value is None else bool(value)
             )
+            self._relabel()
+        elif item.tool and item.tool.kind == "boolean":
+            value = self._tool_values[item.tool_id] or shown(item.tool.default)
+            self._tool_values[item.tool_id] = "false" if value == "true" else "true"
+            self._relabel()
+        else:
+            self._edit(item, self._text(item))
 
-    def on_input_changed(self) -> None:
-        self._mark_edits()
+    def _edit(self, item: Item, text: str, placeholder: str = "") -> None:
+        self._editing = item
+        editor = self.query_one("#editor", Input)
+        editor.value = text
+        editor.placeholder = placeholder or f"{item.key}: empty uses the default"
+        editor.display = True
+        editor.focus()
+        self._say(f"Editing {item.key}. Enter keeps it, esc cancels.")
 
-    def on_select_changed(self) -> None:
-        self._mark_edits()
+    def _close_editor(self) -> None:
+        self._editing = None
+        self.query_one("#editor").display = False
+        self.query_one(SettingsTree).focus()
 
-    def on_switch_changed(self, event: Switch.Changed) -> None:
-        self.query_one(f"#state-{event.switch.id}", Static).update(_on_off(event.value))
-        self._mark_edits()
+    def _store(self, item: Item, text: str) -> None:
+        """Store the editor's ``text`` in ``item``.
 
-    def _tool_values(self) -> dict[str, object]:
+        Raises:
+            ValueError: When the text is not a value the line takes.
+        """
+        if item.setting:
+            try:
+                self._own[item.setting] = int(text) if text else None
+            except ValueError:
+                raise ValueError(
+                    f"{item.setting.table}.{item.setting.key} must be a whole number"
+                ) from None
+        elif item.kind == "repo":
+            try:
+                self._repos[item.name] = int(text)
+            except ValueError:
+                raise ValueError(f"{item.name} must be a whole number") from None
+        elif item.kind == "repos":
+            self._add_repo(item, text)
+        elif item.entry_field:
+            item.texts[item.entry_field.key] = text
+        elif item.tool and text:
+            name = item.tool_id.split("-")[1]
+            tool = self._tools[int(name)]
+            try:
+                item.tool.parse(text)
+            except ValueError as error:
+                prefix = tool if isinstance(tool, str) else tool[0].name
+                raise ValueError(f"{prefix}: {error}") from None
+        if item.tool:
+            self._tool_values[item.tool_id] = text
+
+    def _add_repo(self, repos: Item, scope: str) -> None:
+        """Add ``scope`` to the review limits with the global limit, and move the cursor to it.
+
+        Raises:
+            ValueError: When ``scope`` is empty or already listed.
+        """
+        if not scope or scope in self._repos:
+            raise ValueError("Enter a repo that is not listed yet, as owner/repo")
+        limit = next(s for s in SETTINGS if s.table == "reviews")
+        value = self._own[limit]
+        self._repos[scope] = value if isinstance(value, int) else limit.default
+        node = self._find(repos)
+        if node is not None:
+            self._fill_repos(node)
+            self.query_one(SettingsTree).move_cursor(node.children[-1])
+
+    def _commit(self) -> bool:
+        """Store the open editor's text, or show why it cannot be stored.
+
+        Returns:
+            Whether no editor is left open.
+        """
+        if self._editing is None:
+            return True
+        try:
+            self._store(self._editing, self.query_one("#editor", Input).value.strip())
+        except ValueError as error:
+            self._say(str(error), error=True)
+            return False
+        self._close_editor()
+        self._relabel()
+        return True
+
+    def _find(self, item: Item) -> TreeNode[Item] | None:
+        stack = list(self.query_one(SettingsTree).root.children)
+        while stack:
+            node = stack.pop()
+            if node.data is item:
+                return node
+            stack.extend(node.children)
+        return None
+
+    def on_input_submitted(self) -> None:
+        self._commit()
+
+    def action_leave(self) -> None:
+        if self._editing is None:
+            self.exit(False)
+            return
+        self._close_editor()
+        self._say("")
+
+    def _table_node(self, node: TreeNode[Item] | None) -> TreeNode[Item] | None:
+        while node is not None and (node.data is None or node.data.kind != "table"):
+            node = node.parent
+        return node
+
+    def action_add(self) -> None:
+        node = self._cursor()
+        if node is None or node.data is None:
+            return
+        if node.data.kind in ("repos", "repo"):
+            repos = node if node.data.kind == "repos" else node.parent
+            if repos is not None and repos.data is not None:
+                self._edit(repos.data, "", "owner/repo")
+            return
+        table = self._table_node(node)
+        if table is None or table.data is None:
+            return
+        rows = self._rows[table.data.table]
+        if rows is None:
+            return
+        rows.append((None, {f.key: "" for f in ENTRY_FIELDS[table.data.table]}))
+        self._fill_table(table)
+        table.expand()
+        entry = table.children[-1].expand()
+        self.query_one(SettingsTree).move_cursor(entry.children[0])
+        self._relabel()
+        if entry.children[0].data is not None:
+            self._edit(entry.children[0].data, "")
+
+    def action_reset(self) -> None:
+        node = self._cursor()
+        item = node.data if node else None
+        if node is None or item is None:
+            return
+        if item.kind in ("repo", "entry"):
+            if item.kind == "repo":
+                del self._repos[item.name]
+            elif (row := self._origin(item)) is not None:
+                (self._rows[item.table] or []).remove(row)
+            parent = node.parent
+            index = list(parent.children).index(node) if parent else 0
+            node.remove()
+            rest = list(parent.children) if parent else []
+            self.query_one(SettingsTree).move_cursor(
+                rest[min(index, len(rest) - 1)] if rest else parent
+            )
+        elif item.kind in EDITABLE:
+            self._store(item, "")
+        self._relabel()
+
+    def action_move(self, step: int) -> None:
+        node = self._cursor()
+        tree = self.query_one(SettingsTree)
+        table = self._table_node(node)
+        if node is None or node.data is None or node.data.kind != "entry" or not table:
+            if step < 0:
+                tree.action_cursor_previous_sibling()
+            else:
+                tree.action_cursor_next_sibling()
+            return
+        rows = self._rows[node.data.table] or []
+        row = self._origin(node.data)
+        if row is None:
+            return
+        index = rows.index(row)
+        if not 0 <= index + step < len(rows):
+            return
+        rows[index], rows[index + step] = rows[index + step], rows[index]
+        self._fill_table(table)
+        tree.move_cursor(table.children[index + step])
+        self._relabel()
+
+    def _edits(self) -> dict[Setting, Value]:
         return {
-            widget.id: widget.value
-            for widget in self.query(".row Select, .row Input")
-            if isinstance(widget, (Select, Input))
-            and widget.id
-            and widget.id.startswith("tool-")
+            setting: value
+            for setting, value in self._own.items()
+            if value != self._initial_own[setting]
         }
 
     def _tool_saves(self) -> tuple[list[str], list[tuple[Path, LoadedConfig]]]:
@@ -734,18 +866,16 @@ class SettingsApp(App[bool]):
         """
         changes: list[str] = []
         saves: list[tuple[Path, LoadedConfig]] = []
-        current = self._tool_values()
         for number, entry in enumerate(self._tools):
             if isinstance(entry, str):
                 continue
             tool, loaded = entry
             doc = tomlkit.parse(loaded.text or "")
             for index, setting in enumerate(tool.settings):
-                widget_id = f"tool-{number}-{index}"
-                widget_value = current.get(widget_id)
-                if widget_value == (self._initial_tools or {}).get(widget_id):
+                tool_id = f"tool-{number}-{index}"
+                text = self._tool_values.get(tool_id, "")
+                if text == self._initial_tools.get(tool_id, ""):
                     continue
-                text = widget_value.strip() if isinstance(widget_value, str) else ""
                 try:
                     value = setting.parse(text) if text else None
                 except ValueError as error:
@@ -762,42 +892,12 @@ class SettingsApp(App[bool]):
                 saves.append((tool.config_file, LoadedConfig(doc, loaded.text)))
         return changes, saves
 
-    def _widget_values(self) -> dict[Setting, bool | str]:
-        values: dict[Setting, bool | str] = {}
-        for setting in SETTINGS:
-            widget = self.query_one(f"#{_widget_id(setting)}")
-            if isinstance(widget, (Switch, Input)):
-                values[setting] = widget.value
-        return values
-
-    def _edits(self) -> dict[Setting, Value]:
-        """Return the settings whose widgets changed, each with its new value.
-
-        Raises:
-            ValueError: When an edited number field holds text that is not an integer.
-        """
-        edits: dict[Setting, Value] = {}
-        for setting, value in self._widget_values().items():
-            if value == self._initial[setting]:
-                continue
-            if isinstance(value, bool):
-                edits[setting] = value
-                continue
-            text = value.strip()
-            try:
-                edits[setting] = int(text) if text else None
-            except ValueError:
-                raise ValueError(
-                    f"{setting.table}.{setting.key} must be a whole number"
-                ) from None
-        return edits
-
     def action_review(self) -> None:
-        errors = self.query_one("#input-errors", Static)
+        if not self._commit():
+            return
         try:
             edits = self._edits()
-            text = self.query_one("#reviews-repos", Input).value
-            repos = None if text == self._initial_repos else _parse_repos(text)
+            repos = None if self._repos == self._initial_repos else self._repos
             entries = {
                 table: rows
                 for table, rows in self._rows.items()
@@ -806,13 +906,12 @@ class SettingsApp(App[bool]):
             doc = _edited(self._loaded, edits, repos, entries)
             tool_changes, tool_saves = self._tool_saves()
         except (TypeError, ValueError) as error:
-            errors.update(str(error))
+            self._say(str(error), error=True)
             return
-        errors.update("")
         changes = [_describe(setting, value) for setting, value in edits.items()]
         if repos is not None:
-            shown = ", ".join(f"{scope}={limit}" for scope, limit in repos.items())
-            changes.append(f"reviews.repos = {shown or 'none'}")
+            limits = ", ".join(f"{scope}={limit}" for scope, limit in repos.items())
+            changes.append(f"reviews.repos = {limits or 'none'}")
         for table, rows in entries.items():
             changes += _describe_rows(table, self._initial_rows[table] or [], rows)
         self.changed_tables = set(entries) | {s.table for s in edits if s.rendered}
@@ -831,22 +930,3 @@ class SettingsApp(App[bool]):
             else entry
             for entry in self._tools
         ]
-
-    def _entries_done(self, table: str, rows: list[Row] | None) -> None:
-        self._rows[table] = rows
-        edited = rows != self._initial_rows[table]
-        self.query_one(f"#{table}", Button).label = (
-            f"Edit {table} ({len(rows or [])})" + (" *" if edited else "")
-        )
-
-    def on_button_pressed(self, event: Button.Pressed) -> None:
-        if event.button.id in ENTRY_FIELDS:
-            table = event.button.id
-            self.push_screen(
-                EntriesScreen(table, copy.deepcopy(self._rows[table] or [])),
-                lambda rows: self._entries_done(table, rows),
-            )
-        elif event.button.id == "review":
-            self.action_review()
-        elif event.button.id == "quit":
-            self.exit(False)
