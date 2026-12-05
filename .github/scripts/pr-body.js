@@ -70,7 +70,7 @@ function findYappyTier(words, totalLines) {
 }
 
 if (require.main === module) {
-  const { template, body } = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+  const { template, body } = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
   const templateSections = parseTemplateSections(template);
   process.stdout.write(
     JSON.stringify({ unfilled: unfilledSections(templateSections, body), leftoverComment: hasLeftoverComment(body) })
