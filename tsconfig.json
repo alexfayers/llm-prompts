@@ -13,5 +13,5 @@
     "allowJs": true,
     "checkJs": true
   },
-  "include": ["src/llm_prompts/prompts/pi/extensions/*.ts", "src/llm_prompts/prompts/pi/extensions/*/*.ts", "src/llm_prompts/prompts/pi/extensions/core/*.js", "src/llm_prompts/benchmark/guard/*.ts", "tests/ts/*.ts"]
+  "include": ["src/llm_prompts/prompts/pi/extensions/*.ts", "src/llm_prompts/prompts/pi/extensions/*/*.ts", "src/llm_prompts/prompts/pi/extensions/core/*.js", "src/llm_prompts/benchmark/guard/*.ts", "tests/ts/*.ts", "tests/ts/*/*.ts"]
 }

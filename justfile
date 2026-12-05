@@ -62,7 +62,7 @@ test: _uv
     TEST_CORES={{test_cores}} {{low}} uv run pytest -q --nf -n auto --dist worksteal --cov=. --cov-report=xml
 
 test-ts min_runs='1': _pnpm _uv
-    MIN_ACTIVE_RUNS={{min_runs}} NODE_OPTIONS=--max-old-space-size={{ts_test_heap_mb}} TEST_CORES={{test_cores}} {{low}} uv run python tests/worker_share.py node tests/ts/temp-root.mjs node tests/ts/run-with-timeout.mjs {{ts_test_timeout_seconds}} node --test --test-concurrency={share} --experimental-test-module-mocks --import ./tests/ts/clean-env.ts tests/ts/*.test.ts
+    MIN_ACTIVE_RUNS={{min_runs}} NODE_OPTIONS=--max-old-space-size={{ts_test_heap_mb}} TEST_CORES={{test_cores}} {{low}} uv run python tests/worker_share.py node tests/ts/temp-root.mjs node tests/ts/run-with-timeout.mjs {{ts_test_timeout_seconds}} node --test --test-concurrency={share} --experimental-test-module-mocks --import ./tests/ts/clean-env.ts tests/ts/*.test.ts tests/ts/*/*.test.ts
 
 test-scripts:
     {{low}} node tests/ts/temp-root.mjs node --test .github/scripts/*.test.js

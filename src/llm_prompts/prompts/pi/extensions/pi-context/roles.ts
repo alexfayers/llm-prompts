@@ -114,6 +114,9 @@ export async function forwardCall<T>(parentId: string, tool: string, args: unkno
 	}
 }
 
+/** Whether a delegate's MCP call that main runs for it, as a nested call of `parentId`, holds a token. */
+const isForwarded = (parentId: string, tool: string, args: unknown) => (forwarded().get(forwardKey(parentId, tool, args)) ?? 0) > 0;
+
 /** Uses up one token of `key`, and returns whether there was one. */
 function takeToken(key: string): boolean {
 	const tokens = forwarded();
@@ -308,7 +311,7 @@ export function registerOrchestrator(pi: ExtensionAPI, agentDir = getAgentDir())
 }
 
 export const INLINE_WORK_LIMIT = 3;
-const INLINE_WORK_TOOLS = ["bash", "read", "grep", "find", "ls", "codemode", "web_search", "fetch_content", "get_search_content", "result_fetch", "result_query", "transcript", "mcp__*"];
+const INLINE_WORK_TOOLS = ["bash", "read", "grep", "find", "ls", "web_search", "fetch_content", "get_search_content", "result_fetch", "result_query", "transcript", "mcp__*"];
 const INLINE_RESET_TOOLS = ["fork", "fork_resume", "fork_steer", "ask_user"];
 const INLINE_EXEMPT_COMMANDS = ["git push", "gh pr", "llm-prompts contribute"];
 const INLINE_EXEMPT_MCP = ["mcp__memory__*"];
@@ -324,6 +327,7 @@ const onlyRuns = (command: string, prefixes: string[]) =>
 
 /**
  * In the top-level session, blocks a work call once `llmPrompts.inlineGuard.limit` work calls ran since the last fork, fork_resume, fork_steer or ask_user call or checkpoint rewind, across user messages.
+ * A codemode call is not counted itself: the calls its script makes are, by the same rules. A delegate's MCP call that main runs for it is not counted.
  * Exempt: shell commands of `commands` alone, MCP tools of `mcp`, and a read of a file the latest user message names by path or `mayReadDoc` allows.
  */
 export function registerInlineGuard(pi: ExtensionAPI, agentDir = getAgentDir()): void {
@@ -334,12 +338,17 @@ export function registerInlineGuard(pi: ExtensionAPI, agentDir = getAgentDir()):
 		if (source === "extension") return;
 		userText = text;
 	});
-	pi.on("tool_result", ({ toolName, details, isError }) => {
+	const scripts = new Set<string>();
+	pi.on("tool_result", ({ toolName, toolCallId, parentToolCallId, details, isError }) => {
+		if (toolName === "codemode" && parentToolCallId === undefined) scripts.delete(toolCallId);
 		if (toolName === "checkpoint" && !isError && (details as { action?: string } | undefined)?.action === "rewind") calls = 0;
 	});
-	pi.on("tool_call", ({ toolName, parentToolCallId, input }, { cwd }) => {
+	pi.on("tool_call", ({ toolName, toolCallId, parentToolCallId, input }, { cwd }) => {
+		const scripted = parentToolCallId !== undefined && scripts.has(parentToolCallId) && !(isProxied(toolName) && isForwarded(parentToolCallId, toolName, input));
+		if (parentToolCallId !== undefined && !scripted) return undefined;
+		if (toolName === "codemode") return void scripts.add(toolCallId);
 		if (INLINE_RESET_TOOLS.includes(toolName)) return void (calls = 0);
-		if (pi.getFlag("orchestrate") === true || parentToolCallId !== undefined || !matches(INLINE_WORK_TOOLS, toolName)) return undefined;
+		if (pi.getFlag("orchestrate") === true || !matches(INLINE_WORK_TOOLS, toolName)) return undefined;
 		const settings = ((pi.getSettings?.() as { llmPrompts?: { inlineGuard?: InlineGuardSettings } } | undefined)?.llmPrompts?.inlineGuard ?? {}) as InlineGuardSettings;
 		if (toolName === "bash" && typeof input.command === "string" && onlyRuns(input.command, stringsOr(settings.commands, INLINE_EXEMPT_COMMANDS))) return undefined;
 		if (toolName.startsWith("mcp__") && matches(stringsOr(settings.mcp, INLINE_EXEMPT_MCP), toolName)) return undefined;
