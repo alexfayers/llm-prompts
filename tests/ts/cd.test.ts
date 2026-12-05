@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { basename, join } from "node:path";
-import { after, describe, test } from "node:test";
+import { after, test } from "node:test";
 import { loadExtension, restoreMocks, useMemoryFs } from "./helpers.ts";
 
 const forkFrom = (source: string, target: string) => ({ getSessionFile: () => join(target, `fork-of-${basename(source)}`) });

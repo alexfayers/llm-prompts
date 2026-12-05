@@ -39,12 +39,12 @@ describe("digestLine", () => {
 		assert.ok(line.includes(`ASK: ${"q".repeat(600)}`));
 		assert.ok(line.includes(`DENIED: "${"d".repeat(600)}"`));
 		assert.ok(!line.includes("y".repeat(601)));
-		assert.ok(line.includes("… (cut, result_fetch rc-fork-scan)"));
+		assert.ok(line.includes("\u2026 (cut, result_fetch rc-fork-scan)"));
 	});
 
 	test("marks the cut of a coded reply whose body is over the limit", () => {
 		const line = digestLine(run({ outcome: "done" }), `OUTCOME done ref:rc-fork-scan\n${"y".repeat(900)}`);
-		assert.ok(line.includes(`${"y".repeat(600)}\n… (cut, result_fetch rc-fork-scan)`));
+		assert.ok(line.includes(`${"y".repeat(600)}\n\u2026 (cut, result_fetch rc-fork-scan)`));
 		assert.ok(!digestLine(run({ outcome: "done" }), `OUTCOME done ref:rc-fork-scan\n${"y".repeat(600)}`).includes("cut"));
 	});
 
@@ -70,7 +70,7 @@ describe("a structured reply", () => {
 		assert.ok(line.startsWith("[fork scan found-it] Verdict: FINDINGS\n- high a.ts:0: "));
 		for (const finding of reply.findings) assert.ok(line.includes(`- high ${finding.location}: ${finding.text}`));
 		assert.ok(line.includes("ASK: Which?"));
-		assert.ok(line.includes("… (cut, result_fetch rc-fork-scan)"));
+		assert.ok(line.includes("\u2026 (cut, result_fetch rc-fork-scan)"));
 		assert.ok(!line.includes("y".repeat(700)));
 	});
 
@@ -83,7 +83,7 @@ describe("a structured reply", () => {
 describe("collapseDigest", () => {
 	test("puts done forks on one line with the footer, and gives each other fork its header line", () => {
 		const forks = [run(), run({ name: "fix", outcome: "found-it", ref: undefined }), run({ name: "lint" })];
-		assert.equal(collapseDigest({ forks, footer: "2 running" }), "[fork fix found-it]\nscan, lint done · 2 running");
+		assert.equal(collapseDigest({ forks, footer: "2 running" }), "[fork fix found-it]\nscan, lint done \u00b7 2 running");
 		assert.ok(digestLine(forks[1], "OUTCOME found-it ref:\nbody").startsWith("[fork fix found-it] "));
 	});
 
@@ -96,7 +96,7 @@ describe("collapseDigest", () => {
 				"<customMessageText>[fork fix <accent>found-it<customMessageText>]",
 				"<customMessageText>[fork bad <error>failed<customMessageText>]",
 				"<customMessageText>[fork ask <warning>blocked-on-user<customMessageText>]",
-				"<customMessageText>scan <success>done<dim> · 2 running",
+				"<customMessageText>scan <success>done<dim> \u00b7 2 running",
 			].join("\n"),
 		);
 	});

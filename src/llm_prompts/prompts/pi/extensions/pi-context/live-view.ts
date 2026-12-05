@@ -15,7 +15,7 @@ type Paint = { fg(color: string, text: string): string; bold(text: string): stri
 const PLAIN: Paint = { fg: (_color, text) => text, bold: (text) => text };
 const WARM_COLOR = "warning";
 const COLD_COLOR = "mdLink";
-const SPINNER = ["◐", "◓", "◑", "◒"];
+const SPINNER = ["\u25d0", "\u25d3", "\u25d1", "\u25d2"];
 const LOW_CACHE = 0.8;
 const CALL_CHARS = 40;
 
@@ -41,7 +41,7 @@ const tilde = (file: string): string => {
 	const home = os.homedir();
 	return file === home || file.startsWith(`${home}/`) ? `~${file.slice(home.length)}` : file;
 };
-const targetText = (run: Run): string => (run.target ? ` · ${path.basename(run.target)}` : "");
+const targetText = (run: Run): string => (run.target ? ` \u00b7 ${path.basename(run.target)}` : "");
 const argOf = (args: Event): string | undefined => {
 	if (typeof args.command === "string") return args.command;
 	if (typeof args.path === "string") return homePath(args.path);
@@ -65,7 +65,7 @@ const usageOf = (usage: Event | undefined): Usage | undefined => {
 const usageText = (usage: Usage | undefined, window: number | undefined, paint: Paint): string => {
 	if (!usage) return "";
 	const bigContext = window !== undefined && usage.context > window / 2;
-	return paint.fg(bigContext ? "warning" : "dim", ` · ctx ${tokens(usage.context)}${window ? `/${tokens(window)}` : ""}`) + (usage.cache < LOW_CACHE ? paint.fg("error", ` · cache ${Math.round(usage.cache * 100)}%`) : "");
+	return paint.fg(bigContext ? "warning" : "dim", ` \u00b7 ctx ${tokens(usage.context)}${window ? `/${tokens(window)}` : ""}`) + (usage.cache < LOW_CACHE ? paint.fg("error", ` \u00b7 cache ${Math.round(usage.cache * 100)}%`) : "");
 };
 /** A cold worker's model, found through its provider/id string. */
 export const findModel = (model: string, registry: ExtensionContext["modelRegistry"] | undefined) => {
@@ -88,7 +88,7 @@ const roleTag = (run: Run, paint: Paint): string => paint.fg(run.model ? COLD_CO
 const FINISH_GLYPH: Record<string, string> = { done: "\u2713", "found-it": "\u2713", blocked: "!" };
 /** The theme color for a finished run's status in the summary row. */
 const FINISH_COLOR: Record<string, string> = { done: "success", "found-it": "success", blocked: "warning", failed: "error", lost: "error" };
-/** The finished runs as one row, such as `3 done · 1 blocked · cache 2-5m`, each count in its outcome's color. */
+/** The finished runs as one row, such as `3 done, 1 blocked, cache 2-5m` joined by middle dots, each count in its outcome's color. */
 const summaryRow = (runs: Run[], now: number, paint: Paint): string => {
 	const counts = FINISHED.flatMap((state) => {
 		const count = runs.filter((run) => run.state === state).length;
@@ -100,8 +100,8 @@ const summaryRow = (runs: Run[], now: number, paint: Paint): string => {
 	});
 	const low = Math.min(...minutes);
 	const high = Math.max(...minutes);
-	const cache = minutes.length ? ` · cache ${low === high ? low : `${low}-${high}`}m` : runs.some((run) => run.lastRequestAt !== undefined) ? ` · ${cacheText(0)}` : "";
-	return `${counts.join(paint.fg("dim", " · "))}${paint.fg("dim", cache)}`;
+	const cache = minutes.length ? ` \u00b7 cache ${low === high ? low : `${low}-${high}`}m` : runs.some((run) => run.lastRequestAt !== undefined) ? ` \u00b7 ${cacheText(0)}` : "";
+	return `${counts.join(paint.fg("dim", " \u00b7 "))}${paint.fg("dim", cache)}`;
 };
 export const membersOf = (files: string): Run[] => {
 	try {
@@ -210,16 +210,16 @@ export class LiveView {
 				return `${count} ${role}${count === 1 ? "" : "s"}`;
 			});
 			const parts = [running.length ? `${running.length} fork${running.length === 1 ? "" : "s"} running: ${roles.join(", ")}` : "", unread.length ? summaryRow(unread, now, paint) : "", paint.fg("dim", `${COLLAPSE_SHORTCUT} expands`)];
-			return [fit(parts.filter(Boolean).join(paint.fg("dim", " · ")))];
+			return [fit(parts.filter(Boolean).join(paint.fg("dim", " \u00b7 ")))];
 		}
 		const frame = SPINNER[Math.floor(now / CLOCK_MS) % SPINNER.length];
 		const row = (run: Run, prefix: string): string => {
 			if (!isLive(run)) return fit(paint.fg("dim", `${prefix}${FINISH_GLYPH[run.state] ?? "\u2717"} ${run.name} ${roleTag(run, PLAIN)} ${run.state}`));
 			const activity = this.activity.get(run.id);
 			const turns = activity?.turns ?? 0;
-			const glyph = run.queued ? paint.fg("dim", "○") : run.state === "landing" ? paint.fg("success", "↳") : paint.fg("accent", frame);
-			const counted = this.registry.get(run.id) ? ` · ${turns} turn${turns === 1 ? "" : "s"}` : "";
-			const meta = paint.fg("dim", `${run.queued ? "queued" : `${elapsed(now - run.startedAt)}${counted}`}${targetText(run)}`) + usageText(activity?.usage, windowFor(run, this.modelRegistry, this.window), paint) + (run.state === "landing" ? paint.fg("dim", " · landing") : "") + (run.next ? paint.fg("dim", ` · next: ${run.next}`) : "");
+			const glyph = run.queued ? paint.fg("dim", "\u25cb") : run.state === "landing" ? paint.fg("success", "\u21b3") : paint.fg("accent", frame);
+			const counted = this.registry.get(run.id) ? ` \u00b7 ${turns} turn${turns === 1 ? "" : "s"}` : "";
+			const meta = paint.fg("dim", `${run.queued ? "queued" : `${elapsed(now - run.startedAt)}${counted}`}${targetText(run)}`) + usageText(activity?.usage, windowFor(run, this.modelRegistry, this.window), paint) + (run.state === "landing" ? paint.fg("dim", " \u00b7 landing") : "") + (run.next ? paint.fg("dim", ` \u00b7 next: ${run.next}`) : "");
 			const head = `${prefix}${glyph} ${paint.fg("accent", paint.bold(run.name))} ${roleTag(run, paint)}`;
 			const details = `${meta}${activity?.last ? `  ${paint.fg("muted", activity.last)}` : ""}`;
 			return fit(Number.isFinite(width) ? `${head} ${truncateToWidth(details, Math.max(0, width - visibleWidth(head) - 1))}` : `${head} ${details}`);

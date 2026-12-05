@@ -7,7 +7,6 @@ import { execFileSync } from "node:child_process";
 import { after, afterEach, before, beforeEach, describe, test } from "node:test";
 import { getCurrentTools } from "@earendil-works/pi-ai";
 import { loadExtension, useEnv } from "./helpers.ts";
-import { projectResult } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/outcome.ts";
 import { childGuard, COLD_CARD, ROLES } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/roles.ts";
 import { trackPrefix } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/bridge.ts";
 import { AUTO_RESUME_LIMIT, isLive, MAIN_TOOLS_WAIT, MEMBERS_FILE, registryOf, type Run } from "../../src/llm_prompts/prompts/pi/extensions/pi-context/registry.ts";
@@ -1486,7 +1485,6 @@ describe("fork tool", () => {
 
 	describe("as a cold worker", () => {
 		const seen = async (params: Record<string, unknown>, ...rest: [string?, any?]) => JSON.parse((await fork({ task: "STUB_INSPECT", model: "prov/cheap", ...params }, ...rest)).tool.content[0].text.split("\n")[0].replace(/^echo: /, ""));
-		const main = { activeTools: ["read", "edit", "codemode", "mcp__semble__search", "mcp__builder_mcp__TaskeiCreateTask"], allTools: [...MAIN_TOOLS, { name: "mcp__builder_mcp__TaskeiCreateTask", description: "w", parameters: {}, exposure: "codemode" }] };
 
 		test("reaches main's MCP bridge when the mcpProxy setting is false", async () => {
 			settings = { llmPrompts: { forks: { mcpProxy: false } } };

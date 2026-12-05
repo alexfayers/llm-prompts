@@ -1,5 +1,5 @@
 // Lets a delegate call main's MCP tools over a unix socket, so a fork starts no MCP servers of its own.
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import net from "node:net";

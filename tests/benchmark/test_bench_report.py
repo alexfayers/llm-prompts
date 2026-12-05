@@ -518,7 +518,7 @@ def test_follow_up_rows_are_marked_in_the_table_the_markdown_and_the_json() -> N
         "| later -> fresh follow-up of wrap",
     ]
     assert "| root | pi |" in markdown
-    assert "  ↳ later (fresh)" in summary_table_text(list(report.scenarios))
+    assert "  \u21b3 later (fresh)" in summary_table_text(list(report.scenarios))
     assert [(d["scenario"], d["follow_up_of"], d["fresh"]) for d in data["scenarios"]] == [
         ("root", None, False), ("wrap", "root", False), ("later", "wrap", True),
     ]  # fmt: skip
@@ -624,7 +624,7 @@ def test_terminal_table_fits_without_truncating_any_column_or_scenario_name() ->
 
     text = summary_table_text(list(full_report(rows).scenarios), width)
 
-    assert "…" not in text
+    assert "\u2026" not in text
     assert all(name in text for name in names)
     assert all(len(line) <= width for line in text.splitlines())
 

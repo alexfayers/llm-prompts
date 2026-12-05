@@ -65,3 +65,16 @@ def test_ruff_flags_complexity_over_our_limit_where_the_repo_sets_none(
     )
 
     assert any("C901" in line for line in ruff_findings(repo))
+
+
+def test_reports_unchecked_duplicates_where_pylint_is_missing(
+    isolated_config_dir: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    (isolated_config_dir / "config.toml").write_text(CONFIG, encoding="utf-8")
+    repo = _repo(tmp_path / "r")
+    (repo / "a.py").write_text("x = 1\n", encoding="utf-8")
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+
+    assert any("pylint" in line for line in limit_findings(repo))

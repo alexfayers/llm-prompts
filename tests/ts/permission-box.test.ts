@@ -122,52 +122,52 @@ describe("box", () => {
 		const box = await open(inner);
 		const lines = box.render(30);
 		assert.deepEqual(plain(lines), [
-			"╭─ Permission Required ──────╮",
-			"│  body                      │",
-			"│                            │",
-			"│ > (y) Yes                  │",
-			"╰────────────────────────────╯",
+			"\u256d\u2500 Permission Required \u2500\u2500\u2500\u2500\u2500\u2500\u256e",
+			"\u2502  body                      \u2502",
+			"\u2502                            \u2502",
+			"\u2502 > (y) Yes                  \u2502",
+			"\u2570\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u256f",
 		]);
-		assert.ok(lines[0].startsWith("\x1b[31m╭─\x1b[0m\x1b[32m\x1b[1m"));
+		assert.ok(lines[0].startsWith("\x1b[31m\u256d\u2500\x1b[0m\x1b[32m\x1b[1m"));
 		const wide = box.render(100);
 		assert.deepEqual(widths(wide), Array(5).fill(100));
-		assert.deepEqual(plain(wide).map((line) => line[0]), ["╭", "│", "│", "│", "╰"]);
+		assert.deepEqual(plain(wide).map((line) => line[0]), ["\u256d", "\u2502", "\u2502", "\u2502", "\u2570"]);
 		assert.deepEqual(widths(lines), Array(5).fill(30));
 		assert.deepEqual(inner.seen, [25, 95]);
 	});
 
 	test("turns the selected option marker into a bold arrow", async () => {
 		const { rows } = await setup();
-		const [, selected, other] = (await rows(["body", theme.fg("accent", "▶ (y) Yes"), "  (n) No"])).render(40).slice(1, -1);
-		assert.equal(selected, "\x1b[31m│ \x1b[0m\x1b[1m\x1b[31m→ (y) Yes\x1b[0m\x1b[0m" + " ".repeat(27) + "\x1b[31m │\x1b[0m");
-		assert.ok(!other.includes("→") && !other.includes("\x1b[1m"));
+		const [, selected, other] = (await rows(["body", theme.fg("accent", "\u25b6 (y) Yes"), "  (n) No"])).render(40).slice(1, -1);
+		assert.equal(selected, "\x1b[31m\u2502 \x1b[0m\x1b[1m\x1b[31m\u2192 (y) Yes\x1b[0m\x1b[0m" + " ".repeat(27) + "\x1b[31m \u2502\x1b[0m");
+		assert.ok(!other.includes("\u2192") && !other.includes("\x1b[1m"));
 	});
 
 	test("indents text rows one column further than option rows", async () => {
 		const { rows } = await setup();
-		const lines = plain((await rows(["tool  : edit", "", "▶ (y) Yes", "  (n) No", "a · b"])).render(40)).slice(1, -1);
+		const lines = plain((await rows(["tool  : edit", "", "\u25b6 (y) Yes", "  (n) No", "a \u00b7 b"])).render(40)).slice(1, -1);
 		assert.deepEqual(
-			lines.map((line) => line.replace(/[ │]+$/, "")),
-			["│  tool  : edit", "", "│ → (y) Yes", "│   (n) No", "│  a • b"],
+			lines.map((line) => line.replace(/[ \u2502]+$/, "")),
+			["\u2502  tool  : edit", "", "\u2502 \u2192 (y) Yes", "\u2502   (n) No", "\u2502  a \u2022 b"],
 		);
 	});
 
 	test("restyles the key hints line with dim keys, muted descriptions and plain bullets", async () => {
 		const { rows } = await setup();
-		const lines = (await rows(["a · b", "", muted("↑/↓ move · enter confirm · esc")])).render(60);
-		const styled = dim(dim("↑/↓") + muted(" move") + " • " + dim("enter") + muted(" confirm") + " • " + dim("esc"));
-		assert.ok(lines[3].split("│ \x1b[0m")[1].startsWith(" " + styled));
-		assert.ok(plain(lines)[3].replace(/[ │]+$/, "").endsWith("↑/↓ move • enter confirm • esc"));
-		assert.ok(!lines[1].includes("•") && lines[1].includes("·"));
+		const lines = (await rows(["a \u00b7 b", "", muted("\u2191/\u2193 move \u00b7 enter confirm \u00b7 esc")])).render(60);
+		const styled = dim(dim("\u2191/\u2193") + muted(" move") + " \u2022 " + dim("enter") + muted(" confirm") + " \u2022 " + dim("esc"));
+		assert.ok(lines[3].split("\u2502 \x1b[0m")[1].startsWith(" " + styled));
+		assert.ok(plain(lines)[3].replace(/[ \u2502]+$/, "").endsWith("\u2191/\u2193 move \u2022 enter confirm \u2022 esc"));
+		assert.ok(!lines[1].includes("\u2022") && lines[1].includes("\u00b7"));
 	});
 
 	test("keeps the original row when restyling it fails", async () => {
 		const { rows } = await setup();
-		const box = await rows(["▶ (y) Yes", "a · b"]);
-		box.theme = { fg: (_color: string, text: string) => text, bold: (text: string) => { if (text.includes("→")) throw new Error("boom"); return text; } };
+		const box = await rows(["\u25b6 (y) Yes", "a \u00b7 b"]);
+		box.theme = { fg: (_color: string, text: string) => text, bold: (text: string) => { if (text.includes("\u2192")) throw new Error("boom"); return text; } };
 		const lines = plain(box.render(40));
-		assert.ok(lines[1].startsWith("│ ▶ (y) Yes"));
-		assert.ok(lines.length === 4 && lines[0].startsWith("╭") && lines[3].startsWith("╰"));
+		assert.ok(lines[1].startsWith("\u2502 \u25b6 (y) Yes"));
+		assert.ok(lines.length === 4 && lines[0].startsWith("\u256d") && lines[3].startsWith("\u2570"));
 	});
 
 	test("shows the prompt unframed when framing fails", async () => {
@@ -209,16 +209,16 @@ describe("preview", () => {
 		return setupResult.open(prompt);
 	};
 	const long = { title: "Diff", lines: () => Array.from({ length: 100 }, (_, n) => `+line ${n}`) };
-	const range = (box: any) => plain(box.render(60)).find((line) => line.includes("Wheel"))!.replace(/[│ ]+$/, "").split("  ").pop();
+	const range = (box: any) => plain(box.render(60)).find((line) => line.includes("Wheel"))!.replace(/[\u2502 ]+$/, "").split("  ").pop();
 
 	test("shows a published preview inside the box above a divider and the dialog", async () => {
 		const box = await announce(await setup(), { title: "Diff for f.md (+2 -0)", lines: (width: number) => ["+one", "+two"].map((line) => line.padEnd(width, " ")) });
 		const lines = box.render(40);
 		assert.deepEqual(
-			plain(lines).map((line) => line.replace(/[ │─╮╯]+$/, "")),
-			["╭─ Permission Required", "│  Diff for f.md (+2 -0)", "│ +one", "│ +two", "│  Wheel  Alt+Up/Alt+Down  1-2/2", "", "│  body", "", "│ > (y) Yes", "╰"],
+			plain(lines).map((line) => line.replace(/[ \u2502\u2500\u256e\u256f]+$/, "")),
+			["\u256d\u2500 Permission Required", "\u2502  Diff for f.md (+2 -0)", "\u2502 +one", "\u2502 +two", "\u2502  Wheel  Alt+Up/Alt+Down  1-2/2", "", "\u2502  body", "", "\u2502 > (y) Yes", "\u2570"],
 		);
-		assert.equal(plain(lines)[5], "│ " + "─".repeat(36) + " │");
+		assert.equal(plain(lines)[5], "\u2502 " + "\u2500".repeat(36) + " \u2502");
 		assert.deepEqual(new Set(widths(lines)), new Set([40]));
 		assert.ok(lines[1].includes("\x1b[1m"));
 		assert.equal(lines[5].split("\x1b[32m").length - 1, 1);
@@ -304,7 +304,7 @@ describe("wrapping", () => {
 		void ui.custom(async () => make(), { overlay: false });
 		await settle();
 		assert.equal(shown.length, 2);
-		for (const { component } of shown) assert.ok(plain(component.render(50))[0].trimStart().startsWith("╭─ Permission Required (Sub"));
+		for (const { component } of shown) assert.ok(plain(component.render(50))[0].trimStart().startsWith("\u256d\u2500 Permission Required (Sub"));
 	});
 
 	test("forwards input, invalidate, focus, mouse and dispose to the prompt", async () => {
@@ -371,8 +371,8 @@ describe("with popup-defer and diff-preview", () => {
 				const [{ component, options }] = s.overlays();
 				assert.equal(options.overlayOptions.anchor, "center");
 				const lines = plain(component.render(60));
-				assert.ok(lines[1].startsWith("│  Diff for 'f.md'") && lines[2].startsWith("│ +body"));
-				assert.ok(lines[0].trimStart().startsWith("╭─ Permission Required") && lines.at(-1)!.startsWith("╰"));
+				assert.ok(lines[1].startsWith("\u2502  Diff for 'f.md'") && lines[2].startsWith("\u2502 +body"));
+				assert.ok(lines[0].trimStart().startsWith("\u256d\u2500 Permission Required") && lines.at(-1)!.startsWith("\u2570"));
 			});
 		}
 

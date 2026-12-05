@@ -1511,6 +1511,18 @@ def _install_content(
     return managed
 
 
+def _resolve_skill_dirs(
+    candidate_dirs: list[Path], gate: Callable[[Path], bool]
+) -> list[tuple[str, Path]]:
+    """Resolve the skill directories across candidate dirs, first-occurrence wins, keeping those ``gate`` accepts."""
+    return _resolve_priority_sources(
+        candidate_dirs,
+        lambda d: [p for p in sorted(d.iterdir()) if p.is_dir()],
+        lambda p: p.name,
+        gate,
+    )
+
+
 def _resolve_priority_sources(
     candidate_dirs: list[Path],
     list_children: Callable[[Path], list[Path]],
@@ -1940,12 +1952,7 @@ def _install_skills(
 
     log("debug", "[shared] Installing skills...")
     managed: set[str] = set()
-    resolved = _resolve_priority_sources(
-        candidate_dirs,
-        lambda d: [p for p in sorted(d.iterdir()) if p.is_dir()],
-        lambda p: p.name,
-        gate,
-    )
+    resolved = _resolve_skill_dirs(candidate_dirs, gate)
     for name, src in resolved:
         layers = _skill_layers(candidate_dirs, name, gate)
         _materialize_builtin_skill(

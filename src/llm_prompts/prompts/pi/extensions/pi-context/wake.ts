@@ -50,7 +50,7 @@ const entryHeader = (run: DigestDetails["forks"][number], fg = plain) =>
 export function collapseDigest({ forks, footer }: DigestDetails, fg = plain): string {
 	const done = forks.filter((run) => run.outcome === "done").map((run) => run.name);
 	const doneText = done.length ? `${fg("customMessageText", `${done.join(", ")} `)}${paintCode(fg, "done")}` : "";
-	const last = doneText && footer ? `${doneText}${fg("dim", ` · ${footer}`)}` : doneText || (footer && fg("dim", footer));
+	const last = doneText && footer ? `${doneText}${fg("dim", ` \u00b7 ${footer}`)}` : doneText || (footer && fg("dim", footer));
 	return [...forks.filter((run) => run.outcome !== "done").map((run) => entryHeader(run, fg)), last].filter(Boolean).join("\n");
 }
 
@@ -69,6 +69,6 @@ export function digestLine(run: Run, reply: string | Reply, note?: string): stri
 		if (room > 0) kept.push(line.slice(0, room));
 		room -= line.length + 1;
 	}
-	if (cut) kept.push(`… (cut${run.ref ? `, result_fetch ${run.ref}` : ""})`);
+	if (cut) kept.push(`\u2026 (cut${run.ref ? `, result_fetch ${run.ref}` : ""})`);
 	return [entryHeader(run), kept.join("\n"), note, run.ref && `ref ${run.ref}`].filter(Boolean).join(" ");
 }

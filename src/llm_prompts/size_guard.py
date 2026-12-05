@@ -19,7 +19,7 @@ import io
 import json
 import shutil
 import tempfile
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -40,7 +40,7 @@ from .install import (
     _pi_definitions,
     _PiRuleBundle,
     _rendered_content,
-    _resolve_priority_sources,
+    _resolve_skill_dirs,
     _skill_layers,
     _skill_part_files,
     _targets_agent,
@@ -574,20 +574,8 @@ def _iter_skill_artifacts(
         "SKILL_DIR": MEASURED_SKILL_DIR,
     }
 
-    def gate(skill_dir: Path) -> bool:
-        skill_md = skill_dir / "SKILL.md"
-        if not skill_md.is_file():
-            return False
-        if not _passes_gate(skill_md):
-            return False
-        return _targets_agent(skill_md, target)
-
-    resolved = _resolve_priority_sources(
-        candidate_dirs,
-        lambda d: [p for p in sorted(d.iterdir()) if p.is_dir()],
-        lambda p: p.name,
-        gate,
-    )
+    gate = measured_skill_gate(target)
+    resolved = _resolve_skill_dirs(candidate_dirs, gate)
     for name, skill_dir in resolved:
         skill_md = skill_dir / "SKILL.md"
         try:
@@ -894,23 +882,40 @@ def evaluate(artifacts: Iterable[Artifact]) -> list[Violation]:
                     )
                 )
             continue
-
-        ceiling = ceiling_for(artifact)
-        assert ceiling is not None
-
-        if artifact.value > ceiling:
-            violations.append(
-                Violation(
-                    artifact.metric,
-                    artifact.target,
-                    artifact.dest_name,
-                    artifact.value,
-                    ceiling,
-                    artifact.source,
-                    artifact.lines,
-                )
-            )
+        if violation := ceiling_violation(artifact):
+            violations.append(violation)
     return violations
+
+
+def measured_skill_gate(target: str) -> Callable[[Path], bool]:
+    """Return the gate keeping skill dirs whose ``SKILL.md`` passes its gate and targets ``target``."""
+
+    def gate(skill_dir: Path) -> bool:
+        skill_md = skill_dir / "SKILL.md"
+        return (
+            skill_md.is_file()
+            and _passes_gate(skill_md)
+            and _targets_agent(skill_md, target)
+        )
+
+    return gate
+
+
+def ceiling_violation(artifact: Artifact) -> Violation | None:
+    """Return the violation where a measured artifact exceeds its ceiling, else None."""
+    ceiling = ceiling_for(artifact)
+    assert ceiling is not None
+    if artifact.value <= ceiling:
+        return None
+    return Violation(
+        artifact.metric,
+        artifact.target,
+        artifact.dest_name,
+        artifact.value,
+        ceiling,
+        artifact.source,
+        artifact.lines,
+    )
 
 
 def _collection_state_lines(artifacts: Iterable[Artifact]) -> list[str]:
