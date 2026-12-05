@@ -1,15 +1,15 @@
-// Opens a picker of the background forks and an overlay with the picked fork's transcript, which follows its session file while the fork runs. Its input line sends the typed text to the fork as the user's steer, or as a new task for a finished fork, and tells the lead.
+// Opens a picker of the background forks and an overlay with the picked fork's transcript, which follows its session file while the fork runs and streams the assistant message the file does not hold yet. Its input line sends the typed text to the fork as the user's steer, or as a new task for a finished fork, and tells the lead.
 import fs from "node:fs";
 import path from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Input, truncateToWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { RESULTS_TYPE } from "./background.ts";
 import { steerTarget } from "./fork.ts";
-import { membersOf } from "./live-view.ts";
+import { membersOf, type LiveView } from "./live-view.ts";
 import { isLive, registryOf, sessionFileOf, type Registry, type Run } from "./registry.ts";
 
 type Block = { type: string; text?: string; name?: string; arguments?: Record<string, unknown> };
-type Message = { role?: string; content?: string | Block[]; toolName?: string };
+type Message = { role?: string; content?: string | Block[]; toolName?: string; timestamp?: number };
 type Entry = { type?: string; id?: string; message?: Message };
 type Paint = { fg(color: string, text: string): string; bold(text: string): string };
 /** Steers or continues fork `name` with `message` and returns the outcome line. */
@@ -19,7 +19,8 @@ const SHORTCUT = "ctrl+shift+o";
 /** The tool result lines the view shows before it cuts the rest. */
 const RESULT_LINES = 4;
 const ARG_CHARS = 80;
-const FOLLOW_MS = 1000;
+/** How often the view checks for new transcript lines, often enough to show streamed text as it comes. */
+const FOLLOW_MS = 250;
 /** The terminal rows the overlay leaves free above and below it, besides its head, status and input lines. */
 const MARGIN_ROWS = 4;
 /** Marks a message the user typed in the fork view, so the fork knows the lead did not write it. */
@@ -61,12 +62,19 @@ const ownEntries = (file: string, boundary: string | undefined): Entry[] => {
 	return entries.slice(Math.max(start, 1));
 };
 
-/** A fork's transcript as lines: each prompt, the assistant's text and tool calls, and each tool result cut to its first lines. */
-export function transcriptLines(run: Run, paint: Paint): string[] {
-	const { files } = run;
-	const file = files && sessionFileOf(files, Boolean(run.model));
-	if (!files || !file) return [paint.fg("dim", "(no transcript yet)")];
-	return ownEntries(file, boundaryOf(files)).flatMap(({ type, message }): string[] => {
+/** The session file of a fork, and a stamp that changes when the file does. */
+const fileOf = (run: Run): { file?: string; stamp: string } => {
+	const file = run.files && sessionFileOf(run.files, Boolean(run.model));
+	const stat = file && fs.statSync(file, { throwIfNoEntry: false });
+	return { file: stat ? file : undefined, stamp: stat ? `${file}:${stat.mtimeMs}:${stat.size}` : "" };
+};
+
+/** A fork's transcript as lines: each prompt, the assistant's text and tool calls, and each tool result cut to its first lines. `pending` adds the messages a live fork streamed that its file does not hold yet. */
+function transcriptLines(entries: Entry[] | undefined, pending: Message[], paint: Paint): string[] {
+	const saved = new Set((entries ?? []).map(({ message }) => message?.timestamp).filter((stamp) => stamp !== undefined));
+	const all = [...(entries ?? []), ...pending.filter(({ timestamp }) => timestamp === undefined || !saved.has(timestamp)).map((message) => ({ type: "message", message }))];
+	if (!all.length) return [paint.fg("dim", "(no transcript yet)")];
+	return all.flatMap(({ type, message }): string[] => {
 		if (type !== "message" || !message) return [];
 		if (message.role === "user") return textOf(message.content).split("\n").map((line, index) => paint.fg("accent", `${index ? "  " : "> "}${line}`));
 		if (message.role === "assistant" && Array.isArray(message.content))
@@ -81,7 +89,7 @@ export function transcriptLines(run: Run, paint: Paint): string[] {
 /** The forks and the members of each team, live ones first, then finished ones, newest first. */
 const pickable = (registry: Registry): Run[] => [...registry.all(), ...registry.all().flatMap((run) => (run.role === "team" && run.files ? membersOf(run.files) : []))].sort((a, b) => Number(isLive(b)) - Number(isLive(a)) || b.startedAt - a.startedAt);
 
-async function openForks(pi: ExtensionAPI, ctx: ExtensionContext, registry: Registry, steer: Steer): Promise<void> {
+async function openForks(pi: ExtensionAPI, ctx: ExtensionContext, registry: Registry, steer: Steer, live?: Pick<LiveView, "pending">): Promise<void> {
 	if (ctx.mode !== "tui") return;
 	const runs = pickable(registry);
 	if (!runs.length) return void ctx.ui.notify("No background forks yet.", "info");
@@ -91,8 +99,9 @@ async function openForks(pi: ExtensionAPI, ctx: ExtensionContext, registry: Regi
 	const current = () => pickable(registry).find((run) => run.id === picked.id) ?? picked;
 	await ctx.ui.custom<void>(
 		(tui, theme, keybindings, done) => {
-			let lines = transcriptLines(picked, theme);
 			let stamp = "";
+			let entries: Entry[] | undefined;
+			let lines: string[] = [];
 			let status = "";
 			/** Whether the user's text reaches this run: not a team's member, a stub or an older fork of the same name. */
 			const steerable = () => steerTarget(registry, picked.name)?.id === picked.id;
@@ -114,16 +123,15 @@ async function openForks(pi: ExtensionAPI, ctx: ExtensionContext, registry: Regi
 			};
 			const refresh = () => {
 				const run = current();
-				const file = run.files && sessionFileOf(run.files, Boolean(run.model));
-				const stat = file && fs.statSync(file, { throwIfNoEntry: false });
-				const next = stat ? `${file}:${stat.mtimeMs}:${stat.size}` : "";
-				if (next === stamp) return;
+				const { file, stamp: next } = fileOf(run);
+				if (next !== stamp) entries = file && run.files ? ownEntries(file, boundaryOf(run.files)) : undefined;
 				stamp = next;
-				const fresh = transcriptLines(run, theme);
+				const fresh = transcriptLines(entries, isLive(run) ? (live?.pending(run.id) ?? []) : [], theme);
 				if (fresh.join("\n") === lines.join("\n")) return;
 				lines = fresh;
 				tui.requestRender();
 			};
+			refresh();
 			const follow = setInterval(refresh, FOLLOW_MS);
 			follow.unref();
 			const close = () => {
@@ -154,7 +162,7 @@ async function openForks(pi: ExtensionAPI, ctx: ExtensionContext, registry: Regi
 	);
 }
 
-export function registerForkPicker(pi: ExtensionAPI, steer: Steer, registry: Registry = registryOf()) {
-	pi.registerCommand("forks", { description: "Pick a background fork, view its transcript and steer it", handler: (_args, ctx) => openForks(pi, ctx, registry, steer) });
-	pi.registerShortcut(SHORTCUT, { description: "Pick a background fork, view its transcript and steer it", handler: (ctx) => openForks(pi, ctx, registry, steer) });
+export function registerForkPicker(pi: ExtensionAPI, steer: Steer, registry: Registry = registryOf(), live?: Pick<LiveView, "pending">) {
+	pi.registerCommand("forks", { description: "Pick a background fork, view its transcript and steer it", handler: (_args, ctx) => openForks(pi, ctx, registry, steer, live) });
+	pi.registerShortcut(SHORTCUT, { description: "Pick a background fork, view its transcript and steer it", handler: (ctx) => openForks(pi, ctx, registry, steer, live) });
 }

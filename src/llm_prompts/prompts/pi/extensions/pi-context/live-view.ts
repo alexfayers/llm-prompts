@@ -8,7 +8,7 @@ import { cacheLeftMs, cacheText, FINISHED, isLive, MEMBERS_FILE, registryOf, typ
 
 type Event = { [key: string]: any };
 export type Watchable = { watch(listener: (record: Event) => void): () => void };
-type Activity = { turns: number; last?: string; lastCall?: string; watches?: Set<string>; usage?: Usage };
+type Activity = { turns: number; last?: string; lastCall?: string; watches?: Set<string>; usage?: Usage; streaming?: Event };
 type Usage = { context: number; cache: number };
 type Paint = { fg(color: string, text: string): string; bold(text: string): string };
 
@@ -151,6 +151,12 @@ export class LiveView {
 			offRun();
 			this.activity.delete(runId);
 		});
+	}
+
+	/** The part of a live fork's transcript its session file may not hold yet: its last assistant message, streamed or ended. */
+	pending(runId: string): Event[] {
+		const { streaming } = this.activity.get(runId) ?? { turns: 0 };
+		return streaming ? [streaming] : [];
 	}
 
 	/** The turns a live fork's child took, its last tool call, and whether an `llm-prompts watch` call is still running. */
@@ -309,6 +315,8 @@ export class LiveView {
 
 	private record(runId: string, record: Event): void {
 		const activity = this.activity.get(runId) ?? { turns: 0 };
+		if (record.message?.role === "assistant" && ["message_update", "message_end"].includes(record.type)) activity.streaming = record.message;
+		if (record.type === "message_update") return void this.activity.set(runId, activity);
 		if (record.type === "tool_execution_start") {
 			activity.last = activity.lastCall = call(record.toolName, record.args);
 			if (WATCH_COMMAND.test(record.args?.command ?? "")) (activity.watches ??= new Set()).add(record.toolCallId);
