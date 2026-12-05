@@ -35,9 +35,11 @@ if TYPE_CHECKING:
 TEST_COMMAND_ENV = "PI_CONTEXT_TEST_CMD"
 _PROMPTS = Path(__file__).parent.parent / "prompts"
 _UNCHAINED = re.compile(r";|\||\n|(?<![&<>])&(?![&>])")
-_ECHOED_EXIT = re.compile(r";\s*echo\s+(\w+)=\$\?\s*$")
+_ECHOED_EXIT = re.compile(r";\s*echo\s+(\w+)(=| +)\$\?\s*$")
 _READ_ONLY_AFTER_TEST = frozenset({"echo", "printf", "true", "pwd", "ls", "cat"})
 _TIMEOUT_VALUE_OPTIONS = frozenset({"-k", "--kill-after", "-s", "--signal"})
+_ENV_FLAGS = frozenset({"-i", "--ignore-environment"})
+_ENV_VALUE_OPTIONS = frozenset({"-u", "--unset"})
 _UV_RUN_OPTIONS = frozenset({"--frozen", "--locked", "--offline", "--no-sync"})
 _LOCKFILE_TOOLS = {
     "uv.lock": ("uv",),
@@ -325,13 +327,31 @@ def _run_key(toplevel: Path, directory: str, words: list[str]) -> str:
 
 
 def _gate_words(words: list[str]) -> list[str]:
-    """Drop a leading `timeout [options] <duration>` from the words."""
+    """Drop a leading `timeout [options] <duration>` and `env` with only `-i`, `-u <name>` or `<name>=<value>` from the words."""
+    if not words:
+        return words
+    if words[0] == "env":
+        index = 1
+        while index < len(words):
+            word = words[index]
+            if word in _ENV_VALUE_OPTIONS:
+                index += 2
+            elif (
+                word in _ENV_FLAGS
+                or word.startswith("--unset=")
+                or (not word.startswith("-") and "=" in word)
+            ):
+                index += 1
+            else:
+                break
+        rest = words[index:]
+        return _gate_words(rest) if rest and not rest[0].startswith("-") else words
     if words[0] != "timeout":
         return words
     index = 1
     while index < len(words) and words[index].startswith("-"):
         index += 2 if words[index] in _TIMEOUT_VALUE_OPTIONS else 1
-    return words[index + 1 :]
+    return _gate_words(words[index + 1 :])
 
 
 def _without_uv_run_options(words: list[str]) -> list[str]:
@@ -355,7 +375,7 @@ def _just_with_uv_run(words: list[str]) -> bool:
 def _decided(
     commands: list[ParsedCommand], line: str, tool_result: str | None, *, started: bool
 ) -> list[int]:
-    """Return the indexes of the unpiped steps whose result decides the shell call: the last step, every step joined by `&&` that only read-only steps writing no file follow, or the only simple command after the last `;` or newline, redirected to a file and followed by `; echo <name>=$?`, whose last `<name>=` line in the result is `<name>=0`, unchecked where the call has only started."""
+    """Return the indexes of the unpiped steps whose result decides the shell call: the last step, every step joined by `&&` that only read-only steps writing no file follow, or the only simple command after the last `;` or newline, redirected to a file and followed by `; echo <name>=$?` or `; echo <name> $?`, whose last such line in the result shows 0, unchecked where the call has only started."""
     steps = [index for index, cmd in enumerate(commands) if cmd.name != "cd"]
     echoed = _ECHOED_EXIT.search(line)
     if steps and echoed:
@@ -365,7 +385,9 @@ def _decided(
             for index in steps
             if start is not None and commands[index].name_end > start
         ]
-        codes = re.findall(rf"^{echoed[1]}=(\d+)$", tool_result or "", re.MULTILINE)
+        codes = re.findall(
+            rf"^{echoed[1]}{echoed[2][0]}(\d+)$", tool_result or "", re.MULTILINE
+        )
         if (
             len(steps) != 2
             or not commands[steps[0]].redirect_outputs
@@ -1149,7 +1171,7 @@ class CommitGuard(HooksPlugin):
                     else ""
                 )
                 return HookResult(
-                    block=f"MUST run {gate.label} and see it pass on the current files before git {verb}. A run counts with a prefix such as `cd <dir> &&` or `timeout`, or redirected to a file. It also counts redirected and followed by `; echo rc=$?` where the tool result shows `rc=0`, or followed by `&& echo`, `printf`, `true`, `pwd`, `ls` or `cat` writing to no file except /dev/null. It doesn't count when piped or followed by anything else.{unparsed}"
+                    block=f"MUST run {gate.label} and see it pass on the current files before git {verb}. A run counts with a prefix such as `cd <dir> &&` or `timeout`, or redirected to a file. A prefix of `env` with only `-i`, `-u <name>` or `<name>=<value>` counts too, as does an earlier `unset` step. It also counts redirected and followed by `; echo rc=$?` or `; echo rc $?` where the tool result shows `rc=0` or `rc 0`, or followed by `&& echo`, `printf`, `true`, `pwd`, `ls` or `cat` writing to no file except /dev/null. It doesn't count when piped or followed by anything else.{unparsed}"
                 )
         return None
 
